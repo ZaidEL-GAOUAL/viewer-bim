@@ -6,6 +6,10 @@
 
 name: viewer-bim
 
+# Le journal de chaque service : cinq fichiers de 20 Mo au plus, compressés, les plus anciens effacés.
+x-journal: &journal
+  driver: local
+
 services:
   # La seule porte d'entrée : la page d'accueil (/), l'application (/app/), l'API (/api/) et les fichiers (liens signés).
   web:
@@ -13,14 +17,15 @@ services:
       context: .
       dockerfile: deploy/web.Dockerfile
     restart: unless-stopped
+    logging: *journal
     ports:
-      - "${HTTP_PORT:-80}:80"
-      - "${HTTPS_PORT:-443}:443"
-      - "${HTTPS_PORT:-443}:443/udp"
+      - "${ECOUTE:+${ECOUTE}:}${HTTP_PORT:-80}:80"
+      - "${ECOUTE:+${ECOUTE}:}${HTTPS_PORT:-443}:443"
+      - "${ECOUTE:+${ECOUTE}:}${HTTPS_PORT:-443}:443/udp"
     environment:
-      # Sans DOMAIN, une adresse qui n'existe pas : seul http://localhost répond.
+      # Sans DOMAIN, une adresse qui n'existe pas : le site ne s'ouvre qu'à http://localhost.
       SITE_ADDRESS: ${DOMAIN:-http://sans-domaine.invalid}
-      SITE_URL: ${DOMAIN:+https://}${DOMAIN:-http://localhost}
+      SITE_URL: ${PUBLIC_URL:-${DOMAIN:+https://}${DOMAIN:-http://localhost${HTTP_PORT:+:${HTTP_PORT}}}${DOMAIN:+${HTTPS_PORT:+:${HTTPS_PORT}}}}
       DOMAIN: ${DOMAIN:-}
       # « auto » : certificat public gratuit ; « interne » : certificat fait par ce serveur ; « fichier » : le vôtre, dans deploy/certificats/.
       HTTPS: ${HTTPS:-auto}
@@ -40,7 +45,8 @@ services:
       api:
         condition: service_healthy
     cap_drop: [ALL]
-    cap_add: [NET_BIND_SERVICE]
+    # DAC_OVERRIDE : lire votre certificat (HTTPS=fichier) quand sa clé n'est lisible que par vous.
+    cap_add: [NET_BIND_SERVICE, DAC_OVERRIDE]
     security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2020/sante"]
@@ -54,9 +60,12 @@ services:
       context: .
       dockerfile: server/Dockerfile
     restart: unless-stopped
+    logging: *journal
     environment:
       # L'adresse des liens envoyés par e-mail. Avec DOMAIN, c'est lui ; sinon, à donner pour envoyer des e-mails (SMTP_URL).
-      PUBLIC_URL: ${PUBLIC_URL:-${DOMAIN:+https://}${DOMAIN:-}}
+      PUBLIC_URL: ${PUBLIC_URL:-${DOMAIN:+https://}${DOMAIN:-}${DOMAIN:+${HTTPS_PORT:+:${HTTPS_PORT}}}}
+      # L'adresse sur cette machine, écrite dans le lien du premier administrateur tant qu'il n'y a pas d'adresse publique.
+      LOCAL_URL: http://localhost${HTTP_PORT:+:${HTTP_PORT}}
       TRUST_PROXY: "1"
       DATABASE_URL: ${DATABASE_URL:-}
       PGHOST: db
@@ -87,7 +96,8 @@ services:
       - secrets:/secrets:ro
       - ${BACKUP_DIR:-./sauvegardes}:/sauvegardes
     networks: [devant, donnees, fichiers]
-    # Un modèle d'IA local (Ollama) sur cette machine : http://host.docker.internal:11434/v1, sous Linux aussi.
+    # Un modèle d'IA local sur cette machine : http://host.docker.internal:11434/v1 (Ollama). Sous Linux, il doit écouter ailleurs que
+    # sur 127.0.0.1 : OLLAMA_HOST=0.0.0.0.
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       init:
@@ -107,6 +117,7 @@ services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
+    logging: *journal
     environment:
       POSTGRES_DB: viewer
       POSTGRES_USER: viewer
@@ -130,6 +141,7 @@ services:
   storage:
     image: chrislusf/seaweedfs:4.59
     restart: unless-stopped
+    logging: *journal
     command: >-
       mini -dir=/data -ip=storage -ip.bind=0.0.0.0 -s3.config=/secrets/stockage.json
       -bucket=${S3_BUCKET:-viewer-bim} -admin.ui=false -webdav=false -s3.autoCreateBucket=false
