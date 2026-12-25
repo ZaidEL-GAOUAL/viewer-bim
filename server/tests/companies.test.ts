@@ -317,6 +317,30 @@ test('supprimer son compte : ce qui est à l’entreprise lui reste, l’espace 
   assert.equal(left!.n, 0);
 });
 
+test('supprimer son compte : ni son nom ni son adresse ne restent dans l’activité, invitations comprises', async () => {
+  const server = await testServer({ mail: 'works', env: { REGISTRATION: 'open' } });
+  const alice = await server.person('Alice', 'Dupont'), dupont = companyOf(alice), other = await server.person('Oscar', 'Martin');
+  // Un projet qui porte le même mot que la personne, et une autre personne : leurs lignes ne changent pas.
+  const project = await newProject(alice, dupont, 'Marie');
+  const marie = await server.member(alice, dupont, 'Marie', 'member');
+  await alice.ok('PATCH', `/companies/${dupont}/members/${marie.id}`, { role: 'admin' });
+  await other.ok('POST', `/companies/${companyOf(other)}/invitations`, { email: marie.email.toUpperCase(), role: 'member' });
+  await alice.ok('POST', `/companies/${dupont}/invitations`, { email: 'paul@exemple.fr', role: 'member' });
+  const subjects = () => server.sql<{ action: string; subject: string }>('select action, subject from public.activity order by at, id');
+  assert.ok((await subjects()).some((row) => row.subject.toLowerCase() === marie.email));
+
+  await marie.ok('DELETE', '/me', { password: PASSWORD });
+  const rows = await subjects();
+  assert.ok(!JSON.stringify(await server.sql('select * from public.activity')).toLowerCase().includes(marie.email));
+  assert.deepEqual(rows.filter((row) => row.subject === 'Marie').map((row) => row.action), ['project.create']);
+  assert.ok(rows.filter((row) => ['member.role', 'member.join'].includes(row.action)).every((row) => row.subject === 'Compte supprimé'));
+  assert.deepEqual(rows.filter((row) => row.action === 'member.invite').map((row) => row.subject).sort(), ['Compte supprimé', 'Compte supprimé', 'paul@exemple.fr']);
+  assert.equal(project.name, 'Marie');
+  // Rien d'autre ne se récrit, même pour le propriétaire de la base.
+  await assert.rejects(server.sql(`update public.activity set subject = 'autre'`), /ne se modifie pas/);
+  await assert.rejects(server.sql(`update public.activity set action = 'sign-in'`), /ne se modifie pas/);
+});
+
 test('supprimer son compte quand on est seul dans son entreprise demande de le confirmer', async () => {
   const server = await testServer();
   const bob = await server.person('Bob', 'Martin');
