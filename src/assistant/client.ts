@@ -2,6 +2,7 @@
 // une requête JSON ({"tool", "args"} ou {"answer"}, voir protocol.ts) que le code valide puis
 // exécute ici, dans le navigateur ; aucun appel d'outil natif n'est demandé au fournisseur.
 
+import { hasPlatform } from '../platform/api.ts';
 import type { ToolOutcome } from './tools.ts';
 import { RETRY_PREFIX, TOOL_RESULT_PREFIX, parseAction, retryMessage, toolResultMessage } from './protocol.ts';
 import { normalizeUsage, type TokenUsage } from './usage.ts';
@@ -56,8 +57,19 @@ const ROUND_TIMEOUT_MS = 60_000;
 /** Taille gardée pour les résultats d'outils des tours précédents, renvoyés à chaque appel. */
 const OLD_RESULT_CHARS = 240;
 
-/** Adresse du worker : fixée au build (VITE_ASSISTANT_URL), ou le worker local en développement. */
+/** Le projet ouvert et l'entreprise choisie : sur une installation avec serveur, ils disent à qui compter les jetons. */
+export interface Payer { projectId?: string; companyId?: string }
+let payer: Payer = {};
+export function setAssistantPayer(next: Payer): void {
+  payer = { ...next };
+}
+
+/**
+ * Adresse du relais : l'API de l'installation (VITE_PLATFORM=1, session du compte exigée), sinon le worker fixé au build
+ * (VITE_ASSISTANT_URL), ou le worker local en développement.
+ */
 export function assistantUrl(): string {
+  if (hasPlatform()) return `${location.origin}/api/ai`;
   const configured = (import.meta.env.VITE_ASSISTANT_URL as string | undefined)?.trim();
   if (configured) return configured.replace(/\/$/, '');
   return import.meta.env.DEV ? 'http://localhost:8787' : '';
@@ -111,9 +123,10 @@ export async function chat(url: string, messages: Message[], signal?: AbortSigna
     response = await fetch(`${url}/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages, ...(api ? { api } : {}), ...(provider ? { provider } : {}) }),
+      body: JSON.stringify({ messages, ...(api ? { api } : {}), ...(provider ? { provider } : {}), ...(hasPlatform() ? payer : {}) }),
       redirect: 'error',
-      credentials: 'omit',
+      // Le relais public ne reçoit jamais de cookie ; l'API de l'installation a besoin de la session.
+      credentials: hasPlatform() ? 'same-origin' : 'omit',
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(ROUND_TIMEOUT_MS)]) : AbortSignal.timeout(ROUND_TIMEOUT_MS),
     });
   } catch (error) {
