@@ -142,6 +142,9 @@ h1 { font-size: clamp(36px, 4.7vw, 56px); letter-spacing: -0.02em; line-height: 
   .entete-actions .bouton { padding: 0 12px; font-size: 15px; }
   .marque { font-size: 16px; gap: 7px; }
   .entete-actions > a:not(.bouton) { white-space: normal; line-height: 1.2; text-align: right; }
+  /* Une fenêtre entière serait illisible à cette taille : on en montre la partie utile. */
+  .capture img { aspect-ratio: 5 / 6; object-fit: cover; object-position: left; }
+  #fonctions .capture img { aspect-ratio: 1; object-position: 88%; }
   /* Le tableau devient une suite de fiches : pas de défilement latéral. */
   .planche table, .planche tbody { display: block; }
   .planche thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
