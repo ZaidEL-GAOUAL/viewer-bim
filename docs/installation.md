@@ -115,11 +115,24 @@ l'utilisateur 1000 et lui seul peut l'ouvrir : si ce n'est pas le vôtre, passez
 Sous Windows et macOS, les données vivent dans Docker Desktop : le réinitialiser ou le désinstaller les efface. Un fichier envoyé dans
 les secondes avant une coupure de courant peut manquer : renvoyez-le.
 
-Restaurer **remplace** tout ce qui est sur le serveur par le contenu de la sauvegarde :
+Une sauvegarde qui porte une date est entière. Un dossier dont le nom finit par `.incomplet` ne l'est pas : la commande a été
+interrompue, ou un fichier manquait déjà dans le stockage, et elle le dit. Il est inutile d'arrêter le serveur pendant ce temps.
+
+Pour restaurer sur une nouvelle installation, copiez la sauvegarde dans `sauvegardes/`, puis donnez son nom :
 
 ```bash
 docker compose run --rm api restaurer 2026-12-25-0230
 ```
+
+Si le serveur a déjà des comptes, la commande dit ce qu'il contient et s'arrête là. Pour **remplacer** tout son contenu par celui de la
+sauvegarde, ajoutez `--remplacer` :
+
+```bash
+docker compose run --rm api restaurer 2026-12-25-0230 --remplacer
+```
+
+La sauvegarde est vérifiée avant que quoi que ce soit change, et un échec en route laisse le serveur comme il était. Ensuite, chacun se
+reconnecte. Ce qui a été fait depuis la sauvegarde est perdu, y compris les accès retirés ou les comptes suspendus depuis : relisez-les.
 
 Les mots de passe internes ne sont pas dans la sauvegarde : une nouvelle installation crée les siens, puis on y restaure.
 
@@ -140,7 +153,8 @@ docker compose build --pull
 docker compose up -d
 ```
 
-La base est mise à niveau au démarrage. Pour revenir en arrière, reprenez l'ancienne version et restaurez la sauvegarde.
+La base est mise à niveau au démarrage. Pour revenir en arrière, reprenez l'ancienne version et restaurez la
+sauvegarde avec `--remplacer`.
 
 ## Base de données et stockage hébergés ailleurs
 
