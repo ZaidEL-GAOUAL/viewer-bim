@@ -150,7 +150,10 @@ export class ChantierPage {
     let text: string;
     let warning = false;
     if (!store.backend) text = 'Ce site n’est relié à aucun serveur : vos données restent sur cet appareil.';
-    else if (!store.account) {
+    else if (store.held) {
+      text = store.held;
+      warning = true;
+    } else if (!store.account) {
       text = 'Non synchronisé — connectez-vous pour retrouver ces données ailleurs.';
       warning = true;
     } else if (state.phase === 'syncing') text = 'Synchronisation…';
@@ -174,6 +177,7 @@ export class ChantierPage {
       warning = true;
     }
     if (store.backend && store.account && state.phase !== 'syncing') parts.push(button('Synchroniser', () => void store.sync()));
+    else if (store.held) parts.push(link('Cet appareil', '#/compte'));
     else if (store.backend && !store.account) parts.push(link('Se connecter', '#/compte'));
     const demo = this.options.demo;
     if (demo) {
@@ -685,9 +689,9 @@ export class ChantierPage {
     if (hasPlatform()) {
       return [
         h('h1', { text: 'Cet appareil' }),
-        h('p', { class: 'ch-hint', text: store.account ? `Connecté avec ${store.account.email}. Vos observations sont gardées sur cet appareil et envoyées au serveur.` : 'Sans compte, vos observations restent sur cet appareil. Connecté, vous les retrouvez ailleurs et les partagez avec votre équipe.' }),
+        h('p', { class: store.held ? 'ch-note warning' : 'ch-hint', text: store.held ?? (store.account ? `Connecté avec ${store.account.email}. Vos observations sont gardées sur cet appareil et envoyées au serveur.` : 'Sans compte, vos observations restent sur cet appareil. Connecté, vous les retrouvez ailleurs et les partagez avec votre équipe.') }),
         h('div', { class: 'ch-row' },
-          store.account ? h('a', { class: 'button-link', text: 'Mon compte', attrs: { href: 'compte.html#/compte' } }) : h('a', { class: 'button-link primary', text: 'Se connecter', attrs: { href: 'compte.html?retour=chantier.html#connexion' } }),
+          store.account || store.held ? h('a', { class: 'button-link', text: 'Mon compte', attrs: { href: 'compte.html#/compte' } }) : h('a', { class: 'button-link primary', text: 'Se connecter', attrs: { href: 'compte.html?retour=chantier.html#connexion' } }),
           button('Effacer les données de cet appareil', () => void this.clearDevice())),
         legal,
       ];

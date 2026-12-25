@@ -15,6 +15,7 @@ import { bytes, moment } from './format.ts';
 import { connectAccount } from './header.ts';
 import { applyContext, chosenCompany, signInHref } from './session.ts';
 import { openStored, saveChanges, saveFile } from './transfer.ts';
+import { linkedProject } from '../chantier/viewerLink.ts';
 
 /** D'où vient une maquette ouverte : sa version dans le projet, et les modifications sur lesquelles on travaille. */
 interface Origin {
@@ -25,6 +26,15 @@ interface Origin {
   /** Date des modifications relues ou enregistrées en dernier ; `null` : aucune. */
   basedOn: string | null;
 }
+/** Un enregistrement demandé : les fichiers sont ceux du moment de la demande, même repris plus tard (« Réessayer »). */
+interface Job {
+  project: ProjectSummary;
+  model: App['model'];
+  files: ReadonlyMap<string, File>;
+}
+
+/** Tout annulé depuis le dernier enregistrement : ce document remplace l'ancien, et ne s'ouvre pas (il n'a rien à dire). */
+const NO_CHANGES = '{"version":1,"elements":{}}';
 
 const LAST_PROJECT = 'viewer-bim.projet';
 const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
@@ -34,7 +44,15 @@ export function connectViewer(app: App): void {
   const origins = new Map<string, Origin>();
   let opening = false;
   let saving = false;
-  const account = connectAccount(app.header, { onAccount: () => { context(); syncHeader(); } });
+  /** À qui sont ces origines : un autre compte n'a pas forcément droit à ces projets. */
+  let owner: string | null = null;
+  const account = connectAccount(app.header, { say: (message) => app.toast(message, true), onAccount: (me) => {
+    if (me && owner && me.id !== owner) origins.clear();
+    if (me) owner = me.id;
+    context();
+    syncHeader();
+    app.accountChanged();
+  } });
 
   // --------------------------------------------------------- la maquette ouverte
 
@@ -50,6 +68,8 @@ export function connectViewer(app: App): void {
   const home = (): Origin | undefined => names().map(originOf).find((origin) => origin !== undefined);
   /** Le projet ouvert dit quels outils existent et qui paie l'assistant. */
   const context = () => applyContext(account.me, home()?.project ?? null);
+  /** Le projet du suivi de chantier de la maquette ouverte ; à lire une fois `context` à jour. */
+  const siteProject = (project: ProjectSummary) => (currentModules().available.has('chantier') ? project.id : null);
 
   // ------------------------------------------------------------------- l'en-tête
 
@@ -102,13 +122,14 @@ export function connectViewer(app: App): void {
       if (version.changes) {
         const changes = await openStored(version.id, 'changes', { signal });
         const name = `${detail.name.replace(/\.[^.]+$/, '')}.modifications.json`;
-        inputs.push({ file: new File([changes], name, { type: 'application/json' }), path: name });
+        if (await changes.text() !== NO_CHANGES) inputs.push({ file: new File([changes], name, { type: 'application/json' }), path: name });
       }
       app.busy(null);
       const here = viewerHref(detail.id, version.id);
       app.noteFiles([inputs[0]], new URL(here, location.href).href);
       opening = true;
-      app.openingProject = currentModules().available.has('chantier') && !project.modulesOff.includes('chantier') ? project.id : null;
+      // Pas encore de projet lié, mais déjà pas celui d'un autre fichier du même nom.
+      app.setServerProject(model, null);
       await app.loadFiles(inputs);
       // Refusé (modifications non enregistrées) ou illisible : la maquette d'avant est toujours là.
       if (app.sourceFiles.get(app.sourceName) !== model) return;
@@ -116,6 +137,11 @@ export function connectViewer(app: App): void {
       origins.set(app.sourceName, { file: model, project, fileId: detail.id, versionId: version.id, basedOn: version.changes?.updatedAt ?? null });
       stored.set(LAST_PROJECT, project.id);
       history.replaceState(null, '', here);
+      if (!account.me) await account.refresh();
+      owner = account.me?.id ?? null;
+      context();
+      app.setServerProject(model, siteProject(project));
+      if (version.id !== detail.latest.id) app.toast(`Vous avez ouvert la version ${version.number} de « ${detail.name} ». La dernière est la version ${detail.latest.number}.`);
     } catch (error) {
       app.busy(null);
       if (isAbort(error)) return;
@@ -123,7 +149,6 @@ export function connectViewer(app: App): void {
       app.toast(messageOf(error), true);
     } finally {
       opening = false;
-      app.openingProject = null;
       context();
       syncHeader();
     }
@@ -173,8 +198,20 @@ export function connectViewer(app: App): void {
     if (absent !== undefined) return app.toast(`« ${absent} » est un exemple : il ne s’enregistre pas. Ouvrez votre propre fichier.`, true);
     if (wanted.some((name) => extensionOf(name) === 'gltf')) return app.toast('Un .gltf dépend d’autres fichiers. Téléchargez la maquette en .glb, ouvrez ce .glb, puis enregistrez-le.', true);
     if (!account.me && !await account.refresh()) return askSignIn(() => void askSave());
+    const job = (project: ProjectSummary, chosen: readonly string[]): Job => ({ project, model: app.model, files: new Map(chosen.map((name) => [name, app.sourceFiles.get(name)!])) });
+    const observed = app.observations.topics.length > 0;
     const project = home()?.project;
-    if (project && editable(project)) return save(project, wanted);
+    if (project && editable(project)) {
+      // Une maquette ajoutée depuis l'ordinateur n'est pas envoyée sans le dire.
+      const inside = wanted.filter((name) => originOf(name)?.project.id === project.id), extra = wanted.filter((name) => !inside.includes(name));
+      if (extra.length === 0) return save(job(project, wanted));
+      const quoted = (list: readonly string[]) => list.map((name) => `« ${name} »`).join(', ');
+      return void dialog({
+        title: `Enregistrer dans « ${project.name} »`,
+        text: `${quoted(extra)} (${bytes(extra.reduce((sum, name) => sum + app.sourceFiles.get(name)!.size, 0))}) ${extra.length > 1 ? 'ne sont pas encore dans ce projet. Les envoyer aussi ? Les personnes du projet y auront accès.' : 'n’est pas encore dans ce projet. L’envoyer aussi ? Les personnes du projet y auront accès.'}`,
+        actions: [{ label: 'Annuler' }, { label: `Seulement ${quoted(inside)}`, run: () => void save(job(project, inside)) }, { label: 'Tout enregistrer', primary: true, run: () => void save(job(project, wanted)) }],
+      });
+    }
 
     const projects = await list();
     if (!projects) return;
@@ -189,16 +226,18 @@ export function connectViewer(app: App): void {
     const sync = () => { title.hidden = choice.control.value !== NEW; company.hidden = title.hidden || companies.length < 2; };
     choice.hidden = own.length === 0;
     sync();
+    const opened = app.model;
     const size = wanted.reduce((sum, name) => sum + app.sourceFiles.get(name)!.size, 0);
     dialog({
       title: 'Enregistrer dans un projet',
-      text: `${wanted.length > 1 ? `${wanted.length} maquettes` : `« ${wanted[0]} »`} (${bytes(size)}) et vos modifications sont copiées sur ce serveur. Les personnes du projet y ont accès.`,
+      text: `${wanted.length > 1 ? `${wanted.length} maquettes` : `« ${wanted[0]} »`} (${bytes(size)}) et vos modifications${observed ? ', observations comprises,' : ''} sont copiées sur ce serveur. Les personnes du projet y ont accès.`,
       body: [choice, title, company, h('p', { class: 'pf-note', text: 'Si le projet a déjà un fichier du même nom, celui-ci devient sa nouvelle version ; l’ancienne est gardée.' })],
       actions: [{ label: 'Annuler' }, { label: 'Enregistrer', primary: true, run: keepOpen(async () => {
         const target = choice.control.value === NEW
           ? await api<ProjectSummary>('POST', `/companies/${seg(company.control.value)}/projects`, { name: need(title, 'Écrivez le nom du projet.') })
           : own.find((item) => item.id === choice.control.value)!;
-        void save(target, wanted);
+        if (app.model !== opened) throw new Error('La maquette ouverte a changé. Fermez cette fenêtre et recommencez.');
+        void save(job(target, wanted));
       }) }],
     });
   }
@@ -206,56 +245,84 @@ export function connectViewer(app: App): void {
   const transfers = h('div', { class: 'pf-transfers', attrs: { role: 'group', 'aria-label': 'Envois', hidden: '' } });
   document.body.append(transfers);
 
+  /** Le nom du fichier dans le projet. Deux maquettes ouvertes du même nom : la seconde, « A.ifc (2) » ici, y est « A (2).ifc ». */
+  const storedName = (name: string, file: File) => (name === file.name ? name : name.replace(/^(.*?)(\.[^.]+) \((\d+)\)$/, '$1 ($3)$2'));
+
   /** Envoie ce qui manque : les fichiers qui ne viennent pas de ce projet, puis les modifications de chacun. */
-  async function save(project: ProjectSummary, wanted: readonly string[]): Promise<void> {
+  async function save(job: Job): Promise<void> {
+    const { project, model, files } = job;
+    if (saving) return app.toast('Un enregistrement est déjà en cours.');
     saving = true;
-    const { model } = app;
     const stop = new AbortController();
     const { signal } = stop;
-    const row = progress({ label: `Enregistrement dans « ${project.name} »`, value: null, detail: 'Préparation…', onCancel: () => stop.abort(), onRetry: () => { close(); void save(project, wanted); } });
     const close = () => { row.remove(); transfers.hidden = transfers.childElementCount === 0; };
+    const row = progress({
+      label: `Enregistrement dans « ${project.name} »`, value: null, detail: 'Préparation…', onCancel: () => stop.abort(), onClose: close,
+      onRetry: () => {
+        if (saving) return app.toast('Un enregistrement est déjà en cours.');
+        close();
+        if (app.model === model) void save(job);
+        else app.toast('Cette maquette n’est plus ouverte : rien n’a été envoyé.', true);
+      },
+    });
     transfers.append(row);
     transfers.hidden = false;
     const leaving = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', leaving);
-    let sent = 0;
-    let written = false;
+    let sent = 0, written = false, older = '';
+    let then: (() => void) | null = null;
+    // Lu avant l'envoi : une modification faite pendant ce temps reste à enregistrer.
+    const texts = new Map<string, string | null>();
     try {
-      for (const name of wanted) {
-        const file = app.sourceFiles.get(name);
-        if (!file || app.model !== model) throw new Error('La maquette a changé pendant l’enregistrement. Recommencez.');
+      for (const [name, file] of files) {
+        if (app.model !== model || app.sourceFiles.get(name) !== file) throw new Error('La maquette a changé pendant l’enregistrement. Recommencez.');
         const report = (done: number, total: number) => row.set({ value: total > 0 ? done / total : 1, detail: `${name} : ${bytes(done)} sur ${bytes(total)}` });
-        // Lues avant l'envoi : une modification faite pendant ce temps reste à enregistrer.
         const changes = app.changesBeside(name);
+        texts.set(name, changes);
         let origin = originOf(name);
         if (origin?.project.id !== project.id) {
-          const detail = await saveFile(project.id, file, { signal, onProgress: report });
+          const detail = await saveFile(project.id, file, { name: storedName(name, file), signal, onProgress: report });
           origin = { file, project, fileId: detail.id, versionId: detail.latest.id, basedOn: null };
           origins.set(name, origin);
+          owner = account.me?.id ?? null;
           app.noteFiles([{ file, path: name }], new URL(viewerHref(detail.id, detail.latest.id), location.href).href);
           sent++;
         }
-        // Tout annulé depuis le dernier enregistrement : un document vide remplace l'ancien.
-        const text = changes ?? (origin.basedOn ? '{"version":1,"elements":{}}' : null);
+        const text = changes ?? (origin.basedOn ? NO_CHANGES : null);
         if (text !== null) {
           row.set({ value: null, detail: `${name} : modifications…` });
-          origin.basedOn = await storeChanges(origin, text, signal);
+          const detail = await storeChanges(origin, text, signal);
           written = true;
+          const mine = detail.versions.find((version) => version.id === origin.versionId);
+          origin.basedOn = mine?.changes?.updatedAt ?? null;
+          if (mine && detail.latest.id !== mine.id) older = ` Elles sont à côté de la version ${mine.number} de « ${detail.name} » : la version ${detail.latest.number}, plus récente, ne les a pas.`;
         }
-        if (app.model === model && app.changesBeside(name) === changes && name === wanted.at(-1)) app.markSaved();
       }
       close();
       stored.set(LAST_PROJECT, project.id);
-      const first = origins.get(wanted[0])!;
-      if (app.model === model) history.replaceState(null, '', viewerHref(first.fileId, first.versionId));
-      app.toast(sent > 0 ? `${sent > 1 ? `${sent} maquettes enregistrées` : 'Maquette enregistrée'} dans « ${project.name} ».` : written ? `Modifications enregistrées dans « ${project.name} ».` : `Rien à enregistrer : tout est déjà dans « ${project.name} ».`);
+      let left = '';
+      if (app.model === model) {
+        // Ce qui a changé pendant l'envoi, ou une maquette laissée de côté, reste à enregistrer.
+        if (names().every((name) => app.changesBeside(name) === (texts.get(name) ?? null))) app.markSaved();
+        const first = origins.get(names()[0]);
+        if (first) history.replaceState(null, '', viewerHref(first.fileId, first.versionId));
+        left = joinSite(project);
+      }
+      app.toast((sent > 0 ? `${sent > 1 ? `${sent} maquettes enregistrées` : 'Maquette enregistrée'} dans « ${project.name} ».` : written ? `Modifications enregistrées dans « ${project.name} ».` : `Rien à enregistrer : tout est déjà dans « ${project.name} ».`) + older + left, older + left !== '');
     } catch (error) {
+      const code = error instanceof PlatformError ? error.code : null;
       if (isAbort(error)) {
         close();
         app.toast('Enregistrement annulé.');
-      } else if (error instanceof PlatformError && error.code === 'auth') {
+      } else if (code === 'auth') {
         close();
-        askSignIn(() => void askSave());
+        then = () => askSignIn(() => void askSave());
+      } else if (code === 'forbidden' || code === 'not-found') {
+        // Retirée du projet, ou fichier supprimé : l'enregistrer là n'est plus possible, la personne choisit où.
+        close();
+        for (const [name, origin] of origins) if (origin.project.id === project.id) origins.delete(name);
+        app.toast(`Enregistrement impossible dans « ${project.name} » : ${messageOf(error)}`, true);
+        then = () => void askSave();
       } else row.set({ state: 'error', detail: messageOf(error) });
     } finally {
       saving = false;
@@ -263,15 +330,27 @@ export function connectViewer(app: App): void {
       context();
       syncHeader();
     }
+    then?.();
   }
 
-  /** Enregistre les modifications ; si quelqu'un a enregistré entre-temps, la personne choisit. Rend leur nouvelle date. */
-  async function storeChanges(origin: Origin, text: string, signal: AbortSignal): Promise<string | null> {
+  /** Enregistrée dans un projet, la maquette a ses observations dans le suivi de chantier de ce projet. Rend ce qui n'y va pas. */
+  function joinSite(project: ProjectSummary): string {
+    context();
+    const file = app.sourceFiles.get(app.sourceName);
+    // Déjà liée à un projet choisi à la main : ses observations y restent.
+    if (!file || linkedProject(app)) return '';
+    const target = home()?.project.id === project.id ? siteProject(project) : null;
+    if (target) app.setServerProject(file, target);
+    return target || app.observations.topics.length === 0 ? '' : ' Vos observations n’y sont pas : le suivi de chantier est désactivé pour ce projet. Exportez-les en .bcf pour les garder.';
+  }
+
+  /** Enregistre les modifications ; si quelqu'un a enregistré entre-temps, la personne choisit. */
+  async function storeChanges(origin: Origin, text: string, signal: AbortSignal): Promise<ProjectFileDetail> {
     const versionOf = (detail: ProjectFileDetail): FileVersion | undefined => detail.versions.find((version) => version.id === origin.versionId);
     const blob = new Blob([text], { type: 'application/json' });
     for (let basedOn = origin.basedOn; ;) {
       try {
-        return versionOf(await saveChanges(origin.versionId, blob, basedOn, { signal }))?.changes?.updatedAt ?? null;
+        return await saveChanges(origin.versionId, blob, basedOn, { signal });
       } catch (error) {
         if (!(error instanceof PlatformError) || error.code !== 'conflict') throw error;
         const theirs = versionOf(await api<ProjectFileDetail>('GET', `/files/${seg(origin.fileId)}`, undefined, signal))?.changes;

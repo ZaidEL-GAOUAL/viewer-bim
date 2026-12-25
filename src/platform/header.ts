@@ -10,6 +10,8 @@ export interface AccountOptions {
   onSignOut?(): Promise<void>;
   /** Le compte vient de changer (lu à l'ouverture, déconnexion, connexion dans un autre onglet). */
   onAccount?(me: Me | null): void;
+  /** Dire que la session n'a pas pu être fermée. */
+  say?(message: string): void;
 }
 export interface AccountSlot {
   readonly me: Me | null;
@@ -18,14 +20,15 @@ export interface AccountSlot {
 }
 
 /** Sans serveur (site public), l'en-tête reste sans compte. Un serveur injoignable n'empêche pas de travailler sur la maquette. */
-export function connectAccount(header: Pick<PageHeader, 'setAccount'>, { onSignOut, onAccount }: AccountOptions = {}): AccountSlot {
+export function connectAccount(header: Pick<PageHeader, 'setAccount'>, { onSignOut, onAccount, say }: AccountOptions = {}): AccountSlot {
   let me: Me | null = null;
   const show = () => header.setAccount(accountMenu(me, () => void leave()));
   const leave = async () => {
     try {
       await (onSignOut ?? signOut)();
-    } catch {
+    } catch (error) {
       // Hors ligne : la session reste ouverte sur le serveur, l'en-tête continue de le montrer.
+      say?.(error instanceof Error ? error.message : String(error));
     }
     await refresh();
   };

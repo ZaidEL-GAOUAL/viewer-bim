@@ -65,10 +65,13 @@ export function platformBackend(): BackendPort {
       remember(account);
       return account;
     }),
-    async signOut() {
+    // Sans réseau, la session reste ouverte sur le serveur : l'erreur est dite, pas « déconnecté ».
+    signOut: () => guard(async () => {
+      await signOut().catch((error: unknown) => {
+        if (!(error instanceof PlatformError) || error.code !== 'auth') throw error;
+      });
       remember(null);
-      await signOut().catch(() => undefined);
-    },
+    }),
     pull: (table, filter) => guard(async () => {
       const rows: Row[] = [];
       for (let offset = 0; ; offset += PAGE) {

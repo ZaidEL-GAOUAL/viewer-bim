@@ -89,8 +89,8 @@ async function sha256(file: Blob): Promise<string | undefined> {
 }
 
 /** Enregistre un fichier dans un projet ; un fichier du même nom reçoit une version de plus. */
-export async function saveFile(projectId: string, file: File, options: TransferOptions = {}): Promise<ProjectFileDetail> {
-  const ticket = await api<UploadTicket>('POST', `/projects/${seg(projectId)}/uploads`, { name: file.name, size: file.size, sha256: await sha256(file) }, options.signal);
+export async function saveFile(projectId: string, file: File, { name = file.name, ...options }: TransferOptions & { name?: string } = {}): Promise<ProjectFileDetail> {
+  const ticket = await api<UploadTicket>('POST', `/projects/${seg(projectId)}/uploads`, { name, size: file.size, sha256: await sha256(file) }, options.signal);
   try {
     await sendParts(file, ticket, options);
     return await api<ProjectFileDetail>('POST', `/versions/${seg(ticket.versionId)}/complete`, {}, options.signal);

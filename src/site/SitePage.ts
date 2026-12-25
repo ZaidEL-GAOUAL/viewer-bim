@@ -312,7 +312,7 @@ export class SitePage {
     return (site.timeZone ? zoneOffset(site.timeZone, localTime(day, 12 * 60, site.utcOffset)) : null) ?? site.utcOffset;
   }
 
-  private toast(message: string, error = false): void {
+  toast(message: string, error = false): void {
     this.toastEl.textContent = message;
     this.toastEl.classList.toggle('error', error);
     this.toastEl.hidden = false;

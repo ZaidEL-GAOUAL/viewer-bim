@@ -7,16 +7,19 @@
 import { mergeBooks, observationsToJson, type ObservationBook } from '../data/observations.ts';
 import type { App } from '../ui/App.ts';
 import { authorName } from '../ui/ObservationsPanel.ts';
-import { button, clear, h, stored } from '../ui/dom.ts';
+import { button, clear, h } from '../ui/dom.ts';
 import { connectBackend, localDatabase } from './backend/connect.ts';
 import { openKv } from './kv.ts';
 import type { TopicRow } from './rows.ts';
 import { ChantierStore } from './store.ts';
-import { linkKey } from './viewerLink.ts';
+import { linkProject, linkedProject } from './viewerLink.ts';
 
 interface Link {
-  file: string;
+  /** La maquette liée, elle-même : une autre du même nom n'est pas celle-là. */
+  model: App['model'];
   projectId: string;
+  /** Le compte à qui sont ces observations ; `null` : l'appareil seul. */
+  userId: string | null;
   /** Les observations du viewer à la dernière écriture : celle qui en disparaît est supprimée du projet. */
   known: Set<string>;
 }
@@ -41,6 +44,9 @@ function openStore(withServer: boolean): Promise<ChantierStore> {
   return synced ?? local;
 }
 
+/** L'appareil est passé à un autre compte : ce que montre la page n'est pas à lui, rien ne s'écrit plus par ce lien. */
+const passed = (store: ChantierStore, link: Link) => store.account !== null && link.userId !== null && store.account.userId !== link.userId;
+
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const textOf = (book: ObservationBook) => JSON.stringify(observationsToJson(book) ?? null);
 
@@ -50,11 +56,12 @@ const textOf = (book: ObservationBook) => JSON.stringify(observationsToJson(book
  * identifiants (`forProject`).
  */
 async function pull(app: App, store: ChantierStore, link: Link): Promise<void> {
-  if (app.fileName !== link.file) return;
+  if (current !== link || app.model !== link.model) return;
   const project = await store.book(link.projectId);
   const deleted = new Set((await store.rows<TopicRow>('topics', link.projectId)).filter((row) => row.deleted_at).map((row) => row.id));
   const viewer = await store.forProject(link.projectId, app.observations.topics.filter((topic) => !deleted.has(topic.guid)));
   const numbers = new Map(project.topics.filter((topic) => topic.number > 0).map((topic) => [topic.guid, topic.number]));
+  if (current !== link || app.model !== link.model) return;
   const { book } = mergeBooks({ ...app.observations, topics: viewer }, project);
   const merged = { ...book, topics: book.topics.map((topic) => ({ ...topic, number: numbers.get(topic.guid) ?? topic.number })) };
   if (textOf(merged) !== textOf(app.observations)) app.setObservations(merged, false);
@@ -63,7 +70,7 @@ async function pull(app: App, store: ChantierStore, link: Link): Promise<void> {
 
 /** Écrit dans le projet ce que le viewer a changé ; une observation retirée dans le viewer est supprimée du projet. */
 async function push(app: App, store: ChantierStore, link: Link): Promise<void> {
-  if (current !== link || app.fileName !== link.file) return;
+  if (current !== link || app.model !== link.model || passed(store, link)) return;
   const book = app.observations;
   // Une observation d'un autre projet (un .bcf ouvert dans le viewer lié) : le viewer prend ses nouveaux identifiants.
   const topics = await store.forProject(link.projectId, book.topics);
@@ -78,18 +85,26 @@ async function push(app: App, store: ChantierStore, link: Link): Promise<void> {
 
 /** La maquette ouverte est liée : ses observations et celles du projet sont réunies, puis suivies dans les deux sens. */
 export async function attach(app: App): Promise<void> {
-  const projectId = stored.get(linkKey(app.fileName));
+  const projectId = linkedProject(app), { model } = app;
   current = null;
-  if (!projectId || !app.model) return;
+  if (!projectId || !model) return;
   const store = await openStore(true);
+  // Le magasin est gardé d'une maquette à l'autre : le compte a pu changer depuis.
+  await store.rejoin().catch(() => undefined);
+  if (store.held) return app.toast(`Observations du projet lié non reprises. ${store.held}`, true);
   // Un projet du serveur, jamais ouvert sur cet appareil : le chercher avant de le croire disparu.
   if (!(await store.project(projectId)) && store.account) await store.sync();
+  if (app.model !== model || linkedProject(app) !== projectId) return;
   if (!(await store.project(projectId))) {
-    app.toast('Le projet lié à cette maquette n’est plus sur cet appareil : lien retiré.', true);
-    stored.set(linkKey(app.fileName), null);
+    // Sans compte ou sans réseau, on ne sait pas : le lien reste, pour la prochaine fois.
+    if (store.backend && !(store.account && store.state.phase === 'done')) {
+      return app.toast(store.account ? 'Projet lié injoignable pour le moment : ses observations ne sont pas reprises.' : 'Connectez-vous pour retrouver les observations du projet lié à cette maquette.', true);
+    }
+    app.toast('Le projet lié à cette maquette n’est plus accessible : lien retiré.', true);
+    linkProject(app, null);
     return;
   }
-  const link: Link = { file: app.fileName, projectId, known: new Set() };
+  const link: Link = { model, projectId, userId: store.account?.userId ?? null, known: new Set() };
   current = link;
   await store.openProject(projectId);
   await pull(app, store, link);
@@ -105,7 +120,12 @@ export async function attach(app: App): Promise<void> {
   });
   store.onChange(() => {
     const active = current;
-    if (active && store.state.phase === 'done') void pull(app, store, active);
+    if (!active) return;
+    if (passed(store, active)) void attach(app).catch((error) => app.toast(`Projet lié : ${errorText(error)}`, true));
+    else if (store.state.phase === 'done') {
+      active.userId ??= store.account?.userId ?? null;
+      void pull(app, store, active);
+    }
   });
 }
 
@@ -119,7 +139,7 @@ export async function render(app: App, card: HTMLElement, openObservations: () =
     card.append(head, hint('Ouvrez d’abord une maquette.'));
     return;
   }
-  const projectId = stored.get(linkKey(app.fileName));
+  const projectId = linkedProject(app);
   const store = await openStore(projectId !== null);
   const projects = await store.projects();
   const nodes: (Node | null)[] = [head];
@@ -135,8 +155,8 @@ export async function render(app: App, card: HTMLElement, openObservations: () =
         button('Observations de ce projet', openObservations, { class: 'primary', title: 'Ouvrir la liste des observations (celles du projet)' }),
         h('a', { text: 'Ouvrir le suivi de chantier', attrs: { href: `chantier.html#/p/${linked.id}`, target: '_blank', rel: 'noopener' } }),
         button('Délier', () => {
-          stored.set(linkKey(app.fileName), null);
           current = null;
+          linkProject(app, null);
           app.toast('Lien retiré : les observations restent dans le projet et dans cette page.');
           void render(app, card, openObservations);
         }, { title: 'Les observations faites ensuite ne vont plus dans le projet' })),
@@ -148,7 +168,7 @@ export async function render(app: App, card: HTMLElement, openObservations: () =
     nodes.push(
       hint('Lier la maquette à un projet : ses observations (photos et images comprises) rejoignent le projet et celles du projet viennent ici. Sans lien, elles restent dans les fichiers exportés, comme avant.'),
       h('div', { class: 'tool-row' }, choice, button('Lier à ce projet', () => {
-        stored.set(linkKey(app.fileName), choice.value);
+        linkProject(app, choice.value);
         app.busy('Lien avec le projet…');
         void attach(app)
           .then(() => app.toast(`Maquette liée au projet « ${choice.selectedOptions[0]?.text ?? ''} ».`))

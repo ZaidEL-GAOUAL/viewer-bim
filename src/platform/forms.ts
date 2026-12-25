@@ -9,6 +9,12 @@ import { COMPANY_TYPES } from './modules.ts';
 export const link = (label: string, href: string, className = ''): HTMLAnchorElement => h('a', { class: className, text: label, attrs: { href } });
 export const text = (value: string, className = 'cp-note'): HTMLElement => h('p', { class: className, text: value });
 
+/** Les interrupteurs d'un écran partent l'un après l'autre : chacun s'écrit d'après ce que le serveur a accepté, et refusé, il revient seul. */
+export function inTurn(): (send: () => Promise<unknown>, refused: (error: unknown) => void) => void {
+  let line: Promise<unknown> = Promise.resolve();
+  return (send, refused) => { line = line.then(send).catch(refused); };
+}
+
 export const messageOf = (error: unknown): string => (error instanceof PlatformError ? error.message : error instanceof Error && error.message ? error.message : 'Une erreur est survenue. Réessayez.');
 
 /** Une saisie à corriger : le message est déjà sous le champ. */

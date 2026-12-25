@@ -61,6 +61,8 @@ export class ChantierStore {
   readonly backend: BackendPort | null;
   account: Account | null = null;
   state: SyncState = { phase: 'idle' };
+  /** Pourquoi le compte connecté n'est pas celui de cet appareil (des modifications d'un autre y attendent) ; rien ne part alors. */
+  held: string | null = null;
   private readonly listeners = new Set<() => void>();
   private chain: Promise<unknown> = Promise.resolve();
   private running: Promise<void> | null = null;
@@ -401,14 +403,16 @@ export class ChantierStore {
 
   // ------------------------------------------------------------------ comptes
 
-  /** Rattache les données de l'appareil à ce compte (voir l'en-tête). */
+  /** Rattache les données de l'appareil à ce compte (voir l'en-tête). Refusé, l'appareil n'a plus de compte et `held` dit pourquoi. */
   private async adopt(account: Account): Promise<void> {
+    this.account = null;
+    this.held = null;
     const owner = (await this.kv.get('meta', 'owner')) as Account | undefined;
     if (owner && owner.userId !== account.userId) {
       const waiting = (await this.queue()).length;
       if (waiting > 0) {
-        await this.backend?.signOut().catch(() => undefined);
-        throw new Error(`Cet appareil garde ${plural(waiting, 'modification non envoyée', 'modifications non envoyées')} du compte ${owner.email}. Connectez-vous avec ce compte pour les envoyer, ou effacez les données de cet appareil.`);
+        this.held = `Cet appareil garde ${plural(waiting, 'modification non envoyée', 'modifications non envoyées')} du compte ${owner.email}. Connectez-vous avec ce compte pour les envoyer, ou effacez les données de cet appareil.`;
+        throw new Error(this.held);
       }
       // Le profil tapé à l'inscription de ce compte reste ; celui du compte précédent part avec ses données.
       const profile = await this.localProfile(account);
@@ -430,7 +434,15 @@ export class ChantierStore {
 
   async signIn(email: string, password: string): Promise<void> {
     if (!this.backend) throw new Error('Ce site n’est relié à aucun serveur.');
-    await this.adopt(await this.backend.signIn(email.trim(), password));
+    const account = await this.backend.signIn(email.trim(), password);
+    try {
+      await this.adopt(account);
+    } catch (error) {
+      // Cette session vient d'être ouverte ici, pour l'appareil : refusée, elle ne reste pas ouverte.
+      await this.backend.signOut().catch(() => undefined);
+      this.held = null;
+      throw error;
+    }
     this.notify();
     await this.sync();
     // Le nom et l'entreprise tapés à l'inscription de ce compte rejoignent le profil du serveur s'il est vide.
@@ -442,20 +454,31 @@ export class ChantierStore {
     }
   }
 
-  /** Le compte est celui de toute l'application : ouvert ou fermé dans un autre onglet, il l'est aussi ici. */
-  async rejoin(): Promise<void> {
-    const account = await this.backend?.account() ?? null;
-    if (account?.userId === this.account?.userId) return;
-    if (account) await this.adopt(account);
-    else this.account = null;
-    this.setState({ phase: 'idle' });
-    await this.sync();
+  /**
+   * Le compte est celui de toute l'application : ouvert ou fermé dans un autre onglet, il l'est aussi ici. Vrai s'il a changé.
+   * Refusé (`held`), la session de l'application reste ouverte : seul cet appareil reste sans compte.
+   */
+  async rejoin(): Promise<boolean> {
+    const changed = await this.follow(await this.backend?.account() ?? null);
+    if (changed) await this.sync();
+    return changed;
+  }
+
+  private async follow(account: Account | null): Promise<boolean> {
+    if (account ? account.userId === this.account?.userId : !this.account && !this.held) return false;
+    try {
+      if (account) await this.adopt(account);
+      else this.account = this.held = null;
+    } finally {
+      this.setState({ phase: 'idle' });
+    }
+    return true;
   }
 
   /** Se déconnecter : les données restent sur l'appareil (et partiront à la prochaine connexion de ce compte). */
   async signOut(): Promise<void> {
     await this.backend?.signOut();
-    this.account = null;
+    this.account = this.held = null;
     this.setState({ phase: 'idle' });
   }
 
@@ -464,6 +487,8 @@ export class ChantierStore {
     await this.locked(() => this.kv.clear());
     if (this.account) await this.kv.write([{ store: 'meta', key: 'owner', value: this.account }]);
     this.notify();
+    // Plus rien n'y attend : l'appareil passe au compte connecté.
+    if (this.held) await this.rejoin();
   }
 
   /**
@@ -513,16 +538,44 @@ export class ChantierStore {
     await this.sync();
   }
 
-  private async syncNow(): Promise<void> {
+  /** Le serveur, pour ce compte seulement : l'appareil passé à un autre, plus rien ne part et ce qui arrive n'est pas gardé. */
+  private boundTo(userId: string): BackendPort {
     const backend = this.backend!;
+    const check = () => { if (this.account?.userId !== userId) throw new BackendError('auth', 'Le compte a changé.'); };
+    const reading = async <T>(run: () => Promise<T>): Promise<T> => {
+      check();
+      const result = await run();
+      check();
+      return result;
+    };
+    return Object.assign(Object.create(backend) as BackendPort, {
+      pull: (table, filter) => reading(() => backend.pull(table, filter)),
+      download: (path) => reading(() => backend.download(path)),
+      push: async (change) => { check(); await backend.push(change); },
+      upload: async (path, blob) => { check(); await backend.upload(path, blob); },
+    } satisfies Partial<BackendPort>);
+  }
+
+  private async syncNow(): Promise<void> {
+    let userId = this.account?.userId;
     this.setState({ ...this.state, phase: 'syncing' });
     try {
+      // La session a pu changer dans un autre onglet : la file d'un compte ne part jamais sous un autre.
+      const signedIn = await this.backend!.account();
+      if (!signedIn) throw new BackendError('auth', 'Votre session est terminée : reconnectez-vous.');
+      if (signedIn.userId !== userId) {
+        await this.follow(signedIn);
+        userId = signedIn.userId;
+      }
+      const backend = this.boundTo(signedIn.userId);
       const stopped = await this.pushAll(backend);
       if (stopped) throw stopped;
       await this.pullAll(backend);
       await this.fetchFiles(backend);
       this.setState({ phase: 'done', at: new Date().toISOString() });
     } catch (error) {
+      // Le compte a changé en route : cette synchronisation n'a plus d'objet, celle du nouveau compte prend la suite.
+      if (this.account?.userId !== userId) return this.account ? this.syncNow() : undefined;
       const failure = asError(error);
       this.setState({ ...this.state, phase: failure.kind === 'offline' ? 'offline' : failure.kind === 'auth' ? 'auth' : 'error', message: failure.message });
     }

@@ -74,7 +74,7 @@ import { SchedulePanel } from './SchedulePanel.ts';
 import { isScheduleDocument, parseSchedule, type Schedule } from '../data/schedule.ts';
 
 /** Viewer state and local metadata events. */
-type AppEvent = 'model' | 'selection' | 'visibility' | 'tool' | 'metadata' | 'history' | 'appearance' | 'grouping' | 'georeference' | 'phase' | 'view' | 'userViews' | 'zones' | 'observations' | 'map';
+type AppEvent = 'model' | 'selection' | 'visibility' | 'tool' | 'metadata' | 'history' | 'appearance' | 'grouping' | 'georeference' | 'phase' | 'view' | 'userViews' | 'zones' | 'observations' | 'map' | 'project';
 type SelectionSource = 'view' | 'panel';
 /** Outils du menu « Mesures » : les mesures par clics, et les cotes de la sélection. */
 export type MeasureTool = MeasureKind | 'dimensions';
@@ -250,8 +250,11 @@ export class App {
   readonly header: PageHeader;
   readonly headerActions: readonly HeaderAction[];
   readonly headerMore: MenuEntry[];
-  /** Le projet d'où vient la maquette en cours d'ouverture : ses observations sont celles du projet (chantier/viewerLink.ts). */
-  openingProject: string | null = null;
+  /**
+   * Les fichiers venus d'un projet du serveur, ou qui viennent d'y être enregistrés, et le projet du suivi de chantier où vont leurs
+   * observations ; `null` : aucun (chantier/viewerLink.ts). Par fichier et non par nom : un autre « A.ifc » n'est pas celui du projet.
+   */
+  private readonly projectOf = new WeakMap<File, string | null>();
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -813,6 +816,17 @@ export class App {
     this.syncDownloads();
     this.emit('observations');
   }
+  /** `undefined` : la maquette ouverte ne vient pas d'un projet du serveur. */
+  get serverProject(): string | null | undefined {
+    const file = this.sourceFiles.get(this.sourceName);
+    return file && this.projectOf.get(file);
+  }
+  setServerProject(file: File, projectId: string | null): void {
+    this.projectOf.set(file, projectId);
+    this.emit('project');
+  }
+  /** Le compte ou les droits ont changé : ce qui en dépend se relit. */
+  accountChanged(): void { this.emit('project'); }
   /** Le fichier ouvert tel que l'utilisateur l'a choisi (l'IFC, pas le GLB de sa conversion). */
   get sourceName(): string {
     return this.conversion?.source ?? this.fileName;
