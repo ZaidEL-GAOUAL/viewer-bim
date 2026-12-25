@@ -110,7 +110,7 @@ export async function invitation(token: string, { onSession, go }: SignedOut): P
   const what = [preview.companyName ? `l’entreprise « ${preview.companyName} »` : null, preview.projectName ? `le projet « ${preview.projectName} »` : null].filter(Boolean).join(' et ');
   const name = preview.hasAccount ? null : nameField();
   const password = preview.hasAccount ? passwordField() : newPasswordField();
-  return card(`Rejoindre ${what}`, `${preview.invitedBy} vous invite avec l’adresse ${preview.email}. ${preview.hasAccount ? 'Vous avez déjà un compte à cette adresse : entrez son mot de passe pour accepter.' : 'Choisissez un mot de passe pour créer votre compte.'}`, form({
+  return card(`Rejoindre ${what}`, `${preview.invitedBy} vous invite avec l’adresse ${preview.email}. ${preview.hasAccount ? 'Vous avez déjà un compte à cette adresse : entrez son mot de passe pour accepter.' : `Choisissez un mot de passe pour créer votre compte.${preview.approval ? ' L’administrateur de ce serveur le validera avant votre première connexion.' : ''}`}`, form({
     fields: [...(name ? [name] : []), password], action: 'Accepter l’invitation',
     run: async () => {
       const answer = await api<Me | { status: 'pending-approval' }>('POST', '/invitations/accept', {
