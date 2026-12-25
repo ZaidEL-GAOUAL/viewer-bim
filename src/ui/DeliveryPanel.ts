@@ -44,6 +44,8 @@ interface Shown {
   revision: number;
   /** Le numéro, dans la vue, d'un élément de l'IFC : seulement quand cet IFC est affiché. */
   inView: Map<number, number>;
+  /** Le numéro, dans la vue, de l'élément de la maquette qui a le même identifiant qu'un élément de l'IFC. */
+  twins: Map<number, number>;
   requirements: string;
   rules: RequirementRule[];
   notes: string[];
@@ -178,10 +180,10 @@ export class DeliveryPanel {
     this.source.hidden = models.length < 2;
     this.sourceName.hidden = !this.source.hidden;
     this.sourceName.textContent = models[0]?.name ?? 'Aucune maquette Revit ouverte : l’IFC sera contrôlé seul';
-    this.sourceName.classList.toggle('empty', models.length === 0);
+    this.sourceName.classList.toggle('delivery-none', models.length === 0);
     const file = this.ifcFile;
     this.ifcName.textContent = file ? `${file.name} (${file.size < 1e6 ? 'moins de 1' : megabytes(file.size)} Mo)` : 'Aucun fichier choisi';
-    this.ifcName.classList.toggle('empty', !file);
+    this.ifcName.classList.toggle('delivery-none', !file);
     this.idsName.textContent = this.requirementsName();
     this.dropIds.hidden = !this.ids;
     this.run.disabled = !file && models.length === 0;
@@ -319,7 +321,15 @@ export class DeliveryPanel {
           if (element !== undefined) inView.set(i, element);
         });
       }
-      this.shown = { result, questions: deliveryQuestions(result, !subject), subject, data, revision, inView, rules, requirements: this.requirementsName(), notes: this.notesOf(subject, data) };
+      const twins = new Map<number, number>();
+      if (source && data) {
+        const byKey = new Map(source.keys.flatMap((key, i) => (source.ignored?.(i) ? [] : [[key, i] as const])));
+        data.keys.forEach((key, i) => {
+          const element = byKey.get(key);
+          if (element !== undefined) twins.set(i, element);
+        });
+      }
+      this.shown = { result, questions: deliveryQuestions(result, !subject), subject, data, revision, inView, twins, rules, requirements: this.requirementsName(), notes: this.notesOf(subject, data) };
       this.render();
       if (this.coloured && !this.el.hidden) app.setTransient(this.layer());
     } catch (error) {
@@ -478,8 +488,8 @@ export class DeliveryPanel {
   }
 
   private general(check: GeneralCheck): HTMLElement {
-    const { inView } = this.shown!;
-    const elements = check.source.length > 0 ? check.source : check.export.map((i) => inView.get(i)).filter((i) => i !== undefined);
+    const { inView, twins } = this.shown!;
+    const elements = check.source.length > 0 ? check.source : check.export.map((i) => twins.get(i) ?? inView.get(i)).filter((i) => i !== undefined);
     return h('div', { class: `delivery-check ${check.level}` },
       h('p', { class: 'dimensions-name', text: `${check.title} : ${CHECK_LEVELS[check.level].toLowerCase()}` }),
       h('p', { class: 'dimensions-values', text: check.text }),

@@ -1325,7 +1325,7 @@ button[aria-pressed='true'] {
 .dimensions-row:hover { background: var(--panel-alt); }
 .dimensions-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .dimensions-values { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: normal; }
-.dimensions-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.dimensions-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
 
 
 /* -------------------------------------------------------------------- carte */
@@ -1459,7 +1459,7 @@ button[aria-pressed='true'] {
 
 /* Contrôle avant livraison : les fichiers choisis, le bilan, une section par question. */
 .delivery-file { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
-.delivery-file.empty { color: var(--muted); }
+.delivery-file.delivery-none { color: var(--muted); }
 .delivery-card .tool-field { align-items: start; }
 .delivery-card .tool-field > .field-label { line-height: 28px; }
 .delivery-card .tool-field .tool-row { min-height: 28px; }
