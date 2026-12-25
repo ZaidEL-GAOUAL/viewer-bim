@@ -92,9 +92,8 @@ function publicScreen(hash: string): HTMLElement[] | Promise<HTMLElement[]> | un
     case '#connexion': return me ? undefined : signIn(signedOut());
     case '#inscription': return me ? undefined : register(signedOut());
     case '#oubli': return forgot(signedOut());
-    case '#a-confirmer': return registered('email');
-    case '#a-valider': return registered('approval');
-    case '#adresse-confirmee': return [...done('Adresse confirmée. Vous pouvez vous connecter.'), ...signIn(signedOut())];
+    case '#a-confirmer': return registered(instance, 'email');
+    case '#a-valider': return registered(instance, 'approval');
     case '#mot-de-passe-change': return [...done('Mot de passe enregistré. Connectez-vous avec le nouveau.'), ...signIn(signedOut())];
     case '#compte-supprime': return done('Votre compte est supprimé.');
     default: return undefined;

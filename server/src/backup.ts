@@ -421,8 +421,8 @@ $$;`;
 
 /** Dans la même transaction : la base restaurée n'est jamais visible sans cela. */
 const SETTLE = `
--- Une session fermée, un mot de passe changé ou une invitation retirée depuis ne doivent pas revenir : chacun se reconnecte, et les
--- invitations sont à refaire.
+-- Une session fermée ou une invitation retirée depuis ne doivent pas revenir : chacun se reconnecte, et les invitations sont à refaire.
+-- Les mots de passe, les accès et les suspensions, eux, sont ceux du jour de la sauvegarde : le guide le dit.
 delete from auth.sessions;
 delete from auth.tokens;
 delete from public.invitations;

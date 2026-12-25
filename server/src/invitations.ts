@@ -1,18 +1,18 @@
 // Les invitations : un lien par personne, pour l'entreprise, un projet ou les deux.
 //
-// Ouvrir le lien crée le compte de l'adresse invitée, qui reçoit alors tout ce que d'autres entreprises ont donné à cette adresse. Le lien
-// ne la prouve donc que si la personne qui invite n'a pas pu le lire : il part par e-mail et n'est pas rendu. Sur un serveur qui n'envoie
+// Le compte de l'adresse invitée reçoit tout ce que d'autres entreprises ont donné à cette adresse. Le lien ne la prouve donc, et n'ouvre
+// un nouveau compte, que si la personne qui invite n'a pas pu le lire : il part par e-mail et n'est pas rendu. Sur un serveur qui n'envoie
 // pas d'e-mail, elle le transmet elle-même, et un nouveau compte attend la validation de l'administrateur du serveur.
 
 import type { CreatedInvitation, Invitation, InvitationPreview } from '../../src/platform/contract.ts';
 import { companyFor, isCompanyRole, isProjectRole } from './access.ts';
-import { createAccount, displayName, findAccount, openAccount, profile, type Account } from './accounts.ts';
+import { createAccount, displayName, findAccount, openAccount, profile } from './accounts.ts';
 import { attempt } from './attempts.ts';
-import { signIn } from './auth.ts';
+import { signIn, steady, STEADY_MS } from './auth.ts';
 import type { Db } from './db.ts';
 import { conflict, forbidden, invalid, notFound, Refusal } from './errors.ts';
 import { asMe, ok, readBody, type App, type Services } from './http.ts';
-import { findPending, join } from './joining.ts';
+import { findPending, join, type Pending } from './joining.ts';
 import { invitationMail } from './mail.ts';
 import { hashPassword, newPassword, typedPassword, verifyPassword } from './passwords.ts';
 import { deadLink, hashToken, linkTo, newToken, typedToken } from './tokens.ts';
@@ -28,6 +28,14 @@ const readInvitations = (db: Db, companyId: string, id: string | null = null): P
    left join private.company_people(i.organisation_id) w on w.user_id = i.created_by
    where i.organisation_id = $1 and i.expires_at > now() and ($2::uuid is null or i.id = $2) order by i.created_at desc, i.id`, [companyId, id]);
 
+/** L'invitation relue, une demande à la fois par adresse : retirée ou acceptée entre-temps, elle ne vaut plus rien. */
+async function stillPending(db: Db, token: Buffer, address: string): Promise<Pending> {
+  await db.run(`select pg_advisory_xact_lock(hashtextextended('register:' || $1, 0))`, [address]);
+  const seen = await findPending(db, token);
+  if (!seen) throw deadLink();
+  return seen;
+}
+
 /** Pour qui est invité, sans session. */
 export function publicInvitationRoutes(app: App, services: Services): void {
   const { database } = services;
@@ -40,8 +48,9 @@ export function publicInvitationRoutes(app: App, services: Services): void {
       const pending = await findPending(db, token);
       if (!pending) throw deadLink();
       const { companyName, projectName, invitedBy } = pending;
-      const hasAccount = (await findAccount(db, pending.email))?.confirmed ?? false;
-      return { email: pending.email, companyName, projectName, invitedBy, hasAccount, approval: !hasAccount && !pending.proven };
+      // Qui invite a pu lire un lien non prouvé : il ne doit pas y apprendre qu'un compte existe à cette adresse.
+      const hasAccount = pending.proven ? (await findAccount(db, pending.email))?.confirmed ?? false : null;
+      return { email: pending.email, companyName, projectName, invitedBy, hasAccount };
     });
     await tried.succeeded();
     return c.json(preview);
@@ -58,19 +67,28 @@ export function publicInvitationRoutes(app: App, services: Services): void {
       return { pending: found, account: await findAccount(db, found.email) };
     });
 
-    // Un compte ouvert donne son mot de passe. Un compte jamais confirmé n'a rien prouvé (quelqu'un a pu le demander avec cette adresse) :
-    // un lien qui prouve l'adresse remplace son mot de passe. Un lien qui ne la prouve pas n'y touche pas : il faut le connaître.
+    // Un lien qui ne prouve pas l'adresse n'ouvre rien : il demande un compte, sans mot de passe, que l'administrateur du serveur valide. Si
+    // l'adresse a déjà un compte, la réponse et les suites visibles sont les mêmes, et rien d'autre n'arrive.
+    if (!pending.proven && given(body, 'displayName')) {
+      const wanted = { displayName: displayName(body) };
+      await steady(STEADY_MS, () => database.system(async (db) => {
+        const current = await stillPending(db, token, pending.email);
+        const id = (await findAccount(db, current.email))?.id ?? await createAccount(db, current.email, null, wanted);
+        // Autant de temps que garde le ménage à une demande de compte.
+        await db.run(`update public.invitations set accepted_by = $2, expires_at = now() + interval '30 days' where id = $1 and accepted_by is null`, [current.id, id]);
+      }));
+      await tried.succeeded();
+      return c.json({ status: 'pending-approval' });
+    }
+
+    // Un compte ouvert donne son mot de passe. Sinon le lien prouve l'adresse : il ouvre le compte, avec le mot de passe choisi ici.
     let hash: string | null = null, name = '';
-    if (account && !account.confirmed && !pending.proven) {
-      const password = typedPassword(body);
-      await attempt(database, 'password', ip, pending.email);
-      if (!await verifyPassword(password, account.passwordHash)) {
-        throw conflict('Une demande de compte attend déjà la validation de l’administrateur du serveur pour cette adresse. Donnez le même mot de passe, ou rouvrez ce lien une fois le compte validé.');
-      }
-    } else if (account?.confirmed) {
+    if (account?.confirmed || !pending.proven) {
       const password = typedPassword(body);
       const signingIn = await attempt(database, 'password', ip, pending.email);
-      if (!await verifyPassword(password, account.passwordHash)) throw new Refusal('auth', 'Mot de passe incorrect : donnez celui de votre compte.');
+      if (!await verifyPassword(password, account?.passwordHash) || !account?.confirmed) {
+        throw new Refusal('auth', pending.proven ? 'Mot de passe incorrect : donnez celui de votre compte.' : 'Mot de passe incorrect, ou pas encore de compte à cette adresse.');
+      }
       await signingIn.succeeded();
       if (account.suspended) throw forbidden('Ce compte est suspendu. Adressez-vous à l’administrateur du serveur.');
     } else {
@@ -79,25 +97,16 @@ export function publicInvitationRoutes(app: App, services: Services): void {
     }
 
     const userId = await database.system(async (db) => {
-      await db.run(`select pg_advisory_xact_lock(hashtextextended('register:' || $1, 0))`, [pending.email]);
-      // Relue ici, verrouillée : retirée ou acceptée entre-temps, elle ne vaut plus rien.
-      const current = await findPending(db, token);
-      if (!current) throw deadLink();
+      const current = await stillPending(db, token, pending.email);
       const known = await findAccount(db, current.email);
-      const same = (one: Account | undefined, other: Account | undefined) => one?.id === other?.id && one?.confirmed === other?.confirmed;
-      if (!same(known, account) || current.proven !== pending.proven) throw conflict('Votre compte vient de changer : rouvrez le lien d’invitation.');
-      const id = known?.id ?? await createAccount(db, current.email, hash!, { displayName: name });
-      if (!known?.confirmed && !current.proven) {
-        // Autant de temps que garde le ménage à une demande de compte.
-        await db.run(`update public.invitations set accepted_by = $2, expires_at = now() + interval '30 days' where id = $1`, [current.id, id]);
-        return null;
-      }
+      if (known?.id !== account?.id || known?.confirmed !== account?.confirmed) throw conflict('Votre compte vient de changer : rouvrez le lien d’invitation.');
+      const id = known?.id ?? await createAccount(db, current.email, hash, { displayName: name });
       if (!known?.confirmed) await openAccount(db, id, hash, { displayName: name });
       await join(db, id, current);
       return id;
     });
     await tried.succeeded();
-    return c.json(userId === null ? { status: 'pending-approval' } : await signIn(c, services, userId));
+    return c.json(await signIn(c, services, userId));
   });
 }
 

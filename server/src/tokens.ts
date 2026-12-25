@@ -31,6 +31,13 @@ export function typedToken(value: unknown): Buffer {
   return hashToken(value);
 }
 
+/** L'adresse du compte d'un lien, sans l'utiliser : un mot de passe refusé ne doit pas faire perdre le lien. */
+export async function linkOwner(db: Db, kind: LinkKind, value: unknown): Promise<string> {
+  const row = await db.first<{ email: string }>('select u.email from auth.tokens t join auth.users u on u.id = t.user_id where t.token_hash = $1 and t.kind = $2 and t.expires_at > now()', [typedToken(value), kind]);
+  if (!row) throw deadLink();
+  return row.email;
+}
+
 /** Utilise un lien : le lire, c'est l'effacer, deux demandes simultanées ne peuvent pas s'en servir toutes les deux. */
 export async function useToken(db: Db, kind: LinkKind, value: unknown): Promise<{ userId: string; data: Record<string, unknown> }> {
   const row = await db.first<{ userId: string; data: Record<string, unknown> }>(

@@ -75,8 +75,15 @@ export function textOnly(messages: readonly unknown[]): unknown[] {
   });
 }
 
-/** Le fournisseur a-t-il pu travailler, et donc compter, avant d'échouer ? Non s'il a refusé ou si personne n'a répondu. */
-export const mayHaveWorked = (error: unknown): boolean => !(isRecord(error) && error.status !== undefined) && !(error instanceof TypeError && error.message === 'fetch failed');
+/**
+ * Le fournisseur a-t-il pu travailler, et donc compter, avant d'échouer ? Non s'il a répondu par un refus ou une panne, ou si personne n'a
+ * répondu. Une passerelle qui cesse d'attendre (408, 502, 504, 524) ne dit pas jusqu'où il est allé.
+ */
+export function mayHaveWorked(error: unknown): boolean {
+  const status = isRecord(error) ? Number(error.status ?? NaN) : NaN;
+  if (Number.isNaN(status)) return !(error instanceof TypeError && error.message === 'fetch failed');
+  return [408, 502, 504, 524].includes(status);
+}
 
 export function aiRoutes(app: App, services: Services): void {
   const { config, log } = services;

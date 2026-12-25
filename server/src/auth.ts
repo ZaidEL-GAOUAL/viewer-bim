@@ -10,16 +10,16 @@ import { confirmMail, existingAccountMail, resetMail } from './mail.ts';
 import { readMe } from './me.ts';
 import { hashPassword, newPassword, typedPassword, verifyPassword } from './passwords.ts';
 import { clearCookie, closeSessions, openSession, readCookie, writeCookie } from './sessions.ts';
-import { deadLink, hashToken, issueToken, linkTo, typedToken, useToken } from './tokens.ts';
-import type { Me, RegistrationMode } from '../../src/platform/contract.ts';
+import { deadLink, hashToken, issueToken, linkOwner, linkTo, typedToken, useToken } from './tokens.ts';
+import type { Me } from '../../src/platform/contract.ts';
 import { email } from './validate.ts';
 
 /** Fait le travail et ne répond pas avant `ms` : la durée ne dit pas quel chemin a été pris. */
-async function steady<T>(ms: number, work: () => Promise<T>): Promise<T> {
+export async function steady<T>(ms: number, work: () => Promise<T>): Promise<T> {
   const [result] = await Promise.all([work(), new Promise((resolve) => setTimeout(resolve, ms))]);
   return result;
 }
-const STEADY_MS = 250;
+export const STEADY_MS = 250;
 
 /** Ouvre la session, pose son cookie et rend le compte. */
 export async function signIn(c: Request, { database }: Services, userId: string): Promise<Me> {
@@ -36,10 +36,6 @@ export async function signIn(c: Request, { database }: Services, userId: string)
   const user = await database.system((db) => db.first<{ email: string; instanceAdmin: boolean }>('select email, instance_admin as "instanceAdmin" from auth.users where id = $1', [userId]));
   return { ...await database.asUser(userId, readMe), ...user! };
 }
-
-const waitingMessage = (mode: RegistrationMode) => (mode === 'open'
-  ? 'Confirmez d’abord votre adresse : ouvrez le lien reçu par e-mail.'
-  : 'Votre demande attend la validation de l’administrateur du serveur.');
 
 export function authRoutes(app: App, services: Services): void {
   const { config, database, mailer, background } = services;
@@ -76,23 +72,24 @@ export function authRoutes(app: App, services: Services): void {
   app.post('/auth/register', async (c) => {
     if (config.registration === 'invite') throw forbidden('Ce serveur n’accepte que les personnes invitées : demandez une invitation à votre entreprise.');
     const body = await readBody(c);
-    const address = email(body), wanted = wantedOf(body), password = newPassword(body, 'password', address);
+    const address = email(body), wanted = wantedOf(body);
     await attempt(database, 'mail', c.get('visit').ip, address);
-    const hash = await hashPassword(password);
-    await steady(STEADY_MS, () => register(services, c.get('visit').base, address, hash, wanted));
+    await steady(STEADY_MS, () => register(services, c.get('visit').base, address, wanted));
     return c.json({ status: config.registration === 'open' ? 'confirm-email' : 'pending-approval' });
   });
 
   app.post('/auth/confirm', async (c) => {
     const body = await readBody(c);
     const tried = await attempt(database, 'link', c.get('visit').ip);
-    await database.system(async (db) => {
-      const { userId, data } = await useToken(db, 'confirm', body.token);
-      const { hash, wanted } = data as { hash: string; wanted: Wanted };
-      await openAccount(db, userId, hash, wanted);
+    const address = await database.system((db) => linkOwner(db, 'confirm', body.token));
+    const hash = await hashPassword(newPassword(body, 'password', address));
+    const userId = await database.system(async (db) => {
+      const link = await useToken(db, 'confirm', body.token);
+      await openAccount(db, link.userId, hash, (link.data as { wanted: Wanted }).wanted);
+      return link.userId;
     });
     await tried.succeeded();
-    return c.json(ok);
+    return c.json(await signIn(c, services, userId));
   });
 
   app.post('/auth/login', async (c) => {
@@ -100,11 +97,10 @@ export function authRoutes(app: App, services: Services): void {
     const address = email(body), password = typedPassword(body);
     const tried = await attempt(database, 'password', c.get('visit').ip, address);
     const account = await database.system((db) => findAccount(db, address));
-    if (!await verifyPassword(password, account?.passwordHash) || !account) throw new Refusal('auth', 'E-mail ou mot de passe incorrect.');
+    if (!await verifyPassword(password, account?.passwordHash) || !account?.confirmed) throw new Refusal('auth', 'E-mail ou mot de passe incorrect.');
     await tried.succeeded();
-    // Seulement après un mot de passe juste : dire « en attente » ou « suspendu » à un inconnu lui apprendrait que le compte existe.
+    // Seulement après un mot de passe juste : dire « suspendu » à un inconnu lui apprendrait que le compte existe.
     if (account.suspended) throw forbidden('Ce compte est suspendu. Adressez-vous à l’administrateur du serveur.');
-    if (!account.confirmed) throw forbidden(waitingMessage(config.registration));
     return c.json(await signIn(c, services, account.id));
   });
 
@@ -134,8 +130,8 @@ export function authRoutes(app: App, services: Services): void {
   app.post('/auth/reset', async (c) => {
     const body = await readBody(c);
     const tried = await attempt(database, 'link', c.get('visit').ip);
-    typedToken(body.token);
-    const hash = await hashPassword(newPassword(body, 'password'));
+    const address = await database.system((db) => linkOwner(db, 'reset', body.token));
+    const hash = await hashPassword(newPassword(body, 'password', address));
     await database.system(async (db) => {
       const { userId } = await useToken(db, 'reset', body.token);
       await db.run('update auth.users set encrypted_password = $2 where id = $1', [userId, hash]);
@@ -149,17 +145,18 @@ export function authRoutes(app: App, services: Services): void {
 }
 
 /**
- * Une demande de compte. Adresse libre : le compte est créé, fermé. Déjà demandée : en mode `open`, un nouveau lien part, qui ouvrira
- * le compte avec le mot de passe de cette demande-ci ; en mode `approval`, la première demande reste, sinon un étranger changerait le
- * mot de passe d'une demande que l'administrateur s'apprête à valider. Compte ouvert : un e-mail le dit à son propriétaire, et à lui seul.
+ * Une demande de compte. Adresse libre : le compte est créé, fermé et sans mot de passe. En mode `open`, un lien part à l'adresse, qui
+ * ouvrira le compte avec ce que dit cette demande-ci ; en mode `approval`, la première demande reste, et l'administrateur la valide.
+ * Dans les deux cas, le mot de passe se choisit depuis un lien que seule la bonne personne reçoit : demander un compte avec l'adresse
+ * d'un autre ne donne rien. Compte ouvert : un e-mail le dit à son propriétaire, et à lui seul.
  */
-async function register({ config, database, mailer, background }: Services, base: string, address: string, hash: string, wanted: Wanted): Promise<void> {
+async function register({ config, database, mailer, background }: Services, base: string, address: string, wanted: Wanted): Promise<void> {
   const token = await database.system(async (db) => {
     await db.run(`select pg_advisory_xact_lock(hashtextextended('register:' || $1, 0))`, [address]);
     const account = await findAccount(db, address);
     if (account?.confirmed) return null;
-    const userId = account?.id ?? await createAccount(db, address, hash, wanted);
-    return config.registration === 'open' ? issueToken(db, 'confirm', 24, userId, { hash, wanted }) : undefined;
+    const userId = account?.id ?? await createAccount(db, address, null, wanted);
+    return config.registration === 'open' ? issueToken(db, 'confirm', 24, userId, { wanted }) : undefined;
   });
   if (token) background(mailer.send(confirmMail(address, linkTo(base, 'confirm', token))));
   else if (token === null) background(mailer.send(existingAccountMail(address, base)));

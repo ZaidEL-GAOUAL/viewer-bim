@@ -53,7 +53,7 @@ test('l’espace personnel : 1 Gio, sans jetons, une seule personne', async () =
   const project = await newProject(alice, personal, 'Maison');
   const { link } = await alice.ok<CreatedInvitation>('POST', `/companies/${personal}/invitations`, { email: 'ami@exemple.fr', projectId: project.id, projectRole: 'guest' });
   const preview = await server.browser().ok<InvitationPreview>('POST', '/invitations/preview', { token: tokenOf(link) });
-  assert.deepEqual(preview, { email: 'ami@exemple.fr', companyName: null, projectName: 'Maison', invitedBy: 'Alice', hasAccount: false, approval: true });
+  assert.deepEqual(preview, { email: 'ami@exemple.fr', companyName: null, projectName: 'Maison', invitedBy: 'Alice', hasAccount: null });
 });
 
 test('une entreprise par personne : en créer d’autres contournerait les limites', async () => {
@@ -216,7 +216,7 @@ test('accepter avec un compte neuf, puis avec un compte existant', async () => {
 
   const token = await invite({ email: 'neuf@exemple.fr', role: 'member', teamId: team.id, projectId: project.id, projectRole: 'guest', profile: 'travaux' });
   const fresh = server.browser();
-  assert.deepEqual(await fresh.ok('POST', '/invitations/preview', { token }), { email: 'neuf@exemple.fr', companyName: 'Dupont', projectName: 'Tour A', invitedBy: 'Alice', hasAccount: false, approval: false });
+  assert.deepEqual(await fresh.ok('POST', '/invitations/preview', { token }), { email: 'neuf@exemple.fr', companyName: 'Dupont', projectName: 'Tour A', invitedBy: 'Alice', hasAccount: false });
   await fresh.refused('invalid', 'POST', '/invitations/accept', { token, password: PASSWORD });
   await fresh.refused('invalid', 'POST', '/invitations/accept', { token, displayName: 'Neuf', password: 'court' });
   const me = await fresh.ok<Me>('POST', '/invitations/accept', { token, displayName: 'Neuf', password: PASSWORD });

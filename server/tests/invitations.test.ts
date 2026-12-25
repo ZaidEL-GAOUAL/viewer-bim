@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CreatedInvitation, InstanceUser, Invitation, InvitationPreview, Me, ProjectMember, ProjectSummary } from '../../src/platform/contract.ts';
-import { companyOf, newProject, PASSWORD, personalOf, testServer, tokenOf, type Person, type TestServer } from './helpers.ts';
+import { companyOf, enter, newProject, PASSWORD, personalOf, testServer, tokenOf, type Person, type TestServer } from './helpers.ts';
 
-const TARGET = 'cible@exemple.fr', OTHER = 'un autre mot de passe';
+const TARGET = 'cible@exemple.fr';
 const PENDING = { status: 'pending-approval' };
 
 /** Une entreprise attend quelqu'un à cette adresse dans un de ses projets ; une autre personne, sans rapport avec elle, a un compte. */
@@ -26,36 +26,105 @@ test('qui invite une adresse ne devient pas cette personne : sans e-mail, l’ad
   const { alice, mallory, tower, trap } = await awaited(server);
   const { link } = await inviteToTrap(mallory, trap);
   const thief = server.browser();
-  assert.equal((await thief.ok<InvitationPreview>('POST', '/invitations/preview', { token: tokenOf(link) })).approval, true);
   assert.deepEqual(await thief.ok('POST', '/invitations/accept', { token: tokenOf(link), displayName: 'Cible', password: PASSWORD }), PENDING);
   assert.equal(thief.cookies.size, 0);
-  await thief.refused('forbidden', 'POST', '/auth/login', { email: TARGET, password: PASSWORD });
+  await thief.refused('auth', 'POST', '/auth/login', { email: TARGET, password: PASSWORD });
+  await thief.refused('auth', 'POST', '/invitations/accept', { token: tokenOf(link), password: PASSWORD });
   assert.equal((await alice.ok<ProjectMember[]>('GET', `/projects/${tower.id}/members`)).find((person) => person.email === TARGET)!.pending, true);
-  // L'administrateur voit qui invite et tout ce que le compte ouvrirait.
+  // L'administrateur voit qui invite et tout ce que le compte ouvrirait. Validé, le compte n'a toujours pas le mot de passe du voleur.
   const [user] = await waiting(server);
   assert.deepEqual([user!.email, user!.waiting], [TARGET, ['Appât (invitation de Mallory)', 'Tour A (Dupont)']]);
-  // Refusée : le compte part, et l'invitation avec lui.
-  await (await server.admin()).ok('POST', `/instance/users/${user!.id}/reject`);
+  await server.approve(TARGET);
+  await thief.refused('auth', 'POST', '/auth/login', { email: TARGET, password: PASSWORD });
+});
+
+test('une demande refusée part avec l’invitation qui l’a faite', async () => {
+  const server = await testServer(), { mallory, trap } = await awaited(server);
+  await server.browser().ok('POST', '/invitations/accept', { token: tokenOf((await inviteToTrap(mallory, trap)).link), displayName: 'Cible' });
+  await (await server.admin()).ok('POST', `/instance/users/${(await waiting(server))[0]!.id}/reject`);
   assert.deepEqual(await mallory.ok('GET', `/companies/${personalOf(mallory)}/invitations`), []);
 });
 
 test('sans e-mail : le compte validé entre dans tout ce qu’il a accepté', async () => {
   const server = await testServer();
   const { alice, mallory, trap } = await awaited(server), dupont = companyOf(alice);
-  const invite = () => alice.ok<CreatedInvitation>('POST', `/companies/${dupont}/invitations`, { email: TARGET, role: 'member' });
-  const { link } = await invite(), target = server.browser();
-  assert.deepEqual(await target.ok('POST', '/invitations/accept', { token: tokenOf(link), displayName: 'Cible', password: PASSWORD }), PENDING);
-  await target.refused('not-found', 'POST', '/invitations/accept', { token: tokenOf(link), displayName: 'Cible', password: PASSWORD });
+  const { link } = await alice.ok<CreatedInvitation>('POST', `/companies/${dupont}/invitations`, { email: TARGET, role: 'member' });
+  const target = server.browser(), accept = (of: string | null) => target.ok('POST', '/invitations/accept', { token: tokenOf(of), displayName: 'Cible' });
+  assert.deepEqual([await accept(link), await accept(link)], [PENDING, PENDING]);
   assert.deepEqual((await alice.ok<Invitation[]>('GET', `/companies/${dupont}/invitations`)).map((item) => item.accepted), [true]);
-  // Une deuxième invitation rejoint la même demande avec le même mot de passe, et n'en change jamais le mot de passe.
-  const second = await inviteToTrap(mallory, trap);
-  await target.refused('conflict', 'POST', '/invitations/accept', { token: tokenOf(second.link), displayName: 'X', password: OTHER });
-  assert.deepEqual(await target.ok('POST', '/invitations/accept', { token: tokenOf(second.link), displayName: 'X', password: PASSWORD }), PENDING);
-  await server.approve(TARGET);
-  const me = await target.ok<Me>('POST', '/auth/login', { email: TARGET, password: PASSWORD });
+  await accept((await inviteToTrap(mallory, trap)).link);
+  const me = await enter(target, TARGET, await server.approve(TARGET));
   assert.deepEqual([me.displayName, me.companies.map((company) => company.name).sort()], ['Cible', ['Dupont', 'Personnel']]);
   assert.deepEqual(await names(target), ['Appât', 'Tour A']);
   assert.deepEqual(await alice.ok('GET', `/companies/${dupont}/invitations`), []);
+  await target.refused('not-found', 'POST', '/invitations/preview', { token: tokenOf(link) });
+});
+
+test('sans e-mail : un lien d’invitation n’apprend pas si l’adresse a un compte', async () => {
+  const server = await testServer();
+  const { alice, mallory, trap } = await awaited(server);
+  /** Tout ce que peut voir une personne qui s'invite elle-même au nom d'une autre. */
+  const seen = async (email: string) => {
+    const { link } = await mallory.ok<CreatedInvitation>('POST', `/companies/${personalOf(mallory)}/invitations`, { email, projectId: trap.id, projectRole: 'guest' });
+    const token = tokenOf(link), stranger = server.browser(), steps: unknown[] = [];
+    const look = async () => {
+      steps.push({ ...await stranger.ok<InvitationPreview>('POST', '/invitations/preview', { token }), email: '' });
+      const [listed] = (await mallory.ok<Invitation[]>('GET', `/companies/${personalOf(mallory)}/invitations`)).filter((item) => item.email === email);
+      steps.push([listed!.accepted, Date.parse(listed!.expiresAt) > Date.now() + 8 * 86_400_000]);
+    };
+    await look();
+    steps.push(await stranger.refused('auth', 'POST', '/invitations/accept', { token, password: 'au hasard, bien long' }));
+    const start = performance.now();
+    steps.push(await stranger.ok('POST', '/invitations/accept', { token, displayName: 'X' }));
+    assert.ok(performance.now() - start >= 249);
+    await look();
+    return steps;
+  };
+  const known = await seen(alice.email);
+  assert.deepEqual(known, await seen('personne@exemple.fr'));
+  assert.deepEqual((known[0] as InvitationPreview).hasAccount, null);
+  // Et rien n'est arrivé à Alice, qui peut encore accepter elle-même.
+  assert.deepEqual(await names(alice), ['Tour A']);
+  const { link } = await mallory.ok<CreatedInvitation>('POST', `/companies/${personalOf(mallory)}/invitations`, { email: alice.email, projectId: trap.id, projectRole: 'guest' });
+  await server.browser().ok('POST', '/invitations/accept', { token: tokenOf(link), displayName: 'X' });
+  assert.equal((await server.browser().ok<Me>('POST', '/invitations/accept', { token: tokenOf(link), password: PASSWORD })).displayName, 'Alice');
+  assert.deepEqual(await names(alice), ['Appât', 'Tour A']);
+});
+
+test('ce qu’un autre a accepté à sa place ne suit pas une personne qui prouve son adresse', async () => {
+  const server = await testServer(), admin = await server.admin();
+  const { mallory, trap } = await awaited(server);
+  await server.browser().ok('POST', '/invitations/accept', { token: tokenOf((await inviteToTrap(mallory, trap)).link), displayName: 'Faux nom' });
+  const { link } = await admin.ok<CreatedInvitation>('POST', `/companies/${companyOf(admin)}/invitations`, { email: TARGET, role: 'member' });
+  const target = server.browser();
+  const me = await target.ok<Me>('POST', '/invitations/accept', { token: tokenOf(link), displayName: 'Cible', password: PASSWORD });
+  assert.deepEqual([me.displayName, await names(target)], ['Cible', ['Tour A']]);
+});
+
+test('retirée ou rétrogradée, une personne ne revient pas avec une autre invitation', async () => {
+  const server = await testServer({ mail: 'works' });
+  const alice = await server.person('Alice', 'Dupont'), dupont = companyOf(alice), tower = await newProject(alice, dupont, 'Tour A');
+  const invite = async (body: object) => {
+    await alice.ok('POST', `/companies/${dupont}/invitations`, { email: TARGET, ...body });
+    return tokenOf(server.mails.at(-1)!.text);
+  };
+  const target = server.browser(), dead = (token: string) => target.refused('not-found', 'POST', '/invitations/accept', { token, password: PASSWORD });
+  const first = await invite({ role: 'admin' }), second = await invite({ role: 'admin', projectId: tower.id, projectRole: 'admin' });
+  const { id } = await target.ok<Me>('POST', '/invitations/accept', { token: first, displayName: 'Cible', password: PASSWORD });
+  await alice.ok('PATCH', `/companies/${dupont}/members/${id}`, { role: 'member' });
+  await dead(second);
+  // Dans un projet aussi, où l'on peut être invité par l'entreprise et ajouté directement.
+  const editor = await invite({ projectId: tower.id, projectRole: 'editor' });
+  const { id: memberId } = await alice.ok<ProjectMember>('POST', `/projects/${tower.id}/members`, { email: TARGET, role: 'editor' });
+  await alice.ok('PATCH', `/projects/${tower.id}/members/${memberId}`, { role: 'guest' });
+  await dead(editor);
+  const guest = await invite({ projectId: tower.id, projectRole: 'guest' });
+  await alice.ok('DELETE', `/projects/${tower.id}/members/${memberId}`);
+  await dead(guest);
+  const last = await invite({ projectId: tower.id, projectRole: 'guest' });
+  await alice.ok('DELETE', `/companies/${dupont}/members/${id}`);
+  await dead(last);
+  assert.deepEqual(await names(target), []);
 });
 
 test('par e-mail : le lien n’est rendu à personne d’autre, et l’ouvrir suffit', async () => {
@@ -67,7 +136,7 @@ test('par e-mail : le lien n’est rendu à personne d’autre, et l’ouvrir su
   assert.equal(mail.to, TARGET);
   assert.ok(!JSON.stringify([created, await mallory.ok('GET', `/companies/${personalOf(mallory)}/invitations`)]).includes(tokenOf(mail.text)));
   const target = server.browser();
-  assert.equal((await target.ok<InvitationPreview>('POST', '/invitations/preview', { token: tokenOf(mail.text) })).approval, false);
+  assert.equal((await target.ok<InvitationPreview>('POST', '/invitations/preview', { token: tokenOf(mail.text) })).hasAccount, false);
   assert.equal((await target.ok<Me>('POST', '/invitations/accept', { token: tokenOf(mail.text), displayName: 'Cible', password: PASSWORD })).email, TARGET);
   assert.deepEqual(await names(target), ['Appât', 'Tour A']);
 });
@@ -109,6 +178,8 @@ test('une entreprise de plus : l’administrateur du serveur, ou chacun si l’i
   const closed = await testServer(), alice = await closed.person('Alice', 'Dupont');
   await alice.ok('DELETE', `/companies/${companyOf(alice)}`, { password: PASSWORD });
   await alice.refused('forbidden', 'POST', '/companies', { name: 'Dupont', type: 'autre' });
+  // La synchronisation du suivi de chantier n'est pas une autre porte.
+  await alice.refused('forbidden', 'POST', '/chantier/push', { table: 'organisations', id: globalThis.crypto.randomUUID(), op: 'insert', fields: { name: 'Dupont' } });
   await (await closed.admin()).ok('POST', '/companies', { name: 'Dupont', type: 'autre' });
 });
 

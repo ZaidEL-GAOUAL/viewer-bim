@@ -33,10 +33,13 @@ const pendingWhere = (condition: string) => `
   where ${condition} and i.expires_at > now() and o.suspended_at is null and u.suspended_at is null and p.deleted_at is null
   order by i.created_at, i.id for update of i`;
 
-/** L'invitation de ce lien, pas encore acceptée. */
-export const findPending = (db: Db, token: Buffer): Promise<Pending | undefined> => db.first<Pending>(pendingWhere('i.token_hash = $1 and i.accepted_by is null'), [token]);
+/** L'invitation de ce lien. Déjà acceptée par un compte qui attend, elle s'ouvre encore : la réponse ne dit pas s'il attend. */
+export const findPending = (db: Db, token: Buffer): Promise<Pending | undefined> => db.first<Pending>(pendingWhere('i.token_hash = $1'), [token]);
 
-/** Le compte vient d'être ouvert : les invitations qu'il avait acceptées s'appliquent. */
+/**
+ * L'administrateur du serveur valide ce compte, après avoir vu ses invitations acceptées : elles s'appliquent. Un compte ouvert autrement
+ * (lien reçu par e-mail) ne les reçoit pas : n'importe qui a pu les accepter à sa place. Leur lien lui reste ouvert, avec son mot de passe.
+ */
 export async function joinAccepted(db: Db, userId: string): Promise<void> {
   for (const invitation of await db.rows<Pending>(pendingWhere('i.accepted_by = $1'), [userId])) await join(db, userId, invitation);
 }

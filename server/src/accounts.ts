@@ -2,7 +2,6 @@
 
 import { COMPANY_TYPES, isCompanyTypeId, isProfileId, type CompanyTypeId, type ProfileId } from '../../src/platform/modules.ts';
 import { actAs, type Db } from './db.ts';
-import { joinAccepted } from './joining.ts';
 import { given, oneOf, text, type Body } from './validate.ts';
 
 export interface Account { id: string; email: string; passwordHash: string | null; confirmed: boolean; suspended: boolean; wanted: Wanted }
@@ -13,8 +12,11 @@ export const findAccount = (db: Db, email: string): Promise<Account | undefined>
   `select id, email, encrypted_password as "passwordHash", email_confirmed_at is not null as confirmed, suspended_at is not null as suspended, coalesce(raw_user_meta_data -> 'wanted', '{}') as wanted
    from auth.users where email = $1`, [email]);
 
-/** Le compte, pas encore confirmé. Un déclencheur crée son profil et son espace personnel. */
-export async function createAccount(db: Db, email: string, passwordHash: string, wanted: Wanted): Promise<string> {
+/**
+ * Le compte, pas encore ouvert. Un déclencheur crée son profil et son espace personnel. `passwordHash` : null tant que personne n'a prouvé
+ * que l'adresse est la sienne. Un mot de passe choisi avant serait celui du premier venu.
+ */
+export async function createAccount(db: Db, email: string, passwordHash: string | null, wanted: Wanted): Promise<string> {
   const row = await db.first<{ id: string }>(
     `insert into auth.users (email, encrypted_password, raw_user_meta_data) values ($1, $2, $3) returning id`,
     [email, passwordHash, JSON.stringify({ display_name: wanted.displayName ?? '', wanted })]);
@@ -23,12 +25,12 @@ export async function createAccount(db: Db, email: string, passwordHash: string,
 
 /**
  * Ouvre un compte dont l'adresse vient d'être prouvée (lien reçu, invitation) ou garantie (administrateur du serveur) : mot de passe et
- * nom de cette demande-ci, puis l'entreprise demandée et les invitations déjà acceptées. Les autres liens de confirmation du compte ne
- * valent plus.
+ * nom de cette demande-ci, puis l'entreprise demandée. Les autres liens de confirmation du compte ne valent plus. Sans mot de passe, un
+ * lien pour le choisir doit suivre.
  */
 export async function openAccount(db: Db, userId: string, passwordHash: string | null, wanted: Wanted): Promise<void> {
   await db.run(
-    `update auth.users set email_confirmed_at = now(), encrypted_password = coalesce($2, encrypted_password), raw_user_meta_data = jsonb_build_object('display_name', $3::text) where id = $1`,
+    `update auth.users set email_confirmed_at = now(), encrypted_password = $2, raw_user_meta_data = jsonb_build_object('display_name', $3::text) where id = $1`,
     [userId, passwordHash, wanted.displayName ?? '']);
   await db.run(`update public.profiles set display_name = $2, metier = $3 where id = $1`, [userId, wanted.displayName ?? '', wanted.profile ?? null]);
   await db.run(`delete from auth.tokens where user_id = $1`, [userId]);
@@ -36,7 +38,6 @@ export async function openAccount(db: Db, userId: string, passwordHash: string |
     await actAs(db, userId);
     await createCompany(db, wanted.companyName, wanted.companyType ?? 'autre');
   }
-  await joinAccepted(db, userId);
 }
 
 /** L'entreprise de la personne au nom de qui se fait la transaction ; son type règle les modules de départ. */

@@ -5,24 +5,24 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import type { ApiError, InstanceUser, Me, ProjectMember } from '../../src/platform/contract.ts';
+import type { ApiError, ApprovedUser, InstanceUser, Me, ProjectMember } from '../../src/platform/contract.ts';
 import { ipKey, ipLimit } from '../src/attempts.ts';
 import { ConfigError, readConfig } from '../src/config.ts';
-import { companyOf, newProject, PASSWORD, personalOf, testServer, tokenOf, unknownId } from './helpers.ts';
+import { companyOf, enter, newProject, PASSWORD, personalOf, testServer, tokenOf, unknownId } from './helpers.ts';
 
-const register = (email: string, more: object = {}) => ({ displayName: 'Nom', email, password: PASSWORD, ...more });
+const register = (email: string, more: object = {}) => ({ displayName: 'Nom', email, ...more });
 
 test('première installation : le lien du journal crée l’administrateur, une seule fois', async () => {
   const server = await testServer();
   const before = await server.browser().ok<{ needsSetup: boolean; registration: string }>('GET', '/instance');
   assert.deepEqual([before.needsSetup, before.registration], [true, 'approval']);
   const stranger = server.browser();
-  await stranger.refused('not-found', 'POST', '/auth/setup', { token: 'A'.repeat(43), ...register('pirate@exemple.fr') });
+  await stranger.refused('not-found', 'POST', '/auth/setup', { token: 'A'.repeat(43), ...register('pirate@exemple.fr'), password: PASSWORD });
   const link = server.lines.find((line) => line.event === 'setup')!.details.link as string;
   assert.match(link, /\/app\/compte\.html#installation=/);
   // Le même formulaire envoyé deux fois ensemble : un seul administrateur.
   const token = tokenOf(link);
-  const both = await Promise.all(['un@exemple.fr', 'deux@exemple.fr'].map((email) => server.browser().send('POST', '/auth/setup', { token, ...register(email), companyName: 'Agence', companyType: 'architecture' })));
+  const both = await Promise.all(['un@exemple.fr', 'deux@exemple.fr'].map((email) => server.browser().send('POST', '/auth/setup', { token, ...register(email), password: PASSWORD, companyName: 'Agence', companyType: 'architecture' })));
   assert.deepEqual(both.map((answer) => answer.status).sort(), [200, 404]);
   const me = both.find((answer) => answer.status === 200)!.body as Me;
   assert.equal(me.instanceAdmin, true);
@@ -38,27 +38,25 @@ test('validation par l’administrateur : rien avant, et il voit ce que le compt
 
   const paul = server.browser();
   assert.deepEqual(await paul.ok('POST', '/auth/register', register('Paul@Exemple.fr', { displayName: 'Paul', companyName: 'Durand', companyType: 'corps-etat', profile: 'travaux' })), { status: 'pending-approval' });
-  // Mauvais mot de passe : la même réponse que pour une adresse inconnue ; bon mot de passe : l'attente est dite.
-  const wrong = await paul.refused('auth', 'POST', '/auth/login', { email: 'paul@exemple.fr', password: 'pas le bon du tout' });
-  assert.deepEqual(wrong, await paul.refused('auth', 'POST', '/auth/login', { email: 'inconnu@exemple.fr', password: 'pas le bon du tout' }));
-  const waiting = await paul.refused('forbidden', 'POST', '/auth/login', { email: 'paul@exemple.fr', password: PASSWORD });
-  assert.equal(waiting.error, 'Votre demande attend la validation de l’administrateur du serveur.');
+  // Un mot de passe donné à l'inscription ne compte pas : la demande peut venir de n'importe qui.
+  await server.browser().ok('POST', '/auth/register', { ...register('paul@exemple.fr', { displayName: 'Pirate' }), password: PASSWORD });
+  const refused = await paul.refused('auth', 'POST', '/auth/login', { email: 'paul@exemple.fr', password: PASSWORD });
+  assert.deepEqual(refused, await paul.refused('auth', 'POST', '/auth/login', { email: 'inconnu@exemple.fr', password: PASSWORD }));
   assert.equal(paul.cookies.size, 0);
-
-  // Une deuxième demande avec la même adresse ne remplace pas le mot de passe de la première.
-  await server.browser().ok('POST', '/auth/register', { ...register('paul@exemple.fr'), password: 'celui d’un pirate bien long' });
 
   const admin = await server.admin();
   const user = (await admin.ok<InstanceUser[]>('GET', '/instance/users'))[0]!;
   assert.deepEqual([user.email, user.status, user.companyName, user.waiting], ['paul@exemple.fr', 'pending', 'Durand', ['Tour A (Dupont)']]);
   await alice.refused('forbidden', 'POST', `/instance/users/${user.id}/approve`);
-  await admin.ok('POST', `/instance/users/${user.id}/approve`);
+  const { link } = await admin.ok<ApprovedUser>('POST', `/instance/users/${user.id}/approve`);
   await admin.refused('conflict', 'POST', `/instance/users/${user.id}/approve`);
   const line = server.lines.find((item) => item.details.action === 'account.approve' && item.details.subject === 'paul@exemple.fr')!;
   assert.deepEqual([line.event, line.details.actor], ['activity', 'admin@exemple.fr']);
 
-  await paul.refused('auth', 'POST', '/auth/login', { email: 'paul@exemple.fr', password: 'celui d’un pirate bien long' });
-  const me = await paul.ok<Me>('POST', '/auth/login', { email: 'paul@exemple.fr', password: PASSWORD });
+  // Validé ne suffit pas non plus : seul le lien, donné à la bonne personne, choisit le mot de passe. Refusé, il ne perd pas le lien.
+  await paul.refused('auth', 'POST', '/auth/login', { email: 'paul@exemple.fr', password: PASSWORD });
+  await paul.refused('invalid', 'POST', '/auth/reset', { token: tokenOf(link), password: 'court' });
+  const me = await enter(paul, 'paul@exemple.fr', tokenOf(link));
   assert.deepEqual([me.displayName, me.profile, me.companies.find((company) => company.kind === 'company')?.name], ['Paul', 'travaux', 'Durand']);
   assert.deepEqual((await paul.ok<{ name: string; role: string }[]>('GET', '/projects')).map((item) => [item.name, item.role]), [['Tour A', 'guest']]);
   const active = (await admin.ok<InstanceUser[]>('GET', '/instance/users')).find((item) => item.email === 'paul@exemple.fr')!;
@@ -73,22 +71,36 @@ test('par e-mail : s’inscrire avec l’adresse d’un invité ne donne rien sa
   assert.deepEqual([added.pending, added.displayName], [true, null]);
 
   const thief = server.browser();
-  assert.deepEqual(await thief.ok('POST', '/auth/register', { ...register('invite@exemple.fr'), password: 'mot de passe du voleur' }), { status: 'confirm-email' });
-  const refused = await thief.refused('forbidden', 'POST', '/auth/login', { email: 'invite@exemple.fr', password: 'mot de passe du voleur' });
-  assert.match(refused.error, /Confirmez d’abord votre adresse/);
+  assert.deepEqual(await thief.ok('POST', '/auth/register', { ...register('invite@exemple.fr', { displayName: 'Voleur' }), password: 'mot de passe du voleur' }), { status: 'confirm-email' });
+  await thief.refused('auth', 'POST', '/auth/login', { email: 'invite@exemple.fr', password: 'mot de passe du voleur' });
   await thief.refused('auth', 'GET', '/projects');
   assert.equal((await admin.ok<ProjectMember[]>('GET', `/projects/${project.id}/members`)).find((item) => item.email === 'invite@exemple.fr')!.pending, true);
 
-  // Le vrai destinataire s'inscrit à son tour. Son lien ouvre le compte avec son mot de passe, pas celui du voleur.
+  // Le vrai destinataire s'inscrit à son tour, et ouvre par erreur le lien demandé par le voleur : le mot de passe est quand même le sien.
   const guest = server.browser();
   await guest.ok('POST', '/auth/register', register('invite@exemple.fr', { displayName: 'Invité' }));
   const [first, second] = server.mails.filter((mail) => mail.to === 'invite@exemple.fr').map((mail) => tokenOf(mail.text));
-  await guest.ok('POST', '/auth/confirm', { token: second });
-  await guest.refused('not-found', 'POST', '/auth/confirm', { token: second });
-  await guest.refused('not-found', 'POST', '/auth/confirm', { token: first });
+  await guest.refused('invalid', 'POST', '/auth/confirm', { token: first });
+  await guest.refused('invalid', 'POST', '/auth/confirm', { token: first, password: 'invite@exemple.fr1' });
+  assert.equal((await guest.ok<Me>('POST', '/auth/confirm', { token: first, password: PASSWORD })).email, 'invite@exemple.fr');
+  await guest.refused('not-found', 'POST', '/auth/confirm', { token: first, password: PASSWORD });
+  await guest.refused('not-found', 'POST', '/auth/confirm', { token: second, password: PASSWORD });
   await thief.refused('auth', 'POST', '/auth/login', { email: 'invite@exemple.fr', password: 'mot de passe du voleur' });
   await guest.ok('POST', '/auth/login', { email: 'invite@exemple.fr', password: PASSWORD });
   assert.equal((await guest.ok<unknown[]>('GET', '/projects')).length, 1);
+});
+
+test('compte validé, serveur avec e-mail : le lien part à l’adresse, l’administrateur ne le voit que si l’envoi échoue', async () => {
+  for (const mail of ['works', 'fails'] as const) {
+    const server = await testServer({ mail, env: { REGISTRATION: 'approval' } });
+    const admin = await server.admin(), paul = server.browser();
+    await paul.ok('POST', '/auth/register', register('paul@exemple.fr'));
+    const [user] = (await admin.ok<InstanceUser[]>('GET', '/instance/users')).filter((item) => item.status === 'pending');
+    const { link } = await admin.ok<ApprovedUser>('POST', `/instance/users/${user!.id}/approve`);
+    assert.equal(link === null, mail === 'works');
+    assert.deepEqual(server.mails.map((item) => item.to), mail === 'works' ? ['paul@exemple.fr'] : []);
+    assert.equal((await enter(paul, 'paul@exemple.fr', tokenOf(link ?? server.mails[0]!.text))).email, 'paul@exemple.fr');
+  }
 });
 
 test('adresse connue ou inconnue : même réponse, même durée, à l’inscription, à la connexion et à l’oubli', async () => {
@@ -104,7 +116,7 @@ test('adresse connue ou inconnue : même réponse, même durée, à l’inscript
     }
     return { ms: best, answer: [answer!.status, answer!.body] };
   };
-  for (const [path, more] of [['/auth/register', { displayName: 'X', password: PASSWORD }], ['/auth/forgot', {}], ['/auth/login', { password: 'pas le bon du tout' }]] as const) {
+  for (const [path, more] of [['/auth/register', { displayName: 'X' }], ['/auth/forgot', {}], ['/auth/login', { password: 'pas le bon du tout' }]] as const) {
     const known = await measure(path, { email: 'admin@exemple.fr', ...more });
     const unknown = await measure(path, { email: `${path.length}-personne@exemple.fr`, ...more });
     assert.deepEqual(known.answer, unknown.answer, path);

@@ -86,8 +86,11 @@ export interface Invitation {
  * elle-même ; il n'est rendu qu'une fois, le serveur n'en garde que l'empreinte.
  */
 export interface CreatedInvitation { invitation: Invitation; link: string | null; emailed: boolean }
-/** `approval` : le nouveau compte devra être validé par l'administrateur du serveur, son lien n'est pas venu par e-mail. */
-export interface InvitationPreview { email: string; companyName: string | null; projectName: string | null; invitedBy: string; hasAccount: boolean; approval: boolean }
+/**
+ * `hasAccount` : null si le lien n'est pas venu par e-mail. Le serveur ne dit alors pas si l'adresse a un compte, et un nouveau compte devra
+ * être validé par son administrateur.
+ */
+export interface InvitationPreview { email: string; companyName: string | null; projectName: string | null; invitedBy: string; hasAccount: boolean | null }
 
 export interface Team {
   id: string;
@@ -212,6 +215,9 @@ export interface InstanceUser {
   createdAt: string;
   lastSeenAt: string | null;
 }
+/** `link` : pour choisir le mot de passe, à transmettre à la personne ; null s'il lui est parti par e-mail. */
+export interface ApprovedUser { link: string | null }
+
 export interface InstanceCompany { id: string; name: string; type: CompanyTypeId | null; members: number; projects: number; storage: Meter; tokens: Meter; tokensMax: number; storageMax: number; suspended: boolean; createdAt: string }
 
 /** Extensions admises dans un projet (minuscules, sans point). */
@@ -230,15 +236,17 @@ Routes (toutes sous /api ; corps et réponses en JSON sauf mention). Sans sessio
 GET    /health                                   { ok: true }
 GET    /instance                                 Instance
 POST   /auth/setup            { token, displayName, email, password, companyName, companyType }   → Me (session ouverte)
-POST   /auth/register         { displayName, email, password, companyName?, companyType?, profile? } → { status: 'confirm-email' | 'pending-approval' }
-POST   /auth/confirm          { token }                                       → { ok: true }
+POST   /auth/register         { displayName, email, companyName?, companyType?, profile? } → { status: 'confirm-email' | 'pending-approval' }
+       (sans mot de passe : il se choisit depuis un lien, une fois l'adresse prouvée ou le compte validé)
+POST   /auth/confirm          { token, password }                             → Me (session ouverte)
 POST   /auth/login            { email, password }                             → Me
 POST   /auth/logout                                                           → { ok: true }
 POST   /auth/forgot           { email }                                       → { ok: true } (toujours)
 POST   /auth/reset            { token, password }                             → { ok: true }
 POST   /invitations/preview   { token }                                       → InvitationPreview
 POST   /invitations/accept    { token, displayName?, password }               → Me, ou { status: 'pending-approval' }
-       (compte existant : `password` est le sien ; sinon le compte est créé avec ce mot de passe)
+       (compte existant : `password`, le sien ; nouveau compte, lien reçu par e-mail : `displayName` et le `password` choisi ; nouveau
+       compte, lien transmis à la main : `displayName` seul, et le compte attend d'être validé)
 
 Connecté :
 GET    /me                                       Me
@@ -306,7 +314,8 @@ POST   /chantier/objects/remove { paths }                                     �
 
 Administrateur du serveur :
 GET    /instance/users                           InstanceUser[]
-POST   /instance/users/:id/approve | reject | suspend | resume                → { ok: true }
+POST   /instance/users/:id/approve                                            → ApprovedUser
+POST   /instance/users/:id/reject | suspend | resume                          → { ok: true }
 POST   /instance/users/:id/reset-link                                         → { link }
 GET    /instance/companies                       InstanceCompany[]
 PATCH  /instance/companies/:id { tokensMax?, storageMax?, suspended? }        → InstanceCompany

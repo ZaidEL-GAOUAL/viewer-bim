@@ -1,17 +1,21 @@
 // L'administration du serveur : les comptes et les entreprises, leurs maximums, les suspensions. Ces routes voient toute la base
 // (`system`) : le contrôle est ici, une fois pour toutes, avant la première. Elles ne montrent jamais le contenu d'un projet.
 
-import type { Instance, InstanceCompany, InstanceUser } from '../../src/platform/contract.ts';
+import type { ApprovedUser, Instance, InstanceCompany, InstanceUser } from '../../src/platform/contract.ts';
 import { openAccount } from './accounts.ts';
 import type { Db } from './db.ts';
 import { conflict, forbidden, notFound } from './errors.ts';
 import { ok, readBody, type App, type Request, type Services } from './http.ts';
+import { joinAccepted } from './joining.ts';
 import { limitsOf, type LimitColumns } from './limits.ts';
 import { approvedMail } from './mail.ts';
 import { closeSessions } from './sessions.ts';
 import { issueToken, linkTo } from './tokens.ts';
 import { boolean, given, idOf, limit } from './validate.ts';
 import pkg from '../package.json' with { type: 'json' };
+
+/** Sept jours pour choisir son mot de passe : le temps de lire l'e-mail, ou de recevoir le lien de vive voix. */
+const APPROVED_HOURS = 7 * 24;
 
 export function publicInstanceRoutes(app: App, { config, database, mailer }: Services): void {
   app.get('/health', async (c) => {
@@ -66,7 +70,7 @@ async function readCompanies(db: Db, config: Services['config'], id: string | nu
 }
 
 export function instanceRoutes(app: App, services: Services): void {
-  const { config, database, log, mailer, background } = services;
+  const { config, database, log, mailer } = services;
 
   app.use('/instance/*', async (c, next) => {
     if (!c.get('session').instanceAdmin) throw forbidden('Réservé à l’administrateur du serveur.');
@@ -85,21 +89,24 @@ export function instanceRoutes(app: App, services: Services): void {
 
   app.get('/instance/users', async (c) => c.json(await database.system((db) => readUsers(db))));
 
-  // Valider un compte, c'est se porter garant de son adresse : il entre aussitôt dans les projets qui l'attendent (`waiting`).
+  // Valider un compte, c'est se porter garant de son adresse : il entre dans ce qui l'attend (`waiting`). Personne n'a encore choisi son mot
+  // de passe : un lien pour le faire part à l'adresse, ou est rendu à l'administrateur, qui le transmet.
   app.post('/instance/users/:id/approve', async (c) => {
     const id = idOf(c.req.param('id'));
-    const user = await database.system(async (db) => {
+    const { user, token } = await database.system(async (db) => {
       const row = await db.first<{ confirmed: boolean; wanted: Parameters<typeof openAccount>[3] }>(
         `select email_confirmed_at is not null as confirmed, coalesce(raw_user_meta_data -> 'wanted', '{}') as wanted from auth.users where id = $1 for update`, [id]);
       if (!row) throw notFound();
       if (row.confirmed) throw conflict('Ce compte est déjà ouvert.');
       const before = await userOf(db, id);
       await openAccount(db, id, null, row.wanted);
-      return before;
+      await joinAccepted(db, id);
+      return { user: before, token: await issueToken(db, 'reset', APPROVED_HOURS, id) };
     });
     note(c, 'account.approve', user, { company: user.companyName, waiting: user.waiting.join(', ') });
-    background(mailer.send(approvedMail(user.email, c.get('visit').base)));
-    return c.json(ok);
+    const link = linkTo(c.get('visit').base, 'reset', token);
+    const emailed = mailer.enabled && await mailer.send(approvedMail(user.email, link));
+    return c.json({ link: emailed ? null : link } satisfies ApprovedUser);
   });
 
   app.post('/instance/users/:id/reject', async (c) => {

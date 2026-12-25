@@ -96,14 +96,17 @@ location / {
 Avec `open`, chacun peut aussi créer une entreprise, avec les limites par défaut (`DEFAULT_STORAGE_GB`, `DEFAULT_TOKENS_MONTH`). Sur un
 serveur visible de tous, préférez `approval` ou `invite` : après l'inscription, seul l'administrateur du serveur ajoute des entreprises.
 
-L'envoi d'e-mails est facultatif (`SMTP_URL`, `MAIL_FROM`) :
+Personne ne choisit de mot de passe avant que son adresse soit prouvée, ou validée par vous : une demande de compte faite avec
+l'adresse d'un autre n'ouvre donc rien. L'envoi d'e-mails est facultatif (`SMTP_URL`, `MAIL_FROM`) :
 
-- **avec e-mail**, le lien d'invitation part à la personne invitée et n'est montré à personne d'autre. L'ouvrir suffit à créer le compte ;
+- **avec e-mail**, le lien pour choisir son mot de passe et le lien d'invitation partent à la personne, et ne sont montrés à personne
+  d'autre. Les ouvrir suffit ;
 - **sans e-mail**, la personne qui invite copie le lien et le transmet. Elle a pu le lire : il ne prouve pas l'adresse, et chaque nouveau
-  compte attend votre validation, quel que soit `REGISTRATION`. Les liens de nouveau mot de passe se copient aussi depuis l'écran.
+  compte attend votre validation, quel que soit `REGISTRATION`. Quand vous validez, l'écran donne un lien pour choisir le mot de passe :
+  transmettez-le à la personne elle-même. S'il se perd, le menu du compte en donne un autre.
 
-Valider une demande revient à garantir que l'adresse appartient bien à cette personne : elle reçoit les accès déjà ouverts pour
-cette adresse. L'écran les affiche avant de valider. En cas de doute, appelez la personne.
+Valider une demande revient à garantir que l'adresse appartient bien à cette personne et qu'elle a demandé ce compte : elle reçoit les
+accès déjà ouverts pour cette adresse. L'écran les affiche avant de valider. En cas de doute, appelez-la.
 
 ## Assistant IA
 
@@ -144,7 +147,8 @@ docker compose run --rm api restaurer 2026-12-25-0230 --remplacer
 ```
 
 La sauvegarde est vérifiée avant que quoi que ce soit change, et un échec en route laisse le serveur comme il était. Ensuite, chacun se
-reconnecte, et les invitations en attente sont à refaire. Ce qui a été fait depuis la sauvegarde est perdu, y compris les accès retirés ou les comptes suspendus depuis : relisez-les.
+reconnecte, et les invitations en attente sont à refaire. Ce qui a été fait depuis la sauvegarde est perdu, y compris les accès retirés,
+les comptes suspendus et les mots de passe changés depuis : relisez les accès, et si un mot de passe avait été volé, faites-le changer.
 
 Les mots de passe internes ne sont pas dans la sauvegarde : une nouvelle installation crée les siens, puis on y restaure.
 

@@ -1,5 +1,5 @@
 // Les e-mails : courts, en français, en texte seul. Sans SMTP réglé, rien ne part et l'administrateur transmet les liens lui-même.
-// Un envoi raté ne perd jamais l'action : elle est déjà faite quand l'e-mail part.
+// Un envoi raté est dit à qui attend le lien ; seule une invitation est alors annulée, car son lien n'est montré à personne d'autre.
 
 import { createTransport } from 'nodemailer';
 import type { Config } from './config.ts';
@@ -36,7 +36,7 @@ const quoted = (name: string) => `« ${name.replace(/\s+/g, ' ').replace(/[./:@]
 
 export const confirmMail = (to: string, link: string): Message => ({
   to, subject: 'Confirmez votre adresse',
-  text: `Bonjour,\n\nPour terminer la création de votre compte, ouvrez ce lien (valable 24 heures) :\n${link}\n\nVous n’avez rien demandé ? N’ouvrez pas ce lien : sans lui, le compte reste fermé.${signature}`,
+  text: `Bonjour,\n\nPour choisir votre mot de passe et ouvrir votre compte, suivez ce lien (valable 24 heures) :\n${link}\n\nVous n’avez rien demandé ? N’ouvrez pas ce lien : sans lui, le compte reste fermé.${signature}`,
 });
 
 export const existingAccountMail = (to: string, base: string): Message => ({
@@ -49,9 +49,9 @@ export const resetMail = (to: string, link: string): Message => ({
   text: `Bonjour,\n\nPour choisir un nouveau mot de passe, ouvrez ce lien (valable une heure) :\n${link}\n\nVous n’avez rien demandé ? Votre mot de passe n’a pas changé, il n’y a rien à faire.${signature}`,
 });
 
-export const approvedMail = (to: string, base: string): Message => ({
+export const approvedMail = (to: string, link: string): Message => ({
   to, subject: 'Votre compte est ouvert',
-  text: `Bonjour,\n\nVotre demande de compte a été validée. Vous pouvez vous connecter :\n${base}/app/compte.html${signature}`,
+  text: `Bonjour,\n\nVotre demande de compte a été validée. Pour choisir votre mot de passe et entrer, ouvrez ce lien (valable 7 jours) :\n${link}\n\nVous n’avez rien demandé ? N’ouvrez pas ce lien, et prévenez l’administrateur du serveur.${signature}`,
 });
 
 export const invitationMail = (to: string, link: string, by: string, where: string): Message => ({

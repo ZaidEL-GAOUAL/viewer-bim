@@ -4,7 +4,7 @@
 import { h } from '../ui/dom.ts';
 import { badge, confirm, dialog, emptyState, field, notice, table, tabs, type MenuEntry } from '../ui/kit.ts';
 import { api, seg } from './api.ts';
-import type { InstanceCompany, InstanceUser } from './contract.ts';
+import type { ApprovedUser, InstanceCompany, InstanceUser } from './contract.ts';
 import { keepOpen, messageOf, Refused } from './forms.ts';
 import { bytes, bytesToGib, count, day, gibToBytes, wholeNumber } from './format.ts';
 import { copyBox, heading, section, type Screen } from './screen.ts';
@@ -42,10 +42,21 @@ async function users(screen: Screen): Promise<HTMLElement[]> {
     // Valider, c'est se porter garant de l'adresse : ce qui l'attend déjà est montré avant.
     const yes = await confirm({
       title: `Valider le compte de ${user.displayName} ?`,
-      text: `Vérifiez que ${user.email} est bien son adresse : personne d’autre ne l’a confirmée.${user.waiting.length > 0 ? ` En validant, cette personne entre aussitôt dans : ${user.waiting.join(', ')}.` : ''}`,
+      text: `Vérifiez auprès de cette personne que ${user.email} est bien son adresse et qu’elle a demandé ce compte : rien ne l’a confirmé.${user.waiting.length > 0 ? ` En validant, cette personne entre aussitôt dans : ${user.waiting.join(', ')}.` : ''}`,
       action: 'Valider le compte',
     });
-    if (yes) await act(user, 'approve', `Le compte de ${user.displayName} est ouvert.`);
+    if (!yes) return;
+    try {
+      const { link } = await api<ApprovedUser>('POST', `/instance/users/${seg(user.id)}/approve`, {});
+      await screen.refresh();
+      if (link === null) return screen.say(`Compte validé. Un e-mail est parti à ${user.email} pour choisir le mot de passe.`);
+      dialog({
+        title: 'Compte validé', text: `Transmettez ce lien à ${user.displayName} (${user.email}), et à personne d’autre : il sert à choisir le mot de passe du compte. Il sert une fois, pendant 7 jours, et ne sera plus affiché.`,
+        body: [copyBox(link, screen.say)], actions: [{ label: 'Terminé', primary: true }],
+      });
+    } catch (error) {
+      screen.say(messageOf(error));
+    }
   };
   const reject = async (user: InstanceUser) => {
     if (await confirm({ title: `Refuser la demande de ${user.displayName} ?`, text: 'La demande est effacée. La personne n’est pas prévenue.', action: 'Refuser la demande', danger: true })) await act(user, 'reject', 'Demande refusée.');

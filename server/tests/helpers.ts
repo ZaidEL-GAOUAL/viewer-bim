@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after } from 'node:test';
 import pg from 'pg';
-import type { ApiError, CompanyDetail, CompanyRole, CreatedInvitation, ErrorCode, Me, ProjectFileDetail, ProjectSummary, UploadTicket } from '../../src/platform/contract.ts';
+import type { ApiError, CompanyDetail, CompanyRole, ApprovedUser, CreatedInvitation, ErrorCode, Me, ProjectFileDetail, ProjectSummary, UploadTicket } from '../../src/platform/contract.ts';
 import { readConfig, type Config } from '../src/config.ts';
 import type { Db } from '../src/db.ts';
 import type { Log } from '../src/log.ts';
@@ -132,8 +132,8 @@ export interface TestServer {
   sql<T extends pg.QueryResultRow>(text: string, values?: unknown[]): Promise<T[]>;
   /** L'administrateur du serveur, par le lien du journal. */
   admin(): Promise<Person>;
-  /** L'administrateur du serveur valide la demande de compte de cette adresse. */
-  approve(email: string): Promise<void>;
+  /** L'administrateur du serveur valide la demande de compte de cette adresse ; rend le jeton du lien où choisir son mot de passe. */
+  approve(email: string): Promise<string>;
   /** Un compte ouvert et connecté, avec son entreprise si `company` est donné. */
   person(name: string, company?: string): Promise<Person>;
   /** Un compte ouvert, membre de l'entreprise de `by`. */
@@ -176,25 +176,30 @@ export async function testServer(options: { env?: Record<string, string>; databa
     })()),
     approve: async (email) => {
       const boss = await server.admin(), user = (await boss.ok<{ id: string; email: string }[]>('GET', '/instance/users')).find((item) => item.email === email)!;
-      await boss.ok('POST', `/instance/users/${user.id}/approve`);
+      const { link } = await boss.ok<ApprovedUser>('POST', `/instance/users/${user.id}/approve`);
+      return tokenOf(link ?? mails.at(-1)!.text);
     },
     person: async (name, company) => {
       const person = newPerson(), email = addressOf(name);
-      await person.ok('POST', '/auth/register', { displayName: name, email, password: PASSWORD, ...(company ? { companyName: company, companyType: 'ingenierie' } : {}) });
-      await server.approve(email);
-      person.me = await person.ok<Me>('POST', '/auth/login', { email, password: PASSWORD });
+      await person.ok('POST', '/auth/register', { displayName: name, email, ...(company ? { companyName: company, companyType: 'ingenierie' } : {}) });
+      person.me = await enter(person, email, await server.approve(email));
       return person;
     },
     member: async (by, companyId, name, role) => {
       const person = newPerson(), email = addressOf(name);
       const { link } = await by.ok<CreatedInvitation>('POST', `/companies/${companyId}/invitations`, { email, role });
       const answer = await person.ok<Me | { status: string }>('POST', '/invitations/accept', { token: tokenOf(link ?? mails.at(-1)!.text), displayName: name, password: PASSWORD });
-      if ('status' in answer) await server.approve(email);
-      person.me = 'status' in answer ? await person.ok<Me>('POST', '/auth/login', { email, password: PASSWORD }) : answer;
+      person.me = 'status' in answer ? await enter(person, email, await server.approve(email)) : answer;
       return person;
     },
   };
   return server;
+}
+
+/** Choisir son mot de passe depuis le lien reçu, puis se connecter. */
+export async function enter(browser: Browser, email: string, token: string, password = PASSWORD): Promise<Me> {
+  await browser.ok('POST', '/auth/reset', { token, password });
+  return browser.ok<Me>('POST', '/auth/login', { email, password });
 }
 
 /** Le jeton d'un lien, ou du premier lien d'un e-mail. */

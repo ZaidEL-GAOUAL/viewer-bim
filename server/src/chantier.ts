@@ -27,7 +27,8 @@ interface Table {
 const DATES = ['created_at', 'updated_at'];
 const TABLES: Readonly<Record<string, Table>> = {
   profiles: { columns: ['id', 'display_name', 'company', ...DATES], insert: false, update: ['display_name', 'company'], cursor: 'updated_at' },
-  organisations: { columns: ['id', 'name', 'created_by', ...DATES], insert: true, update: ['name'], cursor: 'updated_at' },
+  // Créer une entreprise passe par /companies, qui vérifie que ce serveur le permet.
+  organisations: { columns: ['id', 'name', 'created_by', ...DATES], insert: false, update: ['name'], cursor: 'updated_at' },
   projects: { columns: ['id', 'organisation_id', 'name', 'lists', ...DATES, 'deleted_at'], insert: true, update: ['name', 'lists', 'deleted_at'], cursor: 'updated_at' },
   memberships: { columns: ['id', 'project_id', 'email', 'role', 'company', ...DATES], insert: true, update: ['role', 'company'], remove: true, cursor: 'updated_at' },
   topics: {

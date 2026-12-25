@@ -230,7 +230,7 @@ test('du texte seulement : une image échapperait au compte, et son adresse sera
 
 test('un appel échoué reste compté si le fournisseur a pu travailler', () => {
   for (const [error, worked] of [
-    [Object.assign(new Error('Upstream HTTP error'), { status: 429 }), false], [new TypeError('fetch failed'), false],
+    [Object.assign(new Error('Upstream HTTP error'), { status: 429 }), false], [{ status: 503 }, false], [{ status: 500 }, false], [{ status: 504 }, true], [{ status: 502 }, true], [new TypeError('fetch failed'), false],
     [new SyntaxError('Unexpected token'), true], [new TypeError('terminated'), true], [new Error('IA : réponse inattendue'), true],
     [Object.assign(new Error('x'), { name: 'TimeoutError' }), true],
   ] as const) assert.equal(mayHaveWorked(error), worked, String(error));

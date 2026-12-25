@@ -118,15 +118,18 @@ export function openStorage(config: StorageConfig, log: Log): Storage {
     }))),
     putPart: async (key, uploadId, number, body) => { await call('part', key, { partNumber: String(number), uploadId }, { method: 'PUT', body, signal: AbortSignal.timeout(PART_TIMEOUT_MS) }); },
     finish: async (key, uploadId, size) => {
-      const parts = await received(key, uploadId);
-      if (parts) {
-        const expected = partsOf(size);
-        if (parts.length !== expected.length || parts.some((part, index) => part.number !== index + 1 || part.size !== expected[index]!.size)) return false;
-        const body = `<CompleteMultipartUpload>${parts.map((part) => `<Part><PartNumber>${part.number}</PartNumber><ETag>${part.etag}</ETag></Part>`).join('')}</CompleteMultipartUpload>`;
-        await (await call('finish', key, { uploadId }, { method: 'POST', body })).text();
+      // Deux demandes de fin ensemble : la première efface l'envoi, et la seconde peut le voir à moitié effacé, ou déjà parti. Seul
+      // l'objet lui-même fait foi ; un instant plus tard, il est là.
+      for (const wait of [0, 100, 400]) {
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        const parts = await received(key, uploadId), expected = partsOf(size);
+        if (parts?.length === expected.length && parts.every((part, index) => part.number === index + 1 && part.size === expected[index]!.size)) {
+          const body = `<CompleteMultipartUpload>${parts.map((part) => `<Part><PartNumber>${part.number}</PartNumber><ETag>${part.etag}</ETag></Part>`).join('')}</CompleteMultipartUpload>`;
+          await (await call('finish', key, { uploadId }, { method: 'POST', body }, [404])).text();
+        }
+        if (await sizeOf(key) === size) return true;
       }
-      // Seul l'objet lui-même fait foi, que l'envoi se finisse maintenant ou qu'une demande précédente l'ait déjà fini.
-      return await sizeOf(key) === size;
+      return false;
     },
     sizeOf,
     downloadLink: (key, name, base, seconds) => signed(address(config.publicUrl ?? base, key, { 'response-content-disposition': attachment(name), 'response-content-type': 'application/octet-stream' }), 'GET', seconds),

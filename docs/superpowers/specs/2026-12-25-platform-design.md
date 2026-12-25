@@ -104,11 +104,12 @@ changing settings.
 ## Accounts, companies, projects
 
 **Sign-in.** E-mail and password, with a session cookie. Anyone can ask for an account from the landing page. With
-SMTP set, the address is confirmed by e-mail. Without SMTP, the instance administrator approves the request from a
-list. Either way an unconfirmed address gives access to nothing, so nobody can take someone else's invitation.
-`REGISTRATION=invite` closes registration. An administrator can always copy an invitation link and send it; opening
-that link confirms the address it was made for. A password can be reset by
-e-mail, or by an administrator's one-time link.
+SMTP set, a link sent to the address opens the account. Without SMTP, the instance administrator approves the request
+from a list and passes on a link. The password is only ever chosen from that link, never when asking: otherwise the
+first person to type an address would choose its password. `REGISTRATION=invite` closes registration. An invitation
+sent by e-mail proves the address; a link the inviter could read does not, so a new account then waits for approval,
+and the page does not say whether the address already has one. A password can be reset by e-mail, or by an
+administrator's one-time link.
 
 **Company roles**
 
