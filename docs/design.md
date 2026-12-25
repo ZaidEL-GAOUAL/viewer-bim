@@ -37,7 +37,7 @@ Des gris neutres, l'encre noire pour agir, et l'orange pour une seule chose : **
 - À gauche la barre d'outils et le panneau de l'outil ouvert ; à droite la fiche, seulement quand un élément est choisi ; en bas de la maquette les gestes de vue. Les deux panneaux se tirent par leur bord (`src/ui/panelSize.ts`).
 - La barre commence par l'essentiel du profil ; chacun ajoute et retire. « Plus d'outils » ne liste que ce qui n'y est pas.
 - Ce qui change l'affichage (vue ouverte, éléments masqués, coupe, carte) est écrit sur la maquette, avec de quoi en sortir.
-- Moins de 1000 px : un panneau à la fois. Moins de 720 px : la barre passe en bas et le panneau est une feuille sous la maquette.
+- Moins de 1080 px : un panneau à la fois. Moins de 720 px : la barre passe en bas et le panneau est une feuille sous la maquette.
 
 ## Le mouvement
 

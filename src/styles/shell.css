@@ -1,6 +1,6 @@
 /* La disposition de la page Maquette (Shell.ts, ViewTools.ts, App.ts) : la 3D prend la place, le reste n'arrive que s'il sert.
    À gauche la barre d'outils et le panneau de l'outil ouvert, à droite la fiche de l'élément choisi, en bas les gestes de vue.
-   Moins de 1000 px : un panneau à la fois. Moins de 720 px : la barre passe en bas, le panneau est une feuille sous la maquette. */
+   Moins de 1080 px : un panneau à la fois. Moins de 720 px : la barre passe en bas, le panneau est une feuille sous la maquette. */
 
 .app { display: grid; height: 100%; }
 .app.shell {
@@ -14,10 +14,18 @@
     / var(--rail) var(--left) minmax(0, 1fr) var(--right);
   overflow: hidden;
 }
-/* La colonne se vide d'un coup, la maquette prend la place ; le panneau, lui, garde sa largeur le temps de s'effacer. */
-.shell.left-collapsed { grid-template-columns: var(--rail) 0 minmax(0, 1fr) var(--right); }
-.shell.right-collapsed { grid-template-columns: var(--rail) var(--left) minmax(0, 1fr) 0; }
-.shell.left-collapsed.right-collapsed { grid-template-columns: var(--rail) 0 minmax(0, 1fr) 0; }
+@media (min-width: 720.02px) {
+  /* La colonne se vide d'un coup, la maquette prend la place ; le panneau, lui, garde sa largeur le temps de s'effacer. */
+  .shell.left-collapsed { grid-template-columns: var(--rail) 0 minmax(0, 1fr) var(--right); }
+  .shell.right-collapsed { grid-template-columns: var(--rail) var(--left) minmax(0, 1fr) 0; }
+  .shell.left-collapsed.right-collapsed { grid-template-columns: var(--rail) 0 minmax(0, 1fr) 0; }
+  /* Les deux panneaux ouverts : la maquette garde de quoi montrer sa barre d'outils entière. */
+  .app.shell:not(.left-collapsed, .right-collapsed) {
+    --share: max(250px, calc((100vw - var(--rail) - 430px) / 2));
+    --left: min(var(--left-size, 352px), var(--share));
+    --right: min(var(--right-size, 340px), var(--share));
+  }
+}
 
 .shell > .topbar { grid-area: head; }
 .shell > .rail { grid-area: rail; }
@@ -52,7 +60,7 @@
 .app.left-collapsed > .sidebar.left, .app.right-collapsed > .sidebar.right { display: none; }
 
 .dock-head { display: flex; flex: none; align-items: center; gap: var(--space-half); min-height: 60px; padding: 10px var(--space-3) var(--space-1) var(--space-5); }
-.dock-title { flex: 1; min-width: 0; margin: 0; font-size: var(--size-xl); overflow-wrap: anywhere; }
+.dock-title { flex: 1; min-width: 0; margin: 0; font-size: var(--size-xl); overflow-wrap: break-word; }
 .dock-back { margin-left: calc(-1 * var(--space-3)); }
 /* L'épingle pleine : l'outil est dans la barre. */
 .dock-pin[aria-pressed='true'], .dock-pin[aria-pressed='true']:hover:not(:disabled) { background: none; color: var(--text); }
@@ -137,19 +145,22 @@
 .app.dragging .viewport::after { content: 'Lâchez les fichiers ici'; position: absolute; z-index: 8; inset: 12px; display: grid; place-items: center; border: 3px dashed var(--accent); border-radius: 16px; background: color-mix(in srgb, var(--accent-soft) 90%, transparent); color: var(--accent); font-size: var(--size-xl); font-weight: 650; pointer-events: none; }
 
 /* C'est la largeur de la vue qui compte, pas celle de la fenêtre. */
-@container vue (max-width: 520px) {
-  .view-tool { min-width: 60px; padding: 0 3px; }
-  .view-actions { padding: 5px; }
+@container vue (max-width: 640px) {
+  .view-actions { padding-left: 5px; }
   .view-name-of { display: none; }
 }
+@container vue (max-width: 520px) {
+  .view-tool { min-width: 60px; padding: 0 3px; }
+}
 @container vue (max-width: 430px) {
+  .view-tool { min-width: 50px; padding: 0 2px; }
   .view-actions button { padding: 0 9px; }
   .view-actions button:not(.icon-button) > svg { display: none; }
 }
 
 /* ----------------------------------------- fenêtre étroite, puis téléphone */
 
-@media (max-width: 1000px) {
+@media (max-width: 1080px) {
   .app.shell {
     --left: clamp(250px, var(--left-size, 352px), calc(100vw - var(--rail) - 390px));
     --right: clamp(250px, var(--right-size, 340px), calc(100vw - var(--rail) - 390px));

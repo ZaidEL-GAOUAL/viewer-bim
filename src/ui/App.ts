@@ -84,7 +84,7 @@ export type MeasureTool = MeasureKind | 'dimensions';
 type Tool = 'select' | MeasureTool | 'section' | 'sketch' | 'pin';
 
 /** Fenêtre étroite : un seul panneau à la fois, celui des outils ou la fiche de l'élément (même seuil que styles.css). */
-const NARROW_LAYOUT = '(max-width: 1000px)';
+const NARROW_LAYOUT = '(max-width: 1080px)';
 /** Téléphone : le panneau est une feuille sous la maquette, la barre d'outils passe en bas. */
 const PHONE_LAYOUT = '(max-width: 720px)';
 /** Format des fichiers 3D produits par la conversion d'un IFC, et viewer associé. */

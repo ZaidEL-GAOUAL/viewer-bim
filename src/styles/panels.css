@@ -155,7 +155,7 @@ button.appearance-rule-name:hover { background: none; color: var(--accent); }
 .key-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; overflow: hidden; margin-bottom: var(--space-1); border-radius: 10px; background: var(--border); }
 .key-facts > div { padding: var(--space-3) 14px; background: var(--panel-alt); }
 .key-facts span { display: block; color: var(--muted); font-size: var(--size-s); }
-.key-facts strong { display: block; font-size: var(--size-xl); font-weight: 650; font-variant-numeric: tabular-nums; }
+.key-facts strong { display: block; white-space: nowrap; font-size: var(--size-xl); font-weight: 650; font-variant-numeric: tabular-nums; }
 .props-section > summary { font-size: var(--size-m); }
 .props-section > summary svg { width: 16px; height: 16px; color: var(--muted); transition: rotate 0.12s; }
 .props-section[open] > summary svg { rotate: 90deg; }
