@@ -1,6 +1,7 @@
 # Platform: accounts, projects, files, usage, self-hosting
 
-Status: waiting for the owner's approval. Nothing in this document is built.
+Status: approved by the owner on 25 December 2026 ("continue working on the app until finished"). The delivery check
+comes first.
 
 ## Intent
 
@@ -18,6 +19,7 @@ Owner's decisions so far:
 
 ## Goals
 
+0. A delivery check that works without any server: what is missing or lost between a Revit file and its IFC export.
 1. One account for the three pages (Maquette, Étude de site, Chantier).
 2. Companies, teams, projects, roles; files kept by company, project and version.
 3. AI tokens, storage and activity visible per user, project and company, with limits that hold.
@@ -101,9 +103,11 @@ changing settings.
 
 ## Accounts, companies, projects
 
-**Sign-in.** E-mail and password, with a session cookie. With SMTP set, registration can be open, and the
-address must be confirmed. Without SMTP, people join only through an invitation link that an administrator
-copies and sends; opening that link confirms the address it was made for. A password can be reset by
+**Sign-in.** E-mail and password, with a session cookie. Anyone can ask for an account from the landing page. With
+SMTP set, the address is confirmed by e-mail. Without SMTP, the instance administrator approves the request from a
+list. Either way an unconfirmed address gives access to nothing, so nobody can take someone else's invitation.
+`REGISTRATION=invite` closes registration. An administrator can always copy an invitation link and send it; opening
+that link confirms the address it was made for. A password can be reset by
 e-mail, or by an administrator's one-time link.
 
 **Company roles**
@@ -193,12 +197,16 @@ The current direction is kept: Barlow, blueprint blue, the title-block status li
 
 ## Three additions from the research
 
-- **Delivery check** (replaces the earlier "trust summary" idea; proposed, not yet approved). Open a Revit file and
+- **Delivery check** (built first). Open a Revit file and
   its IFC export: for each required value, the app says whether it is missing in Revit or present there and absent
   from the IFC, lists the elements concerned, and makes a report for the person who should fix it. It states what was
   observed, not a cause it cannot prove. With one file only, it checks that file, and says how many shapes are exact,
   rebuilt or approximate. The app already reads both formats, pairs elements by IFC identifier and checks required
-  properties; the new part is matching Revit's property names to the IFC ones.
+  properties; the new parts are matching Revit's property names to the IFC ones, and a data-only IFC reader (no shapes,
+  no GPL component) so that files over the 100 MB conversion limit can be checked too. It also checks elements absent
+  from the export, duplicated identifiers, generic classes (IfcBuildingElementProxy), storeys, position on Earth and
+  classification. The report is dated, names the files with their size and SHA-256, the app version and what could not
+  be verified, and carries screenshots: that is what French buyers' specifications ask a supplier to provide.
 - **Excel export of quantities**, grouped by storey and type, with real numbers and units. Free tools already export
   to Excel, so this is expected of the product rather than a difference.
 - **Model version on each issue.** Observations and BCF exports record the file and version they were made on.
@@ -234,12 +242,13 @@ trigger and cleans such rows; it applies to the Supabase site too, when the owne
 
 Each stage ends with something that runs and can be tried.
 
-1. **Base**: compose file, Caddy, PostgreSQL, SeaweedFS, API with sign-in, companies, teams, projects; the defect.
-2. **Files and usage**: upload, versions, bin, limits, AI relay, activity, backup.
-3. **In the app**: account, "Enregistrer dans un projet", the Entreprise screen, Chantier on the new server, then the
-   delivery check.
-4. **Design system, modules and profiles**, the interface fixes, the two other additions.
-5. **Landing page**, installation guide, security review.
+1. **Delivery check**, usable on the current site without a server.
+2. **Design system**: tokens, components, one header, the interface fixes, modules and profiles.
+3. **Server**: PostgreSQL, sign-in, companies, teams, projects, activity; the defect; then files, versions, bin, usage
+   limits, AI relay.
+4. **Screens**: account, "Enregistrer dans un projet", the Entreprise screen, Chantier on the new server, Excel export,
+   model version on each issue.
+5. **Landing page, compose file, backup, installation guide, security review.**
 
 ## How we know it works
 

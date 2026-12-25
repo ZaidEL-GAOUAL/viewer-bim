@@ -1,0 +1,287 @@
+// Le contrat entre les écrans (src/platform/) et le serveur (server/) : les formes échangées sous /api. Des types seulement, plus
+// quelques constantes partagées. Toute erreur est `{ error, code }` : `error` est une phrase en français à montrer telle quelle,
+// `code` une valeur de `ErrorCode`. Dates en ISO 8601 (UTC), tailles en octets, identifiants en UUID.
+// La liste des routes est en bas de ce fichier.
+
+import type { CompanyTypeId, ModuleId, ProfileId } from './modules.ts';
+
+export type ErrorCode =
+  | 'invalid' // requête mal formée ou valeur refusée (400)
+  | 'auth' // session absente ou expirée, ou mauvais mot de passe (401)
+  | 'forbidden' // connecté, mais pas ce droit (403)
+  | 'not-found' // absent, ou invisible pour cette personne (404)
+  | 'conflict' // existe déjà, ou l'état a changé (409)
+  | 'limit' // limite d'espace ou de jetons atteinte (402)
+  | 'module-off' // fonction désactivée par l'entreprise ou le projet (403)
+  | 'rate' // trop de tentatives (429)
+  | 'unavailable' // service extérieur injoignable : IA, stockage, e-mail (503)
+  | 'internal'; // (500)
+export interface ApiError { error: string; code: ErrorCode }
+
+export type CompanyRole = 'owner' | 'admin' | 'member';
+export type ProjectRole = 'admin' | 'editor' | 'guest';
+/** `open` : adresse confirmée par e-mail ; `approval` : l'administrateur du serveur valide ; `invite` : sur invitation seulement. */
+export type RegistrationMode = 'open' | 'approval' | 'invite';
+
+export interface Instance {
+  name: 'viewer-bim';
+  version: string;
+  registration: RegistrationMode;
+  /** Vrai tant que le serveur n'a pas d'administrateur : le lien de première installation est dans le journal de l'API. */
+  needsSetup: boolean;
+  email: boolean;
+  ai: { available: boolean; provider: string; model: string };
+}
+
+export interface CompanyRef {
+  id: string;
+  name: string;
+  /** `personal` : l'espace personnel créé avec le compte ; il a un seul membre. */
+  kind: 'personal' | 'company';
+  type: CompanyTypeId | null;
+  role: CompanyRole;
+  modulesOff: ModuleId[];
+  aiEnabled: boolean;
+  /** Un membre simple peut-il créer un projet ? */
+  memberProjects: boolean;
+  suspended: boolean;
+}
+
+export interface Me {
+  id: string;
+  email: string;
+  displayName: string;
+  instanceAdmin: boolean;
+  profile: ProfileId | null;
+  revealed: ModuleId[];
+  companies: CompanyRef[];
+}
+
+export interface Member {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: CompanyRole;
+  profile: ProfileId | null;
+  teams: string[];
+  joinedAt: string;
+  lastSeenAt: string | null;
+}
+
+export interface Invitation {
+  id: string;
+  email: string;
+  role: CompanyRole | null;
+  projectId: string | null;
+  projectName: string | null;
+  projectRole: ProjectRole | null;
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+}
+/** Le lien n'est rendu qu'une fois, à la création : le serveur n'en garde que l'empreinte. `emailed` : envoyé par e-mail. */
+export interface CreatedInvitation { invitation: Invitation; link: string; emailed: boolean }
+export interface InvitationPreview { email: string; companyName: string | null; projectName: string | null; invitedBy: string; hasAccount: boolean }
+
+export interface Team {
+  id: string;
+  name: string;
+  members: string[];
+  projects: { projectId: string; name: string; role: ProjectRole }[];
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  companyId: string;
+  companyName: string;
+  role: ProjectRole;
+  modulesOff: ModuleId[];
+  files: number;
+  bytes: number;
+  updatedAt: string;
+}
+export interface ProjectMember { id: string; email: string; displayName: string | null; role: ProjectRole; company: string; pending: boolean; via: 'direct' | 'team' | 'company' }
+
+export interface FileVersion {
+  id: string;
+  number: number;
+  size: number;
+  sha256: string | null;
+  createdBy: string;
+  createdAt: string;
+  /** Les modifications enregistrées à côté de cette version (JSON de l'application), s'il y en a. */
+  changes: { size: number; updatedAt: string; updatedBy: string } | null;
+}
+export interface ProjectFile {
+  id: string;
+  projectId: string;
+  name: string;
+  extension: string;
+  /** La dernière version prête. */
+  latest: FileVersion;
+  versions: number;
+  /** Octets de toutes les versions. */
+  bytes: number;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+export interface ProjectFileDetail extends Omit<ProjectFile, 'versions'> { versions: FileVersion[] }
+
+/**
+ * Un envoi : le navigateur dépose chaque partie par un PUT sur son adresse signée, corps exact (`size` octets), sans autre
+ * en-tête, puis appelle `complete`. Une seule partie pour un petit fichier. Une partie en échec se renvoie seule.
+ */
+export interface UploadTicket { versionId: string; fileId: string; parts: { url: string; start: number; size: number }[]; expiresAt: string }
+export interface DownloadLink { url: string; name: string; size: number; sha256: string | null; expiresAt: string }
+
+export interface Meter { used: number; limit: number | null }
+export interface UsageReport {
+  /** `AAAA-MM`, mois en cours par défaut. */
+  month: string;
+  tokens: Meter & { input: number; output: number; calls: number; estimated: number };
+  storage: Meter & { trash: number };
+  byUser: { userId: string | null; name: string; tokens: number; calls: number; storage: number; tokenLimit: number | null; storageLimit: number | null }[];
+  byProject: { projectId: string | null; name: string; tokens: number; calls: number; storage: number; tokenLimit: number | null; storageLimit: number | null }[];
+  byDay: { day: string; tokens: number; calls: number }[];
+}
+export interface CompanyDetail extends CompanyRef {
+  createdAt: string;
+  members: number;
+  projects: number;
+  limits: { tokens: number; storage: number; tokensMax: number; storageMax: number };
+}
+
+export interface ActivityEntry {
+  id: string;
+  at: string;
+  actor: string;
+  actorId: string | null;
+  action: ActivityAction;
+  projectId: string | null;
+  projectName: string | null;
+  /** Ce qui est concerné, en clair (nom du fichier, e-mail invité…). */
+  subject: string;
+  details: Record<string, string | number | boolean | null>;
+}
+/** Les actions enregistrées, et leur libellé dans l'écran d'activité. */
+export const ACTIVITY_LABELS = {
+  'sign-in': 'Connexion',
+  'company.create': 'Entreprise créée',
+  'company.update': 'Réglages changés',
+  'member.invite': 'Personne invitée',
+  'member.join': 'Personne arrivée',
+  'member.role': 'Rôle changé',
+  'member.remove': 'Personne retirée',
+  'team.change': 'Équipe changée',
+  'project.create': 'Projet créé',
+  'project.update': 'Projet changé',
+  'project.delete': 'Projet supprimé',
+  'project.member': 'Accès au projet changé',
+  'file.save': 'Fichier enregistré',
+  'file.open': 'Fichier ouvert',
+  'file.changes': 'Modifications enregistrées',
+  'file.rename': 'Fichier renommé',
+  'file.trash': 'Fichier mis à la corbeille',
+  'file.restore': 'Fichier restauré',
+  'file.delete': 'Fichier supprimé définitivement',
+  'limit.update': 'Limites changées',
+  'limit.reached': 'Limite atteinte',
+} as const;
+export type ActivityAction = keyof typeof ACTIVITY_LABELS;
+
+export interface InstanceUser { id: string; email: string; displayName: string; companyName: string | null; status: 'pending' | 'active' | 'suspended'; instanceAdmin: boolean; createdAt: string; lastSeenAt: string | null }
+export interface InstanceCompany { id: string; name: string; type: CompanyTypeId | null; members: number; projects: number; storage: Meter; tokens: Meter; tokensMax: number; storageMax: number; suspended: boolean; createdAt: string }
+
+/** Extensions admises dans un projet (minuscules, sans point). */
+export const FILE_EXTENSIONS: readonly string[] = ['ifc', 'rvt', 'rfa', 'rte', 'rft', 'glb', 'gltf', 'usdz', 'usda', 'usdc', 'usd', 'json', 'pdf', 'png', 'jpg', 'jpeg', 'webp', 'dwg', 'dxf', 'bcf', 'bcfzip', 'ids', 'xlsx', 'csv', 'zip', 'txt'];
+export const GIB = 1024 ** 3;
+export const DEFAULT_LIMITS = { tokens: 500_000, storage: 5 * GIB, file: 2 * GIB } as const;
+/** Part d'une limite à partir de laquelle on prévient. */
+export const WARN_SHARE = 0.8;
+export const PASSWORD_MIN = 10;
+
+/*
+Routes (toutes sous /api ; corps et réponses en JSON sauf mention). Sans session sauf « connecté ».
+
+GET    /health                                   { ok: true }
+GET    /instance                                 Instance
+POST   /auth/setup            { token, displayName, email, password, companyName, companyType }   → Me (session ouverte)
+POST   /auth/register         { displayName, email, password, companyName?, companyType?, profile? } → { status: 'confirm-email' | 'pending-approval' }
+POST   /auth/confirm          { token }                                       → { ok: true }
+POST   /auth/login            { email, password }                             → Me
+POST   /auth/logout                                                           → { ok: true }
+POST   /auth/forgot           { email }                                       → { ok: true } (toujours)
+POST   /auth/reset            { token, password }                             → { ok: true }
+POST   /invitations/preview   { token }                                       → InvitationPreview
+POST   /invitations/accept    { token, displayName?, password }               → Me
+       (compte existant : `password` est le sien ; sinon le compte est créé avec ce mot de passe)
+
+Connecté :
+GET    /me                                       Me
+PATCH  /me                    { displayName?, profile?, revealed? }           → Me
+POST   /me/password           { current, next }                               → { ok: true } (ferme les autres sessions)
+POST   /me/sessions/close                                                     → { ok: true } (ferme les autres sessions)
+DELETE /me                    { password }                                    → { ok: true }
+GET    /me/usage                                 { tokens: Meter, storage: number }
+
+POST   /companies             { name, type }                                  → CompanyDetail
+GET    /companies/:id                            CompanyDetail
+PATCH  /companies/:id         { name?, type?, modulesOff?, aiEnabled?, memberProjects?, limits?: { tokens?, storage? } } → CompanyDetail
+DELETE /companies/:id         { password }                                    → { ok: true }  (propriétaire)
+GET    /companies/:id/members                    Member[]
+PATCH  /companies/:id/members/:userId { role?, profile?, tokenLimit?, storageLimit? } → { ok: true }
+DELETE /companies/:id/members/:userId                                         → { ok: true }
+GET    /companies/:id/invitations                Invitation[]
+POST   /companies/:id/invitations { email, role?, projectId?, projectRole?, teamId?, profile? } → CreatedInvitation
+DELETE /companies/:id/invitations/:invitationId                               → { ok: true }
+GET    /companies/:id/teams                      Team[]
+POST   /companies/:id/teams   { name }                                        → Team
+PATCH  /teams/:id             { name?, members?: string[], projects?: { projectId, role }[] } → Team  (listes entières)
+DELETE /teams/:id                                                             → { ok: true }
+GET    /companies/:id/usage?month=AAAA-MM        UsageReport
+GET    /companies/:id/activity?before=&limit=&projectId=&userId=&action=      ActivityEntry[]
+GET    /companies/:id/activity.csv               text/csv
+
+GET    /projects                                 ProjectSummary[]
+POST   /companies/:id/projects { name }                                       → ProjectSummary
+PATCH  /projects/:id          { name?, modulesOff?, tokenLimit?, storageLimit? } → ProjectSummary
+DELETE /projects/:id                                                          → { ok: true }
+GET    /projects/:id/members                     ProjectMember[]
+POST   /projects/:id/members  { email, role, company? }                       → ProjectMember
+PATCH  /projects/:id/members/:memberId { role?, company? }                    → ProjectMember
+DELETE /projects/:id/members/:memberId                                        → { ok: true }
+
+GET    /projects/:id/files?trash=1               ProjectFile[]
+POST   /projects/:id/uploads  { name, size, sha256? }                         → UploadTicket
+POST   /versions/:id/complete                                                 → ProjectFileDetail
+POST   /versions/:id/abort                                                    → { ok: true }
+POST   /versions/:id/link                                                     → DownloadLink
+POST   /versions/:id/changes  { size }                                        → UploadTicket
+POST   /versions/:id/changes/complete                                         → ProjectFileDetail
+POST   /versions/:id/changes/link                                             → DownloadLink
+GET    /files/:id                                ProjectFileDetail
+PATCH  /files/:id             { name }                                        → ProjectFileDetail
+DELETE /files/:id                                (corbeille)                  → { ok: true }
+POST   /files/:id/restore                                                     → ProjectFileDetail
+DELETE /files/:id/forever                        (administrateur du projet)   → { ok: true }
+
+GET    /ai                                       { ok, providers: { name, model }[] } (forme du relais existant)
+POST   /ai/chat               { messages, provider?, api?, projectId?, companyId? } → réponse du relais existant (worker/src/index.ts)
+
+GET    /chantier/:table?projectId=&since=&offset=                             Row[] (1000 au plus)
+POST   /chantier/push         { table, id, op, fields }                       → { ok: true }
+PUT    /chantier/objects/<chemin>                (corps : l'image)            → { ok: true }
+GET    /chantier/objects/<chemin>                                             l'image
+POST   /chantier/objects/remove { paths }                                     → { ok: true }
+
+Administrateur du serveur :
+GET    /instance/users                           InstanceUser[]
+POST   /instance/users/:id/approve | reject | suspend | resume                → { ok: true }
+POST   /instance/users/:id/reset-link                                         → { link }
+GET    /instance/companies                       InstanceCompany[]
+PATCH  /instance/companies/:id { tokensMax?, storageMax?, suspended? }        → InstanceCompany
+
+Liens envoyés ou affichés, le jeton dans le fragment (jamais dans un journal) :
+/app/compte.html#installation=<jeton> · #confirmer=<jeton> · #invitation=<jeton> · #mot-de-passe=<jeton>
+*/

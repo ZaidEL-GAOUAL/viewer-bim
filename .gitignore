@@ -9,3 +9,16 @@ public/_tmp
 revit/target/
 revit/samples/
 .wrangler
+
+# Étude de marché : elle nomme des personnes et le dépôt est public, elle ne s'enregistre jamais ici.
+docs/bim-research/
+docs/bim-france-market.md
+docs/bim-competitors.md
+docs/market-research-linkedin.md
+output/
+
+# Installation locale (docker compose) : réglages, mots de passe et sauvegardes.
+.env
+sauvegardes/
+server/node_modules
+.superpowers/
