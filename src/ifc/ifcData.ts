@@ -16,11 +16,13 @@ import { StepEnum, StepRef, StepScanner, StepTyped, firstText, parseArguments, t
 export const MAX_IFC_DATA_BYTES = 1e9;
 
 /**
- * Une valeur telle qu'écrite dans l'IFC. `kind` : ce qu'elle mesure (voir measures.ts) ; `si` : la même dans l'unité du système
+ * Une valeur telle qu'écrite dans l'IFC. `type` : son type (« IFCLABEL »), si le fichier ou la norme le donne ;
+ * `kind` : ce qu'elle mesure (voir measures.ts) ; `si` : la même dans l'unité du système
  * international, si le fichier dit son unité ; `items` : chacune de ses valeurs, quand elle en a plusieurs (une liste, des matériaux).
  */
 export interface IfcValue {
   value: PropValue;
+  type?: string;
   kind?: string;
   si?: number;
   items?: IfcValue[];
@@ -256,7 +258,11 @@ const PREFIXES: Readonly<Record<string, number>> = {
   NANO: 1e-9, PICO: 1e-12, FEMTO: 1e-15, ATTO: 1e-18,
 };
 
-const QUANTITIES: Readonly<Record<string, string>> = { IfcQuantityLength: 'length', IfcQuantityArea: 'area', IfcQuantityVolume: 'volume', IfcQuantityWeight: 'mass', IfcQuantityTime: 'time' };
+/** Le fichier n'écrit pas le type d'une quantité : la norme le fixe d'après sa classe. */
+const QUANTITIES: Readonly<Record<string, string>> = {
+  IfcQuantityLength: 'IFCLENGTHMEASURE', IfcQuantityArea: 'IFCAREAMEASURE', IfcQuantityVolume: 'IFCVOLUMEMEASURE', IfcQuantityWeight: 'IFCMASSMEASURE', IfcQuantityTime: 'IFCTIMEMEASURE',
+  IfcQuantityCount: 'IFCCOUNTMEASURE', IfcQuantityNumber: 'IFCNUMERICMEASURE',
+};
 
 /** Une valeur STEP en valeur de propriété : les listes deviennent un texte, comme dans les métadonnées. */
 function plain(value: StepValue): PropValue {
@@ -265,6 +271,17 @@ function plain(value: StepValue): PropValue {
   if (value instanceof StepEnum) return value.name === 'U' ? 'UNKNOWN' : value.name;
   if (value instanceof StepRef) return `#${value.id}`;
   return value.map((item) => String(plain(item))).join(', ');
+}
+
+/** Un seul texte par nom de type, quel que soit le nombre de valeurs. */
+const typeNames = new Map<string, string>();
+function typeOf(written: string): string {
+  let name = typeNames.get(written);
+  if (name === undefined) {
+    if (typeNames.size > 1000) typeNames.clear();
+    typeNames.set(written, (name = written.toUpperCase()));
+  }
+  return name;
 }
 
 /** Latitude ou longitude : degrés, minutes, secondes, millionièmes de seconde. */
@@ -485,12 +502,12 @@ class Reader {
   }
 
   /** `unit` : l'unité écrite avec la valeur, qui passe avant celle du projet. */
-  private measured(value: StepValue, kind: string | undefined, unit: StepValue | undefined): IfcValue {
-    const shown = plain(value);
-    if (!kind || typeof shown !== 'number') return { value: shown };
+  private measured(value: StepValue, type: string | undefined, unit: StepValue | undefined): IfcValue {
+    const shown = plain(value), kind = type && measureKind(type), head: IfcValue = type && shown !== null ? { value: shown, type } : { value: shown };
+    if (!kind || typeof shown !== 'number') return head;
     const own = this.unit(this.store.target(unit));
     const known = own?.kind === kind ? own : unit instanceof StepRef ? undefined : this.units.get(kind);
-    return known === undefined ? { value: shown, kind } : { value: shown, kind, si: Number((shown * known.scale + known.offset).toPrecision(12)) };
+    return known === undefined ? { ...head, kind } : { ...head, kind, si: Number((shown * known.scale + known.offset).toPrecision(12)) };
   }
 
   // --- Propriétés ---
@@ -510,7 +527,7 @@ class Reader {
       const args = store.read(row);
       const { name: className } = store.classOf(row);
       const name = prefix + text(args[0]);
-      const typed = (value: StepValue | undefined, unit?: StepValue): IfcValue => this.measured(value ?? null, value instanceof StepTyped ? measureKind(value.type) : undefined, unit);
+      const typed = (value: StepValue | undefined, unit?: StepValue): IfcValue => this.measured(value ?? null, value instanceof StepTyped ? typeOf(value.type) : undefined, unit);
       if (className === 'IfcPropertySingleValue') yield [name, typed(args[2], args[3])];
       else if (className === 'IfcPropertyEnumeratedValue' || className === 'IfcPropertyListValue') {
         const values = list(args[2]).map((value) => typed(value, className === 'IfcPropertyListValue' ? args[3] : undefined));
@@ -520,7 +537,10 @@ class Reader {
       } else if (className === 'IfcPropertyBoundedValue') {
         for (const [label, position] of [['UpperBoundValue', 2], ['LowerBoundValue', 3], ['SetPointValue', 5]] as const) if (args[position] != null) yield [name + PATH_SEP + label, typed(args[position], args[4])];
       } else if (className === 'IfcPropertyTableValue') {
-        for (const [label, position] of [['DefiningValues', 2], ['DefinedValues', 3]] as const) yield [name + PATH_SEP + label, { value: plain(args[position] ?? null) }];
+        for (const [label, position] of [['DefiningValues', 2], ['DefinedValues', 3]] as const) {
+          const types = new Set(list(args[position]).map((value) => (value instanceof StepTyped ? typeOf(value.type) : undefined))), [type] = types;
+          yield [name + PATH_SEP + label, { value: plain(args[position] ?? null), ...(types.size === 1 && type ? { type } : {}) }];
+        }
       } else if (className === 'IfcPropertyReferenceValue') {
         const target = store.target(args[3]);
         yield [name, { value: target >= 0 ? store.name(target) || null : null }];
@@ -767,7 +787,7 @@ class Reader {
     const out = paths.map((path): IfcColumn => ({ path, codes: new Uint32Array(this.rows.length), values: [] }));
     const dictionaries = paths.map(() => new Map<string, number>());
     const intern = (column: number, value: IfcValue): number => {
-      const key = `${value.kind ?? ''}|${value.si ?? ''}|${typeof value.value}|${String(value.value)}${value.items ? `|${JSON.stringify(value.items)}` : ''}`;
+      const key = `${value.type ?? ''}|${value.kind ?? ''}|${value.si ?? ''}|${typeof value.value}|${String(value.value)}${value.items ? `|${JSON.stringify(value.items)}` : ''}`;
       let id = dictionaries[column].get(key);
       if (id === undefined) dictionaries[column].set(key, (id = out[column].values.push(value)));
       return id;

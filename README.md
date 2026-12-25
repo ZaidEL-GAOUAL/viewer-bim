@@ -236,20 +236,28 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
   élément et les totaux par niveau, catégorie et type (vrais nombres, filtres, unités dans les en-têtes).
 - **Contrôle avant livraison** (groupe « Contrôler ») : ouvrez le fichier Revit, choisissez l'IFC que vous allez envoyer, cliquez
   « Contrôler ». Pour chaque valeur demandée et chaque élément, le résultat dit si elle est absente ou vide dans la maquette,
-  renseignée dans la maquette mais absente de l'IFC, différente, ou non vérifiée (et pourquoi). Il signale aussi les
-  identifiants en double, les éléments sans classe précise ou sans niveau, et les écarts de niveaux, de position et de nord vrai.
+  renseignée dans la maquette mais absente de l'IFC, différente, écrite sous un autre type de donnée que celui demandé, ou non
+  vérifiée (et pourquoi). Il signale aussi les identifiants en double, les éléments sans classe précise ou sans niveau, et les
+  écarts de niveaux, de position et de nord vrai.
   - Les valeurs demandées viennent d'un fichier IDS 1.0, d'une liste modifiable dans la carte, ou de la liste de départ livrée,
     à remplacer par le cahier des charges du projet.
   - D'un IDS, sont vérifiés : les valeurs et les noms (classe, type prédéfini, attribut, jeu, propriété) donnés en clair ou par une
     restriction (liste, motif, bornes, longueur) ; les exigences obligatoires, facultatives ou interdites ; le nombre d'éléments
     demandé (`minOccurs`, `maxOccurs`). Les nombres sont comparés dans l'unité du système international, quelle que soit celle du
     projet. Côté Revit, les mêmes règles s'appliquent au paramètre correspondant.
-  - D'un IDS, ne sont pas vérifiés, et le résultat le dit : le type de données (`dataType`), la facette `partOf`, les plages et les
-    tableaux de valeurs, une valeur dont l'unité n'est pas écrite, `totalDigits` et `fractionDigits`, les objets autres que les
+  - Le type de donnée demandé (`dataType`) est vérifié dans l'IFC, à l'identique : une valeur écrite en IfcText quand la règle demande
+    IfcLabel est un défaut à part, « mauvais type de donnée », à régler dans l'export IFC et non dans la maquette. Cela vaut aussi
+    pour les listes, les plages, les tableaux (une de leurs deux colonnes suffit) et les quantités, dont la norme fixe le type. Si
+    l'IFC ne donne pas le type (un attribut, par exemple) ou si le type demandé n'existe pas, la valeur est « non vérifiée ».
+  - Une règle prévue pour une autre version d'IFC que celle du fichier (`ifcVersion`) n'est pas jugée : elle est nommée, avec les deux
+    versions. Si la version du fichier n'est pas reconnue, les règles sont appliquées et le résultat le dit.
+  - D'un IDS, ne sont pas vérifiés, et le résultat le dit : la facette `partOf`, les valeurs des plages et des
+    tableaux, une valeur dont l'unité n'est pas écrite, `totalDigits` et `fractionDigits`, les objets autres que les
     ouvrages, les équipements et les locaux (niveaux, bâtiment, zones), et les motifs que le navigateur ne sait pas lire à coup sûr
     (« ^ » et « $ » employés comme ancres, `\b`, références arrière, blocs Unicode non latins, motif ou texte de plus de 1 000
-    caractères). Une telle valeur est « non vérifiée », avec sa raison : ni conforme, ni manquante. La version d'IFC demandée par
-    une règle (`ifcVersion`) n'est pas prise en compte.
+    caractères). Une telle valeur est « non vérifiée », avec sa raison : ni conforme, ni manquante.
+  - « Propriétés requises » lit aussi les IDS, sur les propriétés affichées : elle ne vérifie ni le type de donnée, ni la version
+    d'IFC, ni le nombre d'éléments, et le liste sous son résultat.
   - Une correspondance de nom inconnue entre Revit et l'IFC n'est jamais comptée comme une erreur : choisissez le paramètre une
     fois, ou importez le fichier de correspondance de l'export IFC de Revit (`.txt`).
   - Sorties : couleurs dans la vue, observations, rapport PDF daté (fichiers, empreintes SHA-256, version du viewer, vue

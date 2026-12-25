@@ -6,6 +6,7 @@
 // - on dit ce qui est constaté (« renseigné dans Revit, absent de l'IFC »), pas une cause que rien ne prouve ;
 // - un couple (élément, exigence) n'est compté qu'une fois, même si plusieurs règles le demandent.
 
+import { isValueType, typeText } from '../ifc/dataTypes.ts';
 import { SI_SYMBOLS } from '../ifc/measures.ts';
 import { isMissing, matchesCondition } from './conditions.ts';
 import { ELEMENT_ID, ELEMENT_NAME } from './elementFields.ts';
@@ -14,22 +15,24 @@ import { PATH_SEP, formatValue, ownValue, type FlatProps, type PropValue } from 
 import { DEDUCED_CLASS, compareWith, resolveProperty, sameValue, unitOf, usualPaths, type Comparable, type NamePair, type Resolution } from './propertyNames.ts';
 import { PATTERN_SLICE, judgeFacet, listedProperties, namedProperties, occursText, requiredText, type NameRule, type Named, type Requirement, type RequirementCondition, type RequirementRule } from './requirements.ts';
 import { decimal, fold, integer, oneDecimal, plural } from './text.ts';
-import { isOpen, testValue, type ValueVerdict } from './valueRule.ts';
+import { isOpen, testType, testValue, type ValueVerdict } from './valueRule.ts';
 import { patternWork } from './xsdPattern.ts';
 
 /**
  * `missing-source` : absente ou vide dans la maquette ; `lost` : renseignée dans la maquette, absente de l'IFC ; `different` : les
  * deux valeurs ne disent pas la même chose ; `wrong` : ce n'est pas la valeur demandée ; `not-exported` : l'élément n'est pas dans
- * l'IFC ; `missing` : absente de l'IFC, sans maquette pour dire d'où cela vient ; `forbidden` : une propriété ou un élément que la
- * règle interdit ; `unknown` : non vérifiée, avec la raison.
+ * l'IFC ; `missing` : absente de l'IFC, sans maquette pour dire d'où cela vient ; `wrong-type` : la valeur est dans l'IFC et rien ne
+ * dit qu'elle soit fausse, mais elle n'y a pas le type de donnée demandé, qui se règle à l'export ; `forbidden` : une propriété ou
+ * un élément que la règle interdit ; `unknown` : non vérifiée, avec la raison.
  */
-export type DeliveryStatus = 'ok' | 'missing-source' | 'lost' | 'different' | 'wrong' | 'forbidden' | 'not-exported' | 'missing' | 'unknown';
+export type DeliveryStatus = 'ok' | 'missing-source' | 'lost' | 'different' | 'wrong' | 'wrong-type' | 'forbidden' | 'not-exported' | 'missing' | 'unknown';
 
 /**
  * Pourquoi une valeur n'est pas vérifiée. `rule` : la règle ou la valeur ne peut pas être évaluée ; `composed` : Revit et l'IFC ne
- * composent pas cette valeur de la même façon ; `applies` : rien ne dit si la règle concerne l'élément.
+ * composent pas cette valeur de la même façon ; `type` : l'IFC ne donne pas le type de la valeur, ou la règle en demande un
+ * inconnu ; `applies` : rien ne dit si la règle concerne l'élément.
  */
-export type UnknownReason = 'no-match' | 'no-match-present' | 'duplicate' | 'unit' | 'untranslated' | 'rule' | 'composed' | 'applies';
+export type UnknownReason = 'no-match' | 'no-match-present' | 'duplicate' | 'unit' | 'untranslated' | 'rule' | 'composed' | 'type' | 'applies';
 
 export interface DeliveryFinding {
   status: Exclude<DeliveryStatus, 'ok'>;
@@ -55,7 +58,7 @@ export interface FindingDetail {
 
 /** Une vérification de tout le fichier : une information, jamais comptée comme une valeur manquante. */
 export interface GeneralCheck {
-  id: 'rule-count' | 'only-source' | 'only-export' | 'duplicates' | 'proxies' | 'class' | 'without-level' | 'level-of' | 'levels' | 'position' | 'classification';
+  id: 'rule-count' | 'rule-type' | 'only-source' | 'only-export' | 'duplicates' | 'proxies' | 'class' | 'without-level' | 'level-of' | 'levels' | 'position' | 'classification';
   title: string;
   /** `attention` : à regarder avant l'envoi ; `info` : à savoir ; `ok` : rien à signaler. */
   level: 'attention' | 'info' | 'ok';
@@ -98,13 +101,16 @@ export interface DeliveryResult {
   /** Tout sauf ce qui est conforme. */
   findings: DeliveryFinding[];
   counts: Record<DeliveryStatus, number>;
-  /** Par règle : les éléments concernés et ses comptes ; `idle` : elle ne concerne personne, et rien ne laisse penser le contraire. */
-  rules: { name: string; elements: number; idle: boolean; counts: Record<DeliveryStatus, number> }[];
+  /** Par règle : les éléments concernés et ses comptes ; `idle` : elle ne concerne personne, et rien ne laisse penser le contraire ;
+   * `notApplied` : pourquoi elle n'a pas été appliquée (« prévue pour IFC4, ce fichier est en IFC2X3 »). */
+  rules: { name: string; elements: number; idle: boolean; counts: Record<DeliveryStatus, number>; notApplied?: string }[];
   /** Éléments présents des deux côtés. */
   matched: number;
   onlySource: number[];
   onlyExport: number[];
   general: GeneralCheck[];
+  /** Ce que ce contrôle n'a pas pu comparer, à dire avec le résultat. */
+  notes: string[];
   /** Les propriétés demandées dont rien ne dit l'équivalent dans la maquette, et ce que l'IFC en a. */
   unknownNames: { property: string; present: number; absent: number }[];
   detail(finding: DeliveryFinding): FindingDetail;
@@ -122,7 +128,7 @@ export interface DeliveryInput {
 }
 
 const CLASS = 'Classe IFC', LEVEL = 'Niveau', TAG = 'Repère', REVIT_ID = 'Identifiant Revit', PROXY = 'IfcBuildingElementProxy', SPACE = 'IfcSpace';
-const STATUSES: readonly DeliveryStatus[] = ['ok', 'missing-source', 'lost', 'different', 'wrong', 'forbidden', 'not-exported', 'missing', 'unknown'];
+const STATUSES: readonly DeliveryStatus[] = ['ok', 'missing-source', 'lost', 'different', 'wrong', 'wrong-type', 'forbidden', 'not-exported', 'missing', 'unknown'];
 const noCounts = (): Record<DeliveryStatus, number> => Object.fromEntries(STATUSES.map((status) => [status, 0])) as Record<DeliveryStatus, number>;
 
 /** Un mur « standard » reste un mur : IfcWallStandardCase → IfcWall. */
@@ -188,6 +194,11 @@ function exportNames(property: string, source: DeliverySide | null, paths: reado
 // Une propriété de l'IFC peut être une plage, un tableau ou un ensemble : le lecteur la range sous « propriété / UpperBoundValue »…
 const COMPOSITE = / \/ (?:UpperBoundValue|LowerBoundValue|SetPointValue|DefiningValues|DefinedValues|properties \/ .*)$/;
 const OPAQUE: Comparable = { value: '(plage, tableau ou ensemble de valeurs)', opaque: 'l’IFC donne cette valeur par une plage, un tableau ou un ensemble : sa présence est constatée, elle n’est pas comparée' };
+/** Une plage, un tableau ou un ensemble de propriétés, avec ce que l'IFC dit de son type : celui de chaque borne, de chaque colonne. */
+function opaque(parts: readonly { path: string; value: Comparable }[]): Comparable {
+  if (parts.some(({ path }) => path.includes(`${PATH_SEP}properties${PATH_SEP}`))) return OPAQUE;
+  return { ...OPAQUE, types: parts.map(({ value }) => value.type), ...(parts.some(({ path }) => /Defin(?:ing|ed)Values$/.test(path)) ? { either: true as const } : {}) };
+}
 interface FilePaths {
   /** Les propriétés telles que l'IFC les nomme : une plage y est une seule propriété. */
   names: string[];
@@ -258,8 +269,16 @@ interface Found { path: string; value: Comparable; translated: Comparable | null
 interface Couple { source: number; export: number }
 /** Le verdict sur une exigence. `property` : la propriété qui en décide, quand le nom demandé en désigne plusieurs. */
 interface Judgement { status: DeliveryStatus; reason?: UnknownReason; why?: string; property?: string }
-interface Concern { met: 'yes' | 'no' | 'unknown'; why?: string }
+/** `typed` : la règle ne concerne pas l'élément à cause du seul type de sa valeur, celui qui est écrit. */
+interface Concern { met: 'yes' | 'no' | 'unknown'; why?: string; typed?: string }
 
+const FORBIDDEN: Judgement = { status: 'forbidden' };
+/** Une propriété interdite sous un type : la documentation d'IDS n'admet pas cette demande, et ne dit donc rien de la même valeur sous un autre type. */
+function typedBan(dataType: string, written: Comparable): Judgement {
+  const { verdict, why } = testType(dataType, written);
+  if (verdict === 'same') return FORBIDDEN;
+  return { status: 'unknown', reason: 'type', why: verdict === 'unknown' ? why : `la règle interdit cette valeur sous le type ${typeText(dataType)}, et l’IFC l’écrit sous un autre : l’IDS ne dit pas si elle est permise` };
+}
 const TOO_LONG = 'le motif donné pour le nom est trop long à évaluer sur toutes les propriétés de l’IFC';
 const NO_UNIT = 'l’unité de la valeur n’est pas écrite : elle ne peut pas être comparée à celle demandée';
 const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -297,7 +316,13 @@ export function* checkDeliveryJob({ source, export: exported, rules, pairs }: De
     }
     return known;
   };
-  const isOpaque = (index: number, property: string): boolean => partsOf(property).some((path) => !isMissing(exported!.value(index, path)?.value));
+  const opaqueAt = (index: number, property: string): Comparable | undefined => {
+    const found = partsOf(property).flatMap((path) => {
+      const value = exported!.value(index, path);
+      return value && !isMissing(value.value) ? [{ path, value }] : [];
+    });
+    return found.length > 0 ? opaque(found) : undefined;
+  };
   /** La première valeur renseignée. Côté IFC, seulement sous le nom demandé ; `elsewhere` : sous un nom de même sens. */
   const read = (side: DeliverySide, index: number, resolution: Resolution, exact = true): Found | null => {
     for (const { path, exact: right, translate } of resolution.matches) {
@@ -310,8 +335,10 @@ export function* checkDeliveryJob({ source, export: exported, rules, pairs }: De
     }
     return null;
   };
-  const readExport = (index: number, property: string, resolution: Resolution): Found | null =>
-    read(exported!, index, resolution) ?? (isOpaque(index, property) ? { path: property, value: OPAQUE, translated: OPAQUE } : null);
+  const readExport = (index: number, property: string, resolution: Resolution): Found | null => {
+    const found = read(exported!, index, resolution), whole = found ? undefined : opaqueAt(index, property);
+    return whole ? { path: property, value: whole, translated: whole } : found;
+  };
   const classOf = (side: DeliverySide, index: number): string => String(side.value(index, CLASS)?.value ?? '');
 
   // Rapprochement par identifiant.
@@ -356,7 +383,7 @@ export function* checkDeliveryJob({ source, export: exported, rules, pairs }: De
   const reader = (index: number) => (path: string): Comparable | undefined => {
     const value = exported!.value(index, path);
     if (value && !isMissing(value.value)) return path === CLASS ? withBase(value) : value;
-    return isOpaque(index, path) ? OPAQUE : value;
+    return opaqueAt(index, path) ?? value;
   };
   const hasSet = (index: number) => (set: string): boolean => exported!.value(index, set + PATH_SEP) !== undefined;
 
@@ -376,7 +403,7 @@ export function* checkDeliveryJob({ source, export: exported, rules, pairs }: De
         const found = named ? designatedBy(named, exported!.paths) : { paths: [pathsFor(property).export ?? property], sets: [] };
         if (!found) return { met: 'unknown', why: TOO_LONG };
         const verdict = judgeFacet({ ...condition, ...any }, found, reader(index), hasSet(index));
-        return { met: verdict.met, why: verdict.unit ? NO_UNIT : verdict.why };
+        return { met: verdict.met, why: verdict.unit ? NO_UNIT : verdict.why, typed: verdict.typed };
       }
       // La classe d'un élément de la maquette tranche, qu'elle soit demandée par une valeur, une liste ou un motif.
       const own = property === CLASS && expected ? classOf(source!, couple.source) : '';
@@ -470,9 +497,10 @@ export function* checkDeliveryJob({ source, export: exported, rules, pairs }: De
     const written = readExport(couple.export, property, resolved.export!);
     if (cardinality === 'prohibited') {
       // « Même vide », dit la documentation d'IDS : la propriété ne doit pas exister.
-      if (isPresence(requirement)) return { status: written || resolved.export!.matches.some(({ path, exact }) => exact && exported!.value(couple.export, path) !== undefined) ? 'forbidden' : 'ok' };
+      const banned = written && requirement.dataType !== undefined ? typedBan(requirement.dataType, written.value) : FORBIDDEN;
+      if (isPresence(requirement)) return written ? banned : { status: resolved.export!.matches.some(({ path, exact }) => exact && exported!.value(couple.export, path) !== undefined) ? 'forbidden' : 'ok' };
       const verdict = written && meets(requirement, written.value, mode);
-      return !verdict || verdict.verdict === 'different' ? { status: 'ok' } : verdict.verdict === 'same' ? { status: 'forbidden' } : doubt(verdict);
+      return !verdict || verdict.verdict === 'different' ? { status: 'ok' } : verdict.verdict === 'same' ? banned : doubt(verdict);
     }
     if (!written && cardinality === 'optional') return { status: 'ok' };
     const found = own ? read(source, couple.source, resolved.source!) : null;
@@ -481,12 +509,17 @@ export function* checkDeliveryJob({ source, export: exported, rules, pairs }: De
       if (found) return { status: 'lost' };
       return resolved.source!.known ? { status: 'missing-source' } : NO_MATCH;
     }
-    const verdict = meets(requirement, written.value, mode);
+    // Un type demandé que l'IFC ne connaît pas : rien ne dit alors ce que la valeur devait être.
+    const type = requirement.dataType === undefined ? undefined : testType(requirement.dataType, written.value);
+    const verdict: ValueVerdict = requirement.dataType !== undefined && !isValueType(requirement.dataType) ? { verdict: 'unknown', why: type!.why } : meets(requirement, written.value, mode);
     // La maquette et l'IFC, d'abord : si la maquette a la bonne valeur, c'est l'IFC qui s'en écarte.
     const compared = found?.translated && !written.value.opaque ? found.translated : null;
     const agreement = compared && (written.value.items && resolved.source!.compare === 'value' && written.value.items.some((item) => sameValue(compared, item) === 'same') ? 'same' : compareWith(resolved.source!.compare, compared, written.value));
     if (verdict.verdict === 'different') return { status: agreement === 'different' && meets(requirement, compared!, mode, true).verdict === 'same' ? 'different' : 'wrong' };
     if (agreement === 'different') return { status: 'different' };
+    // Le type est constaté dans l'IFC seul : ni la maquette ni une correspondance inconnue n'y changent rien.
+    if (type?.verdict === 'different') return { status: 'wrong-type', ...(verdict.verdict === 'same' ? {} : { why: 'la valeur elle-même n’a pas pu être comparée à celle demandée' }) };
+    if (type?.verdict === 'unknown' && (verdict.verdict === 'same' || type.why === verdict.why)) return { status: 'unknown', reason: 'type', why: type.why };
     if (verdict.verdict !== 'same') return doubt(verdict);
     if (agreement === 'unit') return { status: 'unknown', reason: 'unit' };
     if (!own) return { status: 'ok' };
@@ -529,13 +562,19 @@ export function* checkDeliveryJob({ source, export: exported, rules, pairs }: De
     unit: 'l’unité d’une des valeurs n’est pas écrite : elles ne peuvent pas être comparées',
     untranslated: 'la valeur de la maquette n’a pas d’équivalent connu dans l’IFC',
     composed: 'Revit et l’export IFC n’écrivent pas cette valeur de la même façon : à vérifier sur l’IFC',
-    rule: 'la règle n’a pas pu être évaluée', applies: 'rien ne dit si la règle concerne cet élément',
+    rule: 'la règle n’a pas pu être évaluée', type: 'l’IFC ne donne pas le type de cette valeur', applies: 'rien ne dit si la règle concerne cet élément',
   }[reason ?? 'rule'];
 
   // Un élément à la fois, toutes ses règles : une exigence déjà vue pour lui n'est pas comptée de nouveau.
-  const summaries = rules.map(({ name }) => ({ name, elements: 0, idle: false, counts: noCounts() }));
+  const summaries: DeliveryResult['rules'] = rules.map(({ name }) => ({ name, elements: 0, idle: false, counts: noCounts() }));
   /** Par règle, les éléments du fichier contrôlé qu'elle concerne, et ceux dont on ne sait pas s'ils le sont. */
   const tally = rules.map(() => ({ found: 0, undecided: 0 }));
+  /** Par règle, les éléments que seul le type d'une valeur en écarte. */
+  const aside = rules.map(() => ({ elements: [] as number[], types: new Set<string>() }));
+  rules.forEach((rule, r) => {
+    const gap = exported && versionGap(rule, exported.schema);
+    if (gap) summaries[r].notApplied = gap;
+  });
   const requirementKeys = rules.map(({ requirements }) => requirements.map(({ property, cardinality, ...rest }) => `${property}\u0000${cardinality}\u0000${JSON.stringify(rest)}`));
   let work = 0, steps = patternWork.steps;
   for (const [k, couple] of couples.entries()) {
@@ -559,9 +598,15 @@ export function* checkDeliveryJob({ source, export: exported, rules, pairs }: De
         yield (k / couples.length) * 0.9;
       }
       // « Tous les éléments » : les ouvrages et les équipements, pas les locaux, que la maquette ouverte ne montre pas.
-      if (space && rule.applies.length === 0) continue;
-      const concerned = rule.applies.map((condition) => applies(condition, couple).met);
-      if (concerned.includes('no')) continue;
+      if (space && rule.applies.length === 0 || summaries[r].notApplied) continue;
+      const answers = rule.applies.map((condition) => applies(condition, couple)), concerned = answers.map(({ met }) => met);
+      if (concerned.includes('no')) {
+        if (answers.every(({ met, typed }) => met === 'yes' || typed)) {
+          aside[r].elements.push(couple.export);
+          rule.applies.forEach(({ property, dataType }, c) => { if (answers[c].typed) aside[r].types.add(`« ${property} » est en ${answers[c].typed} au lieu de ${typeText(dataType!)}`); });
+        }
+        continue;
+      }
       const counted = !exported || couple.export >= 0;
       if (concerned.includes('unknown')) {
         if (counted) tally[r].undecided++;
@@ -590,7 +635,7 @@ export function* checkDeliveryJob({ source, export: exported, rules, pairs }: De
     }
   }
   // Une règle qui interdit un élément est respectée quand elle n'en trouve aucun.
-  summaries.forEach((summary, r) => { summary.idle = summary.elements === 0 && tally[r].undecided === 0 && summary.counts.unknown === 0 && rules[r].occurs?.max !== 0; });
+  summaries.forEach((summary, r) => { summary.idle = summary.elements === 0 && tally[r].undecided === 0 && aside[r].elements.length === 0 && summary.counts.unknown === 0 && rules[r].occurs?.max !== 0 && !summary.notApplied; });
   yield 0.95;
 
   const detail = (finding: DeliveryFinding): FindingDetail => {
@@ -615,15 +660,18 @@ export function* checkDeliveryJob({ source, export: exported, rules, pairs }: De
     };
     const unknown = resolved.source && !resolved.source.known;
     const notes: string[] = [];
+    const type = requirement.dataType !== undefined && written && (finding.status !== 'unknown' || finding.reason === 'type') ? testType(requirement.dataType, written.value) : undefined;
+    const mistyped = finding.status === 'wrong-type';
     if (concern) notes.push(concern);
     else if (finding.status === 'unknown' || judgement.why) notes.push(sentence(whyOf(judgement)));
+    if (type?.verdict === 'different' && (finding.status === 'wrong' || finding.status === 'different')) notes.push(`Son type de donnée n’est pas non plus celui demandé : ${type.found} au lieu de ${typeText(requirement.dataType!)}`);
     if (judgement.property !== undefined) notes.push(`Propriété en cause : ${judgement.property}`);
     if (elsewhere) notes.push(`L’IFC a une valeur sous « ${elsewhere.path} » : ${formatValue(elsewhere.value.value)}`);
     return {
-      property: requirement.property, required: requiredText(requirement),
+      property: requirement.property, required: requiredText(requirement) + (mistyped ? `, de type ${typeText(requirement.dataType!)}` : ''),
       sourceValue: !source ? '' : finding.source < 0 ? 'élément absent' : unknown ? 'correspondance inconnue' : show(found, 'absent ou vide'),
       sourceName: found?.path === ELEMENT_NAME ? 'Nom' : found?.path ?? (unknown || !resolved.source ? '' : resolved.source.names.join(' ou ')),
-      exportValue: !exported ? '' : finding.export < 0 ? 'élément absent' : empty ? 'présent, sans valeur' : show(written, 'absent'),
+      exportValue: !exported ? '' : finding.export < 0 ? 'élément absent' : empty ? 'présent, sans valeur' : (type?.verdict === 'different' && (mistyped || finding.reason === 'type') ? `${type.found} : ` : '') + show(written, 'absent'),
       note: notes.join('. '),
     };
   };
@@ -631,7 +679,8 @@ export function* checkDeliveryJob({ source, export: exported, rules, pairs }: De
 
   return {
     findings, counts, rules: summaries, matched, onlySource, onlyExport,
-    general: [...countCheck(rules, tally, exported), ...generalChecks(source, exported, couples, onlySource, onlyExport, classOf)],
+    notes: limits(rules, exported),
+    general: [...countCheck(rules.map((rule, r) => (summaries[r].notApplied ? { ...rule, occurs: undefined } : rule)), tally, exported), ...typeCheck(rules, aside), ...generalChecks(source, exported, couples, onlySource, onlyExport, classOf)],
     unknownNames: [...unknownNames.values()],
     detail,
     keyOf: (finding) => {
@@ -653,6 +702,33 @@ export function* checkDeliveryJob({ source, export: exported, rules, pairs }: De
       return { mark: first([source, a, REVIT_ID], [exported, b, TAG]), className: first([exported, b, CLASS], [source, a, CLASS]), level: first([source, a, LEVEL], [exported, b, LEVEL]) };
     },
   };
+}
+
+// --- La version de l'IFC et les types --------------------------------------------------------------------------------------------
+
+/** « IFC4X3_ADD2 » → « IFC4X3 » : un additif ne change pas de version. Rien si ce n'est pas une version d'IFC. */
+const versionOf = (schema: string): string | undefined => /^IFC\d+(?:X\d+)?(?=$|_)/i.exec(schema.trim())?.[0].toUpperCase();
+
+/** Pourquoi une règle ne s'applique pas à un fichier de cette version, ou rien. */
+function versionGap({ versions }: RequirementRule, schema: string): string | undefined {
+  const own = versionOf(schema);
+  return !versions || !own || versions.some((version) => versionOf(version) === own) ? undefined : `prévue pour ${versions.join(' ou ')}, ce fichier est en ${own}`;
+}
+
+/** Ce qui n'a pas été comparé, faute d'IFC ou de version lisible. */
+function limits(rules: readonly RequirementRule[], exported: ExportSide | null): string[] {
+  const notes: string[] = [], versions = [...new Set(rules.flatMap((rule) => rule.versions ?? []))].join(', ');
+  if (versions && !exported) notes.push(`Sans IFC, la version prévue par l’IDS (${versions}) n’est comparée à rien : toutes les règles sont appliquées.`);
+  else if (versions && !versionOf(exported!.schema)) notes.push(`La version de l’IFC n’est pas reconnue (« ${exported!.schema} ») : toutes les règles sont appliquées, sans savoir si elles sont prévues pour elle (${versions}).`);
+  if (!exported && rules.some(({ applies, requirements }) => [...applies, ...requirements].some(({ dataType }) => dataType !== undefined))) notes.push('Un paramètre Revit n’a pas de type IFC : le type de donnée demandé par l’IDS se vérifie sur l’IFC, il ne l’est pas ici.');
+  return notes;
+}
+
+/** Les éléments qu'une règle laisse de côté pour le seul type d'une valeur : sans cela, elle semblerait ne concerner personne. */
+function typeCheck(rules: readonly RequirementRule[], aside: readonly { elements: number[]; types: Set<string> }[]): GeneralCheck[] {
+  const lines = rules.flatMap(({ name }, r) => (aside[r].elements.length > 0 ? [`« ${name} » : ${plural(aside[r].elements.length, 'élément')}, car ${[...aside[r].types].slice(0, 5).join(', ')}`] : []));
+  if (lines.length === 0) return [];
+  return [{ id: 'rule-type', title: 'Éléments écartés par un type de donnée', level: 'attention', text: `${plural(lines.length, 'règle')} de l’IDS ${lines.length > 1 ? 'ne s’appliquent' : 'ne s’applique'} pas à des éléments dont une valeur n’a pas le type de donnée demandé : le type se règle à l’export IFC.`, source: [], export: [...new Set(aside.flatMap(({ elements }) => elements))], lines }];
 }
 
 // --- Contrôles généraux ----------------------------------------------------------------------------------------------------------

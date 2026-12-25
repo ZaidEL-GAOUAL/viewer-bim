@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ifcPreset from '../src/data/presets/quantites-ifc.json' with { type: 'json' };
 import { checkDelivery, checkDeliveryJob, exportSide, neededPaths, storeSide, type DeliveryResult, type DeliverySide } from '../src/data/delivery.ts';
-import { deliveryQuestions, deliverySheets, deliverySummary } from '../src/data/deliveryGroups.ts';
+import { QUESTIONS, STATUS_LABELS, deliveryLayer, deliveryQuestions, deliverySheets, deliverySummary, notApplied } from '../src/data/deliveryGroups.ts';
 import { flattenProperties, type FlatProps } from '../src/data/metadata.ts';
 import type { NamePair } from '../src/data/propertyNames.ts';
 import { parseIds, type IdsMapping, type RequirementRule } from '../src/data/requirements.ts';
@@ -22,7 +22,8 @@ const wallModel = (change: FlatProps = {}): DeliverySide => storeSide({ name: 'r
 
 interface Written { key?: string; className?: string; name?: string; psets?: Record<string, Record<string, string>>; extra?: string }
 /** Un IFC en millimètres. Les valeurs sont du texte STEP ; une propriété qui n'est pas une valeur simple s'écrit en entier, avec « @ » pour son nom. */
-function ifc(...elements: Written[]): Uint8Array {
+const ifc = (...elements: Written[]): Uint8Array => ifcIn('IFC4', ...elements);
+function ifcIn(schema: string, ...elements: Written[]): Uint8Array {
   const lines = ['IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.)', 'IFCUNITASSIGNMENT((#1))', "IFCPROJECT('0projet000000000000001',$,'Projet',$,$,$,$,$,#2)"];
   const add = (text: string) => lines.push(text), guid = () => `9ids${String(lines.length).padStart(18, '0')}`;
   elements.forEach(({ key = WALL, className = 'IfcWall', name = 'Mur', psets = {}, extra }) => {
@@ -34,7 +35,7 @@ function ifc(...elements: Written[]): Uint8Array {
     }
     if (extra) for (const line of extra.split(';\n')) add(line.replaceAll('@', `#${element}`).replaceAll('^', `#${lines.length}`));
   });
-  return new TextEncoder().encode(`ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('essai.ifc','2026-01-01T00:00:00',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n${lines.map((line, i) => `#${i + 1}=${line};`).join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`);
+  return new TextEncoder().encode(`ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('essai.ifc','2026-01-01T00:00:00',(''),(''),'','','');\nFILE_SCHEMA(('${schema}'));\nENDSEC;\nDATA;\n${lines.map((line, i) => `#${i + 1}=${line};`).join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`);
 }
 
 const v = (value: string) => `<ids:simpleValue>${value}</ids:simpleValue>`;
@@ -43,7 +44,7 @@ const property = (set: string, name: string, value = '', attributes = '') => `<i
 const fire = (value = '', attributes = 'dataType="IFCLABEL"') => property(v('Pset_WallCommon'), v('FireRating'), value, attributes);
 const entity = (name: string) => `<ids:entity><ids:name>${name}</ids:name></ids:entity>`;
 const WALLS = entity(v('IFCWALL'));
-const ids = (requirements: string, applicability = WALLS, occurs = 'minOccurs="0" maxOccurs="unbounded"') => `<ids:ids xmlns:ids="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema"><ids:info><ids:title>Essai</ids:title></ids:info><ids:specifications><ids:specification name="Murs" ifcVersion="IFC4"><ids:applicability ${occurs}>${applicability}</ids:applicability>${requirements && `<ids:requirements>${requirements}</ids:requirements>`}</ids:specification></ids:specifications></ids:ids>`;
+const ids = (requirements: string, applicability = WALLS, occurs = 'minOccurs="0" maxOccurs="unbounded"', versions = 'ifcVersion="IFC4"') => `<ids:ids xmlns:ids="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema"><ids:info><ids:title>Essai</ids:title></ids:info><ids:specifications><ids:specification name="Murs" ${versions}><ids:applicability ${occurs}>${applicability}</ids:applicability>${requirements && `<ids:requirements>${requirements}</ids:requirements>`}</ids:specification></ids:specifications></ids:ids>`;
 
 const preset = ifcPreset as IdsMapping;
 const parse = (xml: string) => parseIds(xml, { ...preset, attributes: { ...preset.attributes, Name: 'Nom' }, materialProperty: 'Matériaux', classificationProperty: 'Classification' }, { classes: IFC_CLASSES.map(({ name, kind }) => ({ name, seen: kind === 'element' || name === 'IfcSpace' })) });
@@ -88,7 +89,7 @@ test('les nombres se comparent au système international, quelle que soit l’un
   assert.deepEqual(counted(await check(width(v('0.2')), null, file('IFCLENGTHMEASURE(200.)'))), { ok: 1 });
   assert.deepEqual(counted(await check(width(v('200')), null, file('IFCLENGTHMEASURE(200.)'))), { wrong: 1 }, '200 mm ne sont pas 200 m');
   // Une unité que rien ne dit n'accuse personne.
-  const unsure = await check(bounds, null, file('IFCREAL(200.)'));
+  const unsure = await check(ids(property(v('Cotes'), v('Largeur'), r(['minInclusive', '0.2']), 'dataType="IFCAREAMEASURE"')), null, file('IFCAREAMEASURE(200.)'));
   assert.deepEqual(counted(unsure), { unknown: 1 });
   assert.match(unsure.detail(unsure.findings[0]).note, /unité/);
   // Revit : l'unité est dans le nom du paramètre, ou elle n'est pas dite.
@@ -206,7 +207,8 @@ test('l’applicabilité par une valeur : en unités du système international, 
   const elements = async (value: string) => check(ids(fire(), thick), null, wallWith(value, 'Largeur', 'Cotes'));
   assert.deepEqual(counted(await elements('IFCLENGTHMEASURE(250.)')), { missing: 1 });
   assert.deepEqual(counted(await elements('IFCLENGTHMEASURE(150.)')), {});
-  const unsure = await elements('IFCREAL(250.)');
+  const area = thick.replace('IFCLENGTHMEASURE', 'IFCAREAMEASURE');
+  const unsure = await check(ids(fire(), area), null, wallWith('IFCAREAMEASURE(250.)', 'Largeur', 'Cotes'));
   assert.deepEqual(counted(unsure), { unknown: 1 });
   assert.match(unsure.detail(unsure.findings[0]).note, /concerne/);
   // La maquette seule : la condition passe par la correspondance ; sans elle, rien ne dit si le mur est concerné.
@@ -243,4 +245,177 @@ test('un motif hostile n’allonge pas une tranche de travail', async () => {
   }
   assert.ok(pauses > 50, `${pauses} pauses`);
   assert.ok(longest < 200, `${Math.round(longest)} ms`);
+});
+
+// ------------------------------------------------------------------ type de donnée
+
+const note = (result: DeliveryResult) => result.detail(result.findings[0]);
+const typed = (dataType: string, value = '', cardinality = 'required') => ids(fire(value, `dataType="${dataType}" cardinality="${cardinality}"`));
+
+test('bonne valeur, mauvais type de donnée : un défaut à part, qui renvoie à l’export IFC', async () => {
+  const label = typed('IFCLABEL', v('REI 60'));
+  assert.deepEqual(counted(await check(label, null, wallWith("IFCLABEL('REI 60')"))), { ok: 1 });
+  const wrong = await check(label, null, wallWith("IFCTEXT('REI 60')"));
+  assert.deepEqual(counted(wrong), { 'wrong-type': 1 });
+  assert.deepEqual([note(wrong).required, note(wrong).exportValue], ['REI 60, de type IfcLabel (texte court)', 'IfcText (texte long) : REI 60']);
+  assert.doesNotMatch(note(wrong).note, /comparée/);
+  const [question] = deliveryQuestions(wrong, true);
+  assert.equal(question.id, 'type');
+  assert.match(QUESTIONS.type.action, /export IFC/);
+  assert.match(deliverySummary(wrong, [question]).sentence, /1 type de donnée à régler dans l’export IFC/);
+  // La seule présence, un motif, une liste, une exigence facultative : le type est demandé aussi.
+  for (const xml of [typed('IFCLABEL'), typed('IFCLABEL', r(['pattern', 'REI.*'])), typed('IFCLABEL', r(['enumeration', 'REI 60'])), typed('IFCLABEL', v('REI 60'), 'optional'), typed('ifclabel')]) assert.deepEqual(counted(await check(xml, null, wallWith("IFCTEXT('REI 60')"))), { 'wrong-type': 1 }, xml);
+  // Sans valeur, elle manque : ce n'est pas une erreur de type.
+  for (const file of [ifc({}), wallWith('$'), wallWith("IFCTEXT('')")]) assert.deepEqual(counted(await check(label, null, file)), { missing: 1 });
+  assert.deepEqual(counted(await check(typed('IFCLABEL', '', 'optional'), null, ifc({}))), { ok: 1 });
+  // Une autre valeur reste une autre valeur, comptée une fois ; son type est dit en plus.
+  const both = await check(label, null, wallWith("IFCTEXT('EI 30')"));
+  assert.deepEqual(counted(both), { wrong: 1 });
+  assert.match(note(both).note, /type.*IfcText.*IfcLabel/);
+  // Une propriété interdite l'est quel que soit son type.
+  assert.deepEqual(counted(await check(ids(fire('', 'cardinality="prohibited"')), null, wallWith("IFCTEXT('x')"))), { forbidden: 1 });
+  // Interdite sous un type précis : sous un autre, l'IDS ne dit pas ce qu'il faut en penser.
+  const banned = (value: string) => ids(fire(value, 'dataType="IFCLABEL" cardinality="prohibited"'));
+  for (const value of ['', v('REI 60')]) {
+    assert.deepEqual(counted(await check(banned(value), null, wallWith("IFCLABEL('REI 60')"))), { forbidden: 1 });
+    const other = await check(banned(value), null, wallWith("IFCTEXT('REI 60')"));
+    assert.deepEqual(counted(other), { unknown: 1 });
+    assert.match(note(other).note, /IfcLabel.*sous un autre/);
+    assert.equal(note(other).exportValue, 'IfcText (texte long) : REI 60');
+    assert.deepEqual(counted(await check(banned(value), null, ifc({}))), { ok: 1 });
+  }
+  assert.deepEqual(counted(await check(banned(v('REI 60')), null, wallWith("IFCTEXT('EI 30')"))), { ok: 1 });
+  // Sans type demandé, rien ne change.
+  assert.deepEqual(counted(await check(ids(fire('', '')), null, wallWith("IFCTEXT('REI 60')"))), { ok: 1 });
+});
+
+test('le type d’une mesure est celui écrit, sans équivalence supposée ; une valeur sans unité n’est pas dite bonne', async () => {
+  const width = (dataType: string, value = '') => ids(property(v('Cotes'), v('Largeur'), value, `dataType="${dataType}"`));
+  const file = (value: string) => wallWith(value, 'Largeur', 'Cotes');
+  assert.deepEqual(counted(await check(width('IFCLENGTHMEASURE', v('0.2')), null, file('IFCPOSITIVELENGTHMEASURE(200.)'))), { 'wrong-type': 1 });
+  assert.deepEqual(counted(await check(width('IFCINTEGER', v('3')), null, file('IFCREAL(3.)'))), { 'wrong-type': 1 });
+  const real = await check(width('IFCLENGTHMEASURE', r(['minInclusive', '0.2'])), null, file('IFCREAL(200.)'));
+  assert.deepEqual(counted(real), { 'wrong-type': 1 });
+  assert.match(note(real).note, /n’a pas pu être comparée/);
+  assert.doesNotMatch(STATUS_LABELS['wrong-type'], /bonne/i);
+});
+
+test('la maquette Revit n’a pas de type IFC : elle n’est jamais mise en cause par un type demandé', async () => {
+  const label = typed('IFCLABEL', v('REI 60')), text = wallWith("IFCTEXT('REI 60')");
+  for (const source of [wallModel({ [FIRE]: 'REI 60' }), wallModel()]) {
+    const result = await check(label, source, text);
+    assert.deepEqual(counted(result), { 'wrong-type': 1 });
+    assert.deepEqual(deliveryQuestions(result, false).map(({ id }) => id), ['type']);
+  }
+  assert.deepEqual(counted(await check(label, wallModel({ [FIRE]: 'EI 30' }), text)), { different: 1 });
+  assert.deepEqual(counted(await check(label, wallModel({ [FIRE]: 'REI 60' }), ifc({}))), { lost: 1 });
+  // Une correspondance inconnue n'empêche pas de constater le type dans l'IFC.
+  assert.deepEqual(counted(await check(ids(property(v('Client'), v('Zone'), '', 'dataType="IFCLABEL"')), wallModel(), wallWith("IFCTEXT('Z1')", 'Zone', 'Client'))), { 'wrong-type': 1 });
+  // Revit seul : la valeur est jugée, et le résultat dit que le type ne l'est pas.
+  const alone = await check(label, wallModel({ [FIRE]: 'REI 60' }), null);
+  assert.deepEqual(counted(alone), { ok: 1 });
+  assert.match(alone.notes.join(), /type de donnée.*IFC/);
+  assert.deepEqual((await check(label, wallModel({ [FIRE]: 'REI 60' }), text)).notes, []);
+});
+
+test('listes, plages, tableaux et quantités : leur type se vérifie quand l’IFC le donne, sinon « non vérifié »', async () => {
+  const width = (dataType: string, value = '') => ids(property(v('Cotes'), v('Largeur'), value, `dataType="${dataType}"`));
+  const of = async (value: string, dataType: string, wanted = '') => counted(await check(width(dataType, wanted), null, wallWith(value, 'Largeur', 'Cotes')));
+  const choice = "IFCPROPERTYENUMERATEDVALUE('@',$,(IFCLABEL('A'),IFCLABEL('B')),$)", list = "IFCPROPERTYLISTVALUE('@',$,(IFCTEXT('A'),IFCTEXT('B')),$)";
+  assert.deepEqual([await of(choice, 'IFCLABEL', v('A')), await of(choice, 'IFCTEXT', v('A')), await of(list, 'IFCTEXT', v('B')), await of(list, 'IFCLABEL', v('B'))], [{ ok: 1 }, { 'wrong-type': 1 }, { ok: 1 }, { 'wrong-type': 1 }]);
+  assert.deepEqual(await of("IFCPROPERTYLISTVALUE('@',$,(IFCTEXT('A')),$)", 'IFCLABEL'), { 'wrong-type': 1 }, 'une seule valeur');
+  const range = "IFCPROPERTYBOUNDEDVALUE('@',$,IFCLENGTHMEASURE(300.),IFCLENGTHMEASURE(200.),$,$)", half = "IFCPROPERTYBOUNDEDVALUE('@',$,IFCREAL(3.),$,$,$)";
+  assert.deepEqual([await of(range, 'IFCLENGTHMEASURE'), await of(range, 'IFCREAL'), await of(half, 'IFCREAL'), await of(half, 'IFCLENGTHMEASURE')], [{ ok: 1 }, { 'wrong-type': 1 }, { ok: 1 }, { 'wrong-type': 1 }]);
+  assert.deepEqual([await of(range, 'IFCLENGTHMEASURE', v('0.25')), await of(range, 'IFCREAL', v('0.25'))], [{ unknown: 1 }, { 'wrong-type': 1 }]);
+  // Un tableau a deux colonnes : l'une ou l'autre peut porter le type demandé.
+  const table = "IFCPROPERTYTABLEVALUE('@',$,(IFCLABEL('a'),IFCLABEL('b')),(IFCREAL(1.),IFCREAL(2.)),$,$,$,$)";
+  assert.deepEqual([await of(table, 'IFCLABEL'), await of(table, 'IFCREAL'), await of(table, 'IFCTEXT')], [{ ok: 1 }, { ok: 1 }, { 'wrong-type': 1 }]);
+  // Le type d'une quantité est fixé par la norme d'après sa classe.
+  const quantities = ifc({ extra: "IFCQUANTITYLENGTH('Largeur',$,$,200.,$);\nIFCQUANTITYCOUNT('Trous',$,$,3.,$);\nIFCELEMENTQUANTITY('9qto000000000000000001',$,'Cotes',$,$,(#5,#6));\nIFCRELDEFINESBYPROPERTIES('9qto000000000000000002',$,$,$,(@),^)" });
+  const quantity = async (name: string, dataType: string, value = '') => counted(await check(ids(property(v('Cotes'), v(name), value, `dataType="${dataType}"`)), null, quantities));
+  assert.deepEqual([await quantity('Largeur', 'IFCLENGTHMEASURE', v('0.2')), await quantity('Largeur', 'IFCAREAMEASURE'), await quantity('Trous', 'IFCCOUNTMEASURE'), await quantity('Trous', 'IFCINTEGER')], [{ ok: 1 }, { 'wrong-type': 1 }, { ok: 1 }, { 'wrong-type': 1 }]);
+  // L'IFC n'écrit pas le type : un renvoi à un autre objet, un ensemble de propriétés, un attribut.
+  const complex = ifc({ extra: "IFCPROPERTYSINGLEVALUE('a',$,IFCLABEL('x'),$);\nIFCCOMPLEXPROPERTY('Largeur',$,'usage',(^));\nIFCPROPERTYSET('9cpx000000000000000001',$,'Cotes',$,(^));\nIFCRELDEFINESBYPROPERTIES('9cpx000000000000000002',$,$,$,(@),^)" });
+  const name = `<ids:attribute dataType="IFCLABEL"><ids:name>${v('Name')}</ids:name><ids:value>${v('Mur')}</ids:value></ids:attribute>`;
+  for (const [xml, file] of [[width('IFCLABEL'), wallWith("IFCPROPERTYREFERENCEVALUE('@',$,$,#3)", 'Largeur', 'Cotes')], [width('IFCLABEL'), complex], [ids(name), ifc({})]] as const) {
+    const result = await check(xml, null, file);
+    assert.deepEqual(counted(result), { unknown: 1 }, xml);
+    assert.match(note(result).note, /type/);
+  }
+  assert.deepEqual(counted(await check(ids(name), null, ifc({ name: 'Voile' }))), { wrong: 1 });
+});
+
+test('un type de donnée inconnu est « non vérifié » avec sa raison ; une valeur absente reste absente', async () => {
+  const xml = typed('IFCETIQUETTE', v('REI 60'));
+  for (const value of ["IFCLABEL('REI 60')", "IFCLABEL('EI 30')"]) {
+    const result = await check(xml, null, wallWith(value));
+    assert.deepEqual(counted(result), { unknown: 1 });
+    assert.match(note(result).note, /IFCETIQUETTE/);
+  }
+  assert.deepEqual(counted(await check(xml, null, ifc({}))), { missing: 1 });
+  assert.match(parse(xml).unsupported.join(), /IFCETIQUETTE/);
+  assert.deepEqual(parse(typed('IFCLABEL', v('x'))).unsupported, [], 'un type vérifié n’est plus dans « À savoir »');
+});
+
+test('une règle dont la condition porte un type : les éléments écartés par leur seul type sont dits', async () => {
+  const zone = `${WALLS}${property(v('Client'), v('Zone'), v('Z1'), 'dataType="IFCLABEL"')}`;
+  const line = (result: DeliveryResult) => result.general.find(({ id }) => id === 'rule-type');
+  const concerned = await check(ids(fire(), zone), null, wallWith("IFCLABEL('Z1')", 'Zone', 'Client'));
+  assert.deepEqual([counted(concerned), line(concerned)], [{ missing: 1 }, undefined]);
+  const aside = await check(ids(fire(), zone), null, wallWith("IFCTEXT('Z1')", 'Zone', 'Client'));
+  assert.deepEqual(counted(aside), {});
+  assert.deepEqual([line(aside)!.level, line(aside)!.export], ['attention', [0]]);
+  assert.match(line(aside)!.lines.join(), /« Murs ».*1 élément.*Client \/ Zone.*IfcText.*IfcLabel/);
+  assert.equal(aside.rules[0].idle, false);
+  assert.match(deliverySummary(aside, []).sentence, /type de donnée/, 'le bilan ne se contente pas de dire que rien n’est concerné');
+  // Une autre valeur : la règle ne le concerne pas, et le type n'y est pour rien.
+  assert.equal(line(await check(ids(fire(), zone), null, wallWith("IFCTEXT('Z2')", 'Zone', 'Client'))), undefined);
+});
+
+test('les sorties connaissent le nouveau constat : couleurs, tableau, bilan', async () => {
+  const result = await check(typed('IFCLABEL', v('REI 60')), wallModel({ [FIRE]: 'REI 60' }), wallWith("IFCTEXT('REI 60')"));
+  const questions = deliveryQuestions(result, false);
+  assert.equal(deliveryLayer(questions, [0], ({ source }) => source).get(0)?.color, QUESTIONS.type.color);
+  assert.equal(new Set(Object.values(QUESTIONS).map(({ color }) => color)).size, Object.keys(QUESTIONS).length - 1, 'la maquette et le fichier seul partagent la leur');
+  const [rows, rules] = deliverySheets(result, false, [], []);
+  assert.deepEqual(rows.rows[0].slice(0, 2), [QUESTIONS.type.action, STATUS_LABELS['wrong-type']]);
+  assert.ok(rows.rows[0].some((cell) => /IfcLabel/.test(String(cell))) && rows.rows[0].some((cell) => /IfcText/.test(String(cell))));
+  const column = rules.columns.findIndex(({ header }) => header === STATUS_LABELS['wrong-type']);
+  assert.equal(rules.rows[0][column], 1);
+});
+
+// ------------------------------------------------------------------ version d'IFC
+
+test('une règle prévue pour une autre version d’IFC est nommée et n’est pas jugée', async () => {
+  const xml = (versions: string) => ids(fire(v('REI 60')), WALLS, 'minOccurs="1" maxOccurs="unbounded"', versions);
+  const wrong = { psets: { Pset_WallCommon: { FireRating: "IFCTEXT('EI 30')" } } };
+  const other = await check(xml('ifcVersion="IFC4"'), wallModel(), ifcIn('IFC2X3', wrong));
+  assert.deepEqual([counted(other), other.rules[0].elements, other.rules[0].idle, other.rules[0].notApplied], [{}, 0, false, 'prévue pour IFC4, ce fichier est en IFC2X3']);
+  assert.equal(other.general.some(({ id }) => id === 'rule-count'), false);
+  assert.match(deliverySummary(other, []).sentence, /^Aucune règle.*prévue.*IFC4.*IFC2X3/);
+  assert.deepEqual(notApplied(other), ['« Murs » : prévue pour IFC4, ce fichier est en IFC2X3. Elle n’a pas été appliquée.']);
+  assert.ok(deliverySheets(other, true, [], [])[1].rows[0].includes('Non appliquée : prévue pour IFC4, ce fichier est en IFC2X3'));
+  // La même version, écrite avec son additif ou non, seule ou dans une liste.
+  for (const [versions, schema] of [['IFC4', 'IFC4'], ['IFC2X3 IFC4', 'IFC2X3'], ['IFC4X3_ADD2', 'IFC4X3'], ['IFC4X3_ADD2', 'IFC4X3_ADD2'], ['IFC4', 'IFC4_ADD2'], ['ifc4', 'IFC4']]) {
+    const result = await check(xml(`ifcVersion="${versions}"`), null, ifcIn(schema, wrong));
+    assert.deepEqual([counted(result), notApplied(result)], [{ wrong: 1 }, []], `${versions} / ${schema}`);
+  }
+  assert.deepEqual(notApplied(await check(xml('ifcVersion="IFC4"'), null, ifcIn('IFC4X3', wrong))).length, 1);
+  // Une règle écartée parmi d'autres : le bilan ne dit pas que tout est là.
+  const two = xml('ifcVersion="IFC4"').replace('</ids:specifications>', `${/<ids:specification .*<\/ids:specification>/.exec(xml('ifcVersion="IFC2X3"'))![0].replace('"Murs"', '"Murs 2X3"')}</ids:specifications>`);
+  const mixed = await check(two, null, wallWith("IFCLABEL('REI 60')"));
+  assert.deepEqual([counted(mixed), notApplied(mixed)], [{ ok: 1 }, ['« Murs 2X3 » : prévue pour IFC2X3, ce fichier est en IFC4. Elle n’a pas été appliquée.']]);
+  assert.match(deliverySummary(mixed, []).sentence, /a pu être vérifié.*1 règle/);
+});
+
+test('version d’IFC inconnue : les règles s’appliquent, et le résultat le dit', async () => {
+  const xml = ids(fire(v('REI 60')));
+  const strange = await check(xml, null, ifcIn('IFC', { psets: { Pset_WallCommon: { FireRating: "IFCLABEL('EI 30')" } } }));
+  assert.deepEqual([counted(strange), notApplied(strange)], [{ wrong: 1 }, []]);
+  assert.match(strange.notes.join(), /version.*IFC4/);
+  assert.match((await check(xml, wallModel({ [FIRE]: 'REI 60' }), null)).notes.join(), /version.*IFC4/, 'la maquette seule n’a pas de version d’IFC');
+  // Une règle qui ne dit pas sa version : appliquée, et dite.
+  const silent = ids(fire(v('REI 60')), WALLS, undefined, '');
+  assert.deepEqual(counted(await check(silent, null, wallWith("IFCLABEL('REI 60')"))), { ok: 1 });
+  assert.match(parse(silent).unsupported.join(), /version/);
 });
