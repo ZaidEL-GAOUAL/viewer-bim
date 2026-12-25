@@ -15,7 +15,6 @@ COPY package.json ./
 COPY src/platform ./src/platform
 COPY src/assistant ./src/assistant
 COPY worker/src ./worker/src
-COPY supabase/migrations ./supabase/migrations
 COPY server ./server
 COPY --from=dependances /viewer/server/node_modules ./server/node_modules
 WORKDIR /viewer/server

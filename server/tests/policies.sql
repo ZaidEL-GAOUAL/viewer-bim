@@ -1,6 +1,6 @@
--- Preuve des règles d'accès du suivi de chantier (supabase/migrations/20261115120000_suivi_de_chantier.sql).
+-- Preuve des règles d'accès du suivi de chantier (server/migrations/chantier/20261115120000_suivi_de_chantier.sql).
 -- À lancer sur la base de développement, migrations appliquées :
---   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/policies.sql
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f server/tests/policies.sql
 -- Tout se passe dans une transaction annulée à la fin : les comptes, projets et fichiers créés ici disparaissent. Chaque
 -- vérification qui échoue lève « ÉCHEC : … » et arrête le script ; sans erreur, la dernière ligne est « policies.sql : tout est
 -- vérifié ». Les rôles sont imités comme le fait l'API : `role` = anon ou authenticated, `request.jwt.claims` = le jeton.

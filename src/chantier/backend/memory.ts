@@ -1,5 +1,5 @@
 // Le serveur du suivi de chantier en mémoire : pour les tests et la démonstration (`chantier.html?demo=1`, en développement).
-// Il suit les règles de la migration supabase/migrations/…_suivi_de_chantier.sql d'aussi près que la mémoire le permet : un
+// Il suit les règles de la migration server/migrations/chantier/…_suivi_de_chantier.sql d'aussi près que la mémoire le permet : un
 // membre ne voit que ses projets, un invité que ce qui est attribué à lui ou à son entreprise et n'en change que le statut,
 // dates et numéros posés par le serveur, historique écrit à chaque création ou modification d'une observation. `offline`
 // simule la coupure du réseau. Chaque instance est une connexion (un appareil) avec sa propre session ; `connect()` en ouvre une

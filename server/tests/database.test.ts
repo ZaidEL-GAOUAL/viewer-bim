@@ -15,7 +15,7 @@ const quiet = () => {};
 test('policies.sql passe au complet, toutes les migrations appliquées', async () => {
   const url = await freshDatabase();
   await migrate(testConfig(url), quiet);
-  const sql = readFileSync(join(import.meta.dirname, '../../supabase/tests/policies.sql'), 'utf8');
+  const sql = readFileSync(join(import.meta.dirname, 'policies.sql'), 'utf8');
   const notices: string[] = [];
   await withClient(url, async (client) => {
     client.on('notice', (notice) => notices.push(notice.message ?? ''));
@@ -50,6 +50,16 @@ test('une migration changée après coup, ou inconnue, est refusée', async () =
   await assert.rejects(migrate(config, quiet, changed), /a changé depuis/);
   await assert.rejects(migrate(config, quiet, files.slice(0, -1)), /version plus récente/);
   await migrate(config, quiet);
+});
+
+test('les migrations du suivi de chantier gardent leur nom, leur empreinte et leur place : une base déjà installée les reconnaît', () => {
+  const files = migrations().map((file) => [file.name, file.sha256]);
+  assert.equal(files[0]![0], '000_socle.sql');
+  assert.deepEqual(files.slice(1, 3), [
+    ['20261115120000_suivi_de_chantier.sql', 'e035818de83afc0b7df098cabd6ca678a45fc12520f4761612a30ab590698c1e'],
+    ['20261226100000_compte_supprime.sql', 'c6bcfe62619ab548da3de8f57bdb0427b968db2946579adca42c40bed3aaf081'],
+  ]);
+  assert.equal(files[3]![0], '100_comptes.sql');
 });
 
 test('une migration a la même empreinte avec les fins de ligne de Windows', () => {
