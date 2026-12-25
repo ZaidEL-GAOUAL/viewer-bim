@@ -95,6 +95,8 @@ label.cp-module { cursor: pointer; }
 .cp-module > .check { grid-column: 2 / -1; }
 .cp-module > .segmented { white-space: nowrap; }
 .cp-save { position: sticky; z-index: 2; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0 calc(-1 * var(--space-6)) calc(-1 * var(--space-6)); padding: var(--space-3) var(--space-6); border-top: 1px solid var(--border); border-radius: 0 0 14px 14px; background: var(--panel); }
+/* Un message passe au-dessus du bandeau, pas dessus. */
+body:has(.cp-save:not([hidden])) .cp-toast { bottom: 96px; }
 .cp-save > p { flex: 1 1 200px; color: var(--muted); }
 
 .cp-drop { display: flex; flex-direction: column; gap: var(--space-3); border-radius: 14px; outline: 2px dashed transparent; outline-offset: var(--space-2); }

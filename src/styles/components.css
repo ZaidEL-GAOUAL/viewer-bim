@@ -305,6 +305,8 @@ a.avatar:hover { background: color-mix(in srgb, var(--primary) 84%, var(--panel)
 .header-end { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; }
 /* Le document ouvert : son nom, d'où il vient ou ce qui reste à enregistrer ; ses actions sont dans la liste. */
 .header-more { min-width: 0; }
+/* Sans fichier ouvert, le mot « Menu » et sa flèche suffisent. */
+.header-more .menu-trigger:not(.quiet) > svg:first-child { display: none; }
 .header-more .menu-label { display: grid; text-align: left; line-height: 1.2; }
 .header-more .menu-label > * { overflow: hidden; text-overflow: ellipsis; }
 .header-more .menu-note { color: var(--muted); font-size: var(--size-xs); font-weight: 400; }

@@ -341,16 +341,16 @@ export class App {
     watchPreloadIntent({ page: window, openControl: openButton, preload: preloadIfc, storage: stored });
     this.headerActions = [
       { label: 'Ouvrir…', button: openButton, primary: true, place: 'start' },
-      { label: 'Ajouter une maquette…', button: modelsPanel.addButton, module: 'maquettes', place: 'menu' },
-      { label: 'Enregistrer mes modifications', button: this.changesDownload, module: 'export3d', place: 'menu' },
+      { label: 'Ajouter une maquette…', button: modelsPanel.addButton, module: 'maquettes', place: 'menu', document: true },
+      { label: 'Enregistrer mes modifications', button: this.changesDownload, module: 'export3d', place: 'menu', document: true },
       { label: 'Annuler la modification', button: undo, place: 'menu' },
       { label: 'Rétablir la modification', button: redo, place: 'menu' },
       { label: 'Revenir au fichier d’origine', button: revert, place: 'menu' },
-      { label: study.label, run: () => void study.toggle(), module: 'etude', place: 'menu' },
+      { label: study.label, run: () => void study.toggle(), module: 'etude', place: 'menu', document: true },
+      { label: 'Joindre des métadonnées…', run: () => this.chooseMetadata(), place: 'menu', document: true },
     ];
     this.headerMore = [
       { label: 'Ouvrir un dossier…', summary: 'Un .gltf avec son .bin et ses textures', run: () => folderInput.click() },
-      { label: 'Joindre des métadonnées…', summary: 'Ajouter ou remplacer le .json de la maquette affichée', run: () => this.chooseMetadata() },
       { heading: 'Exemples' },
       { label: 'Petit bâtiment', summary: '220 éléments', run: () => void this.loadSample('demo') },
       { label: 'Tour', summary: '22 500 éléments', run: () => void this.loadSample('demo-large') },

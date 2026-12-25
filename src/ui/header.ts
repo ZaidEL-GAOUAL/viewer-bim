@@ -21,6 +21,8 @@ export interface HeaderAction {
   primary?: boolean;
   /** Où elle se trouve : toujours dans la liste (`menu`), ou en bouton tant qu'aucun document n'est ouvert, puis dans la liste (`start`). */
   place?: 'menu' | 'start';
+  /** Elle porte sur le document ouvert : sans lui, elle n'est pas dans la liste. */
+  document?: boolean;
   /** Le module de l'outil que l'action ouvre : fermé, elle disparaît. */
   module?: ModuleId;
 }
@@ -73,7 +75,7 @@ export function pageHeader({ current, home, actions = [], more = [], title = [],
   // Les seuils de components.css.
   const narrow = window.matchMedia('(max-width: 1180px)');
 
-  const usable = (action: HeaderAction) => !action.module || currentModules().available.has(action.module);
+  const usable = (action: HeaderAction) => (!action.module || currentModules().available.has(action.module)) && (!action.document || opened !== null);
   const inBar = (action: HeaderAction) => (action.place === 'start' ? opened === null : action.place !== 'menu');
   const entry = (action: HeaderAction): MenuItem => ({ label: action.label, disabled: action.button?.disabled, run: () => (action.button ? action.button.click() : action.run?.()) });
   const moreMenu: Menu = menu({
