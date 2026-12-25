@@ -22,3 +22,7 @@ cat > /secrets/stockage.json.part <<JSON
 {"identities":[{"name":"viewer-bim","credentials":[{"accessKey":"$(cat /secrets/stockage_cle)","secretKey":"$(cat /secrets/stockage_secret)"}],"actions":["Read:$S3_BUCKET","Write:$S3_BUCKET","List:$S3_BUCKET","Tagging:$S3_BUCKET"]}]}
 JSON
 mv /secrets/stockage.json.part /secrets/stockage.json
+
+# L'API écrit les sauvegardes avec l'utilisateur 1000. Un dossier réseau peut le refuser : la sauvegarde le dira.
+chown 1000:1000 /sauvegardes 2>/dev/null || true
+chmod 700 /sauvegardes 2>/dev/null || true

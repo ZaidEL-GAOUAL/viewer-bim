@@ -55,8 +55,8 @@ services:
       dockerfile: server/Dockerfile
     restart: unless-stopped
     environment:
-      PUBLIC_URL: ${PUBLIC_URL:-}
-      DOMAIN: ${DOMAIN:-}
+      # L'adresse des liens envoyés par e-mail. Avec DOMAIN, c'est lui ; sinon, à donner pour envoyer des e-mails (SMTP_URL).
+      PUBLIC_URL: ${PUBLIC_URL:-${DOMAIN:+https://}${DOMAIN:-}}
       TRUST_PROXY: "1"
       DATABASE_URL: ${DATABASE_URL:-}
       PGHOST: db
@@ -87,6 +87,8 @@ services:
       - secrets:/secrets:ro
       - ${BACKUP_DIR:-./sauvegardes}:/sauvegardes
     networks: [devant, donnees, fichiers]
+    # Un modèle d'IA local (Ollama) sur cette machine : http://host.docker.internal:11434/v1, sous Linux aussi.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       init:
         condition: service_completed_successfully
@@ -95,7 +97,9 @@ services:
       storage:
         condition: service_started
     read_only: true
-    tmpfs: [/tmp]
+    # /var/lib/postgresql : l’image de la base en fait un volume, inutile ici.
+    tmpfs: [/tmp, /var/lib/postgresql]
+    init: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
@@ -138,6 +142,7 @@ services:
         condition: service_completed_successfully
 
   # Au premier démarrage : crée les mots de passe internes et les garde dans un volume. Ne remplace jamais ceux qui existent.
+  # Prépare aussi le dossier des sauvegardes, que l'API écrit sans être administratrice de la machine.
   init:
     image: postgres:18-alpine
     entrypoint: ["/bin/sh", "/init.sh"]
@@ -146,6 +151,7 @@ services:
     volumes:
       - secrets:/secrets
       - ./deploy/init.sh:/init.sh:ro
+      - ${BACKUP_DIR:-./sauvegardes}:/sauvegardes
     network_mode: none
 
 networks:

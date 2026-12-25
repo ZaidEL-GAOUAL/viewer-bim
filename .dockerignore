@@ -10,5 +10,4 @@ deploy/certificats
 revit/target
 revit/samples
 tests
-pipeline
 docs
