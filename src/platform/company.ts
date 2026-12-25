@@ -2,7 +2,7 @@
 
 import { button, h, stored } from '../ui/dom.ts';
 import { badge, checkbox, confirm, dialog, emptyState, field, notice, select, table, tabs } from '../ui/kit.ts';
-import { createCompany } from './account.ts';
+import { createCompany, mayCreateCompany } from './account.ts';
 import { activityPanel } from './activity.ts';
 import { api, seg } from './api.ts';
 import type { CompanyDetail, CompanyRef, CompanyRole, CreatedInvitation, Invitation, Member, ProjectRole, ProjectSummary, Team } from './contract.ts';
@@ -27,7 +27,7 @@ export async function companyScreen(screen: Screen, id: string | undefined, tab:
   if (companies.length === 0) {
     return [heading('Entreprise'), emptyState({
       icon: 'trade', title: 'Vous n’avez pas encore d’entreprise', text: 'Une entreprise réunit des collègues, des équipes et des projets, avec un espace de stockage et des jetons d’assistant communs. Si la vôtre est déjà inscrite, demandez une invitation à son administrateur.',
-      actions: [button('Créer une entreprise…', () => createCompany(screen), { class: 'primary' })],
+      actions: mayCreateCompany(screen) ? [button('Créer une entreprise…', () => createCompany(screen), { class: 'primary' })] : [],
     })];
   }
   const chosen = chosenCompany(screen.me);
@@ -81,7 +81,7 @@ async function people(screen: Screen, company: CompanyRef, admin: boolean): Prom
         { label: 'Adresse', cell: (item) => item.email },
         { label: 'Pour', cell: (item) => [item.role ? ROLE_LABEL[item.role] : null, item.projectName ? `${item.projectName} (${PROJECT_ROLE_LABEL[item.projectRole ?? 'guest'].toLowerCase()})` : null].filter(Boolean).join(' · ') },
         { label: 'Invitée par', cell: (item) => item.createdBy },
-        { label: 'Expire le', cell: (item) => moment(item.expiresAt) },
+        { label: 'Expire le', cell: (item) => (item.accepted ? badge({ label: 'Acceptée, compte à valider', tone: 'warning', title: 'L’administrateur du serveur doit valider ce compte. L’accès s’ouvrira aussitôt.' }) : moment(item.expiresAt)) },
       ],
       actions: (item) => [{ label: 'Annuler l’invitation', danger: true, run: () => void act(screen, null, () => api('DELETE', `${base}/invitations/${seg(item.id)}`), 'Invitation annulée : son lien ne marche plus.') }],
     })),

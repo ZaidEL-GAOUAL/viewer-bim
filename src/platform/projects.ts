@@ -90,9 +90,11 @@ async function people(screen: Screen, project: ProjectSummary): Promise<HTMLElem
         { label: 'Adresse', cell: (person) => person.email },
         { label: 'Entreprise', cell: (person) => person.company || '—' },
         { label: 'Rôle', cell: (person) => badge({ label: PROJECT_ROLE_LABEL[person.role], tone: person.role === 'admin' ? 'info' : 'neutral' }) },
-        { label: 'Accès', cell: (person) => (person.pending ? badge({ label: 'Compte attendu', tone: 'warning', title: 'L’accès s’ouvrira quand cette adresse aura un compte confirmé.' }) : VIA[person.via] || 'Direct') },
+        { label: 'Accès', cell: (person) => (person.pending ? badge({ label: 'Pas encore venue', tone: 'warning', title: 'Son nom s’affichera quand elle aura ouvert le projet. Il lui faut un compte à cette adresse.' }) : VIA[person.via] || 'Direct') },
       ],
-      actions: (person) => (!manage || person.via !== 'direct' || person.email === screen.me.email ? [] : [
+      actions: (person) => (person.via !== 'direct' ? [] : person.email === screen.me.email ? [
+        { label: 'Quitter le projet…', danger: true, run: () => void quit(screen, project, person) },
+      ] : !manage ? [] : [
         { label: 'Changer le rôle…', run: () => changePerson(screen, project, person) },
         { label: 'Retirer du projet…', danger: true, run: () => void remove(screen, project, person) },
       ]),
@@ -117,18 +119,28 @@ function addPerson(screen: Screen, project: ProjectSummary, companyAdmin: boolea
         screen.say(`${address} : accès ajouté.`);
         return;
       }
-      const created = await api<CreatedInvitation>('POST', `/companies/${seg(project.companyId)}/invitations`, { email: address, projectId: project.id, projectRole: role.control.value });
-      showInvitation(created, screen);
+      try {
+        showInvitation(await api<CreatedInvitation>('POST', `/companies/${seg(project.companyId)}/invitations`, { email: address, projectId: project.id, projectRole: role.control.value }), screen);
+      } catch (error) {
+        // L'accès, lui, est donné : le dire, sinon on croirait devoir tout refaire.
+        screen.say(`${address} : accès ajouté, mais pas l’invitation. ${messageOf(error)}`);
+      }
     }) }],
   });
 }
 
-/** Le lien ne sera plus montré : l'e-mail est parti, ou c'est à l'administrateur de le transmettre. */
+/**
+ * L'e-mail est parti : lui seul porte le lien, car le recevoir prouve l'adresse. Sinon la personne qui invite transmet le lien, montré une
+ * seule fois ; un nouveau compte attend alors la validation de l'administrateur du serveur.
+ */
 export function showInvitation({ link: url, emailed, invitation }: CreatedInvitation, screen: Screen): void {
+  const direct = screen.me.instanceAdmin ? '' : ' Si cette personne n’a pas encore de compte, l’administrateur du serveur le validera avant sa première connexion.';
   dialog({
     title: emailed ? 'Invitation envoyée' : 'Invitation à transmettre',
-    text: `${emailed ? `Un e-mail est parti à ${invitation.email}. Vous pouvez aussi lui transmettre ce lien.` : `Aucun e-mail n’est parti. Transmettez ce lien à ${invitation.email}, par un moyen sûr : il ouvre l’accès à qui le possède.`} Il sert une fois, pendant 7 jours, et ne sera plus affiché.`,
-    body: [copyBox(url, screen.say)], actions: [{ label: 'Terminé', primary: true }],
+    text: url === null
+      ? `Un e-mail est parti à ${invitation.email}. Le lien qu’il contient vaut 7 jours. S’il n’arrive pas, invitez de nouveau la même adresse.`
+      : `Transmettez ce lien à ${invitation.email}, et à personne d’autre. Il vaut 7 jours et ne sera plus affiché.${direct}`,
+    body: url === null ? [] : [copyBox(url, screen.say)], actions: [{ label: 'Terminé', primary: true }],
   });
 }
 
@@ -140,6 +152,17 @@ function changePerson(screen: Screen, project: ProjectSummary, person: ProjectMe
     await screen.refresh();
     screen.say('Accès changé.');
   }) }] });
+}
+
+async function quit(screen: Screen, project: ProjectSummary, person: ProjectMember): Promise<void> {
+  if (!await confirm({ title: `Quitter « ${project.name} » ?`, text: 'Ce que vous y avez fait reste. Pour revenir, il faudra qu’un administrateur du projet vous ajoute de nouveau.', action: 'Quitter le projet', danger: true })) return;
+  try {
+    await api('DELETE', `/projects/${seg(project.id)}/members/${seg(person.id)}`);
+  } catch (error) {
+    return screen.say(messageOf(error));
+  }
+  screen.say('Vous avez quitté le projet.');
+  screen.go('#/');
 }
 
 async function remove(screen: Screen, project: ProjectSummary, person: ProjectMember): Promise<void> {

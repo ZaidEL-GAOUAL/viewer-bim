@@ -31,6 +31,7 @@ services:
       HTTPS: ${HTTPS:-auto}
       S3_BUCKET: ${S3_BUCKET:-viewer-bim}
       S3_UPSTREAM: ${S3_UPSTREAM:-storage:8333}
+      PROXY_AMONT: ${PROXY_AMONT:-192.0.2.1/32}
       INDEXATION: ${INDEXATION:-oui}
       EDITEUR: ${EDITEUR:-}
       EDITEUR_ADRESSE: ${EDITEUR_ADRESSE:-}

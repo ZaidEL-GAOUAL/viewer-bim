@@ -27,7 +27,7 @@ export async function accountScreen(screen: Screen): Promise<HTMLElement[]> {
       h('div', { class: 'cp-actions' }, button('Choisir mon métier…', tradeDialog))),
     section('Vos entreprises', companies.length === 0 ? 'Vous travaillez dans votre espace personnel. Une entreprise permet d’inviter des collègues et de partager des projets.' : null,
       companies.length > 0 ? h('ul', { class: 'cp-list' }, ...companies.map((company) => h('li', {}, h('a', { text: company.name, attrs: { href: `#/entreprise/${company.id}` } }), h('span', { class: 'cp-note', text: ROLE_LABEL[company.role] }), button('Quitter…', () => leave(screen, company.id, company.name), { class: 'small' })))) : null,
-      companies.length === 0 || me.instanceAdmin ? h('div', { class: 'cp-actions' }, button('Créer une entreprise…', () => createCompany(screen))) : null),
+      mayCreateCompany(screen) ? h('div', { class: 'cp-actions' }, button('Créer une entreprise…', () => createCompany(screen))) : null),
     usage ? section('Votre consommation', 'Ce qui est compté : les jetons de l’assistant et la place de vos fichiers. Les outils que vous utilisez ne sont jamais enregistrés.',
       h('div', { class: 'cp-meters' },
         meter({ label: 'Jetons de l’assistant ce mois-ci', value: usage.tokens.used, max: usage.tokens.limit, hint: `Remis à zéro le ${nextReset()}` }),
@@ -43,6 +43,10 @@ export async function accountScreen(screen: Screen): Promise<HTMLElement[]> {
     section('Supprimer le compte', 'Vos projets d’entreprise et leurs fichiers restent à l’entreprise. Votre espace personnel disparaît avec le compte.', h('div', { class: 'cp-actions' }, button('Supprimer mon compte…', () => removeAccount(screen), { class: 'danger' }))),
   ].filter((element) => element !== null);
 }
+
+/** Une par personne si l'inscription est libre ; ailleurs, l'administrateur du serveur les crée. Le serveur le vérifie. */
+export const mayCreateCompany = ({ me, instance }: Screen): boolean =>
+  me.instanceAdmin || (instance.registration === 'open' && me.companies.every((company) => company.kind === 'personal'));
 
 export function createCompany(screen: Screen): void {
   const name = field({ label: 'Nom de l’entreprise', attrs: { maxlength: '200', autocomplete: 'organization' } });

@@ -4,7 +4,7 @@
 import type { CompanyRole, ProjectRole } from '../../src/platform/contract.ts';
 import type { ModuleId } from '../../src/platform/modules.ts';
 import type { Db } from './db.ts';
-import { forbidden, notFound, Refusal } from './errors.ts';
+import { conflict, forbidden, notFound, Refusal } from './errors.ts';
 import { isUuid } from './validate.ts';
 
 export interface MyCompany { id: string; name: string; kind: 'personal' | 'company'; role: CompanyRole; suspended: boolean }
@@ -57,4 +57,18 @@ export async function moduleOpen(db: Db, projectId: unknown, module: keyof typeo
   const row = isUuid(projectId) ? await db.first<{ off: boolean | null }>('select private.module_off($1, $2) as off', [projectId, module]) : undefined;
   if (row?.off === null || row === undefined) throw notFound();
   if (row.off) throw new Refusal('module-off', MODULE_CLOSED[module]);
+}
+
+/**
+ * La personne est entrée d'elle-même dans le projet : les autres peuvent voir son nom (`private.project_people`). À n'appeler que pour un
+ * geste : le suivi de chantier lit tout seul tous les projets, y compris ceux où un inconnu vient d'ajouter la personne.
+ */
+export const arrive = (db: Db, projectId: string) => db.run('select private.arrive($1)', [projectId]);
+
+/**
+ * Un changement qui doit toucher une ligne. Si aucune ne l'est, les droits ou la ligne ont changé depuis la vérification : la base l'a
+ * alors ignoré sans erreur, et répondre « fait » serait faux.
+ */
+export async function change(db: Db, sql: string, values: readonly unknown[]): Promise<void> {
+  if (await db.run(sql, values) === 0) throw conflict('Rien n’a été changé : cet élément, ou vos droits, viennent de changer. Rechargez la page.');
 }

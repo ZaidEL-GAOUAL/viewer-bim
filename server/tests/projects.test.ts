@@ -63,9 +63,10 @@ test('les personnes d’un projet, et d’où vient leur accès', async () => {
   assert.deepEqual([pending.email, pending.pending, pending.displayName, pending.via], ['futur@exemple.fr', true, null, 'direct']);
   assert.deepEqual((await members(marie, project.id)).map((item) => [item.email, item.role, item.via, item.company, item.pending]), [
     ['alice@exemple.fr', 'admin', 'company', 'Dupont', false], ['futur@exemple.fr', 'editor', 'direct', '', true],
-    ['gaston@exemple.fr', 'guest', 'direct', 'Durand', false], ['marie@exemple.fr', 'admin', 'direct', '', false]]);
-  // Un invité ne voit que lui.
+    ['gaston@exemple.fr', 'guest', 'direct', 'Durand', true], ['marie@exemple.fr', 'admin', 'direct', '', false]]);
+  // Un invité ne voit que lui. Il vient d'ailleurs : son nom apparaît une fois qu'il est entré.
   assert.deepEqual((await members(gaston, project.id)).map((item) => item.email), [gaston.email]);
+  assert.deepEqual((await members(marie, project.id)).filter((item) => item.email === gaston.email).map((item) => [item.displayName, item.pending]), [['Gaston', false]]);
 
   await marie.refused('conflict', 'POST', path, { email: gaston.email, role: 'editor' });
   await marie.refused('invalid', 'POST', path, { email: 'x@exemple.fr', role: 'owner' });
@@ -78,7 +79,6 @@ test('les personnes d’un projet, et d’où vient leur accès', async () => {
   const promoted = await marie.ok<ProjectMember>('PATCH', `${path}/${idOf(gaston.email)}`, { role: 'editor', company: 'Durand & Cie' });
   assert.deepEqual([promoted.role, promoted.company], ['editor', 'Durand & Cie']);
   await marie.refused('forbidden', 'PATCH', `${path}/${idOf(marie.email)}`, { role: 'guest' });
-  await marie.refused('forbidden', 'DELETE', `${path}/${idOf(marie.email)}`);
   await marie.refused('conflict', 'DELETE', `${path}/${idOf(alice.email)}`);
   await gaston.refused('forbidden', 'PATCH', `${path}/${idOf('futur@exemple.fr')}`, { role: 'guest' });
   await gaston.refused('forbidden', 'DELETE', `${path}/${idOf('futur@exemple.fr')}`);

@@ -16,7 +16,7 @@ import type { Db } from './db.ts';
 import { forbidden, invalid, Refusal } from './errors.ts';
 import { asMe, readBody, type App, type Services } from './http.ts';
 import { checkTokens, notingLimit } from './space.ts';
-import { given, uuid, type Body } from './validate.ts';
+import { given, isRecord, uuid, type Body } from './validate.ts';
 
 /** Un modèle local met parfois longtemps à répondre ; le navigateur, lui, attend 60 secondes. */
 const TIMEOUT_MS = 55_000;
@@ -61,6 +61,23 @@ export function consumption(reply: Reply, input: number): { input: number; outpu
   return { input, output: Math.ceil(Buffer.byteLength(reply.content + (reply.tool_calls.length ? JSON.stringify(reply.tool_calls) : '')) / 2), estimated: true };
 }
 
+/**
+ * Du texte seulement, et rien que les champs connus. Une image pèse cent octets ici et mille jetons chez le fournisseur : l'estimation
+ * ne la verrait pas. Et un modèle local irait chercher son adresse depuis ce réseau.
+ */
+export function textOnly(messages: readonly unknown[]): unknown[] {
+  return messages.map((message) => {
+    if (!isRecord(message) || typeof message.role !== 'string') throw invalid('Conversation illisible.');
+    const { role, content, name, tool_calls, tool_call_id } = message;
+    const parts = Array.isArray(content) ? content.map((part) => (isRecord(part) && part.type === 'text' && typeof part.text === 'string' ? part.text : null)) : [];
+    if (parts.includes(null) || !(content === undefined || content === null || typeof content === 'string' || Array.isArray(content))) throw invalid('L’assistant ne reçoit que du texte.');
+    return JSON.parse(JSON.stringify({ role, content: Array.isArray(content) ? parts.join('\n') : content, name, tool_calls, tool_call_id })) as unknown;
+  });
+}
+
+/** Le fournisseur a-t-il pu travailler, et donc compter, avant d'échouer ? Non s'il a refusé ou si personne n'a répondu. */
+export const mayHaveWorked = (error: unknown): boolean => !(isRecord(error) && error.status !== undefined) && !(error instanceof TypeError && error.message === 'fetch failed');
+
 export function aiRoutes(app: App, services: Services): void {
   const { config, log } = services;
 
@@ -72,8 +89,9 @@ export function aiRoutes(app: App, services: Services): void {
 
   app.post('/ai/chat', async (c) => {
     const body = await readBody(c);
-    const chat = readChat(body);
-    if (!chat) throw invalid('Conversation illisible.');
+    const read = readChat(body);
+    if (!read) throw invalid('Conversation illisible.');
+    const chat: Chat = { ...read, messages: textOnly(read.messages) };
     const own = body.api !== undefined;
     const { companyId, projectId } = await asMe(c, services, (db) => payerOf(db, body));
     let provider: Provider;
@@ -91,9 +109,15 @@ export function aiRoutes(app: App, services: Services): void {
       await db.run('insert into public.ai_calls (id, organisation_id, project_id, provider, model, input, output, own_key) values ($1, $2, $3, $4, $5, $6, $7, $8)', [id, companyId, projectId, provider.name.slice(0, 200), provider.model.slice(0, 200), input, MAX_TOKENS, own]);
     }));
 
-    const { reply, failures } = await ask([provider], chat, TIMEOUT_MS);
+    let worked = false;
+    const watched: Provider = { ...provider, run: (...request) => provider.run(...request).catch((error: unknown) => { worked = mayHaveWorked(error); throw error; }) };
+    const { reply, failures } = await ask([watched], chat, TIMEOUT_MS);
     if (!reply) {
-      await asMe(c, services, (db) => db.run('delete from public.ai_calls where id = $1', [id]));
+      // Une question coupée au bout du délai a souvent été lue, et sera facturée : l'estimation de l'entrée reste comptée.
+      const spent = worked || failures.some(({ kind }) => kind === 'timeout');
+      await asMe(c, services, (db) => (spent
+        ? db.run('update public.ai_calls set output = 0, pending = false where id = $1', [id])
+        : db.run('delete from public.ai_calls where id = $1', [id])));
       log('warn', 'ai.failed', { id: c.get('requestId'), company: companyId, ownKey: own, failures });
       return c.json({ error: failureMessage(failures), code: 'unavailable', failures, unreportedAttempts: failures.length }, 503);
     }

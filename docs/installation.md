@@ -62,7 +62,12 @@ HTTPS=interne
 ECOUTE=127.0.0.1
 HTTP_PORT=8080
 HTTPS_PORT=8443
+PROXY_AMONT=private_ranges
 ```
+
+`PROXY_AMONT` fait croire à Viewer BIM l'adresse du visiteur que ce serveur web transmet dans `X-Real-IP`. Sans lui, tous vos visiteurs semblent venir de
+la même adresse et partagent la même limite d'essais de mot de passe. Ne le réglez qu'avec `ECOUTE=127.0.0.1` : sinon, un poste du réseau
+pourrait s'inventer une adresse.
 
 Avec Nginx, dans le bloc `server` de ce nom :
 
@@ -71,6 +76,7 @@ client_max_body_size 0;
 location / {
   proxy_pass https://127.0.0.1:8443;
   proxy_set_header Host $host;
+  proxy_set_header X-Real-IP $remote_addr;
   proxy_ssl_server_name on;
   proxy_ssl_name $host;
   proxy_request_buffering off;
@@ -87,11 +93,17 @@ location / {
 | `open` (par défaut avec e-mail) | Tout le monde, après avoir confirmé son adresse |
 | `invite` | Seulement les personnes invitées |
 
-L'envoi d'e-mails est facultatif (`SMTP_URL`, `MAIL_FROM`). Sans lui, les liens d'invitation et de nouveau mot de passe se copient
-depuis l'écran et s'envoient à la main.
+Avec `open`, chacun peut aussi créer une entreprise, avec les limites par défaut (`DEFAULT_STORAGE_GB`, `DEFAULT_TOKENS_MONTH`). Sur un
+serveur visible de tous, préférez `approval` ou `invite` : après l'inscription, seul l'administrateur du serveur ajoute des entreprises.
+
+L'envoi d'e-mails est facultatif (`SMTP_URL`, `MAIL_FROM`) :
+
+- **avec e-mail**, le lien d'invitation part à la personne invitée et n'est montré à personne d'autre. L'ouvrir suffit à créer le compte ;
+- **sans e-mail**, la personne qui invite copie le lien et le transmet. Elle a pu le lire : il ne prouve pas l'adresse, et chaque nouveau
+  compte attend votre validation, quel que soit `REGISTRATION`. Les liens de nouveau mot de passe se copient aussi depuis l'écran.
 
 Valider une demande revient à garantir que l'adresse appartient bien à cette personne : elle reçoit les accès déjà ouverts pour
-cette adresse. L'écran les affiche avant de valider.
+cette adresse. L'écran les affiche avant de valider. En cas de doute, appelez la personne.
 
 ## Assistant IA
 
@@ -132,7 +144,7 @@ docker compose run --rm api restaurer 2026-12-25-0230 --remplacer
 ```
 
 La sauvegarde est vérifiée avant que quoi que ce soit change, et un échec en route laisse le serveur comme il était. Ensuite, chacun se
-reconnecte. Ce qui a été fait depuis la sauvegarde est perdu, y compris les accès retirés ou les comptes suspendus depuis : relisez-les.
+reconnecte, et les invitations en attente sont à refaire. Ce qui a été fait depuis la sauvegarde est perdu, y compris les accès retirés ou les comptes suspendus depuis : relisez-les.
 
 Les mots de passe internes ne sont pas dans la sauvegarde : une nouvelle installation crée les siens, puis on y restaure.
 

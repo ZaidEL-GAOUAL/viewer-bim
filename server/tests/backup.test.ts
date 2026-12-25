@@ -70,8 +70,9 @@ async function content(url: string): Promise<Record<string, string>> {
 
 test('aller et retour : sauvegarder, tout perdre, restaurer dans une installation vide', async () => {
   const gate = await storageGate(), folder = backupFolder(), env = { ...gate.env, BACKUP_FOLDER: folder };
-  const { server, tower, plan } = await lived(gate), karim = await server.person('Karim');
+  const { server, alice: owner, tower, plan } = await lived(gate), karim = await server.person('Karim');
   const keys = await keysOf(server);
+  await owner.ok('POST', `/companies/${companyOf(owner)}/invitations`, { email: 'futur@exemple.fr', role: 'member' });
   const saved = await run(server.database, env, 'sauvegarde');
   assert.equal(saved.code, 0, saved.output);
   const [name, ...others] = readdirSync(folder);
@@ -82,6 +83,8 @@ test('aller et retour : sauvegarder, tout perdre, restaurer dans une installatio
 
   const before = await content(server.database);
   await server.sql('delete from public.stored_objects where expires_at is not null');
+  // Une invitation retirée depuis reviendrait : aucune ne revient.
+  assert.equal((await server.sql('delete from public.invitations returning id')).length, 1);
   const expected = await content(server.database);
   assert.notDeepEqual(before, expected);
   await server.close();

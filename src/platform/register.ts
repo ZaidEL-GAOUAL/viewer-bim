@@ -100,7 +100,7 @@ export function confirmAddress(token: string, { go }: SignedOut): HTMLElement[] 
 
 export const done = (message: string): HTMLElement[] => [h('div', { class: 'cp-card' }, notice({ tone: 'success', text: message }))];
 
-export async function invitation(token: string, { onSession }: SignedOut): Promise<HTMLElement[]> {
+export async function invitation(token: string, { onSession, go }: SignedOut): Promise<HTMLElement[]> {
   let preview: InvitationPreview;
   try {
     preview = await api<InvitationPreview>('POST', '/invitations/preview', { token });
@@ -112,9 +112,13 @@ export async function invitation(token: string, { onSession }: SignedOut): Promi
   const password = preview.hasAccount ? passwordField() : newPasswordField();
   return card(`Rejoindre ${what}`, `${preview.invitedBy} vous invite avec l’adresse ${preview.email}. ${preview.hasAccount ? 'Vous avez déjà un compte à cette adresse : entrez son mot de passe pour accepter.' : 'Choisissez un mot de passe pour créer votre compte.'}`, form({
     fields: [...(name ? [name] : []), password], action: 'Accepter l’invitation',
-    run: async () => onSession(await api<Me>('POST', '/invitations/accept', {
-      token, ...(name ? { displayName: need(name, 'Écrivez votre nom.') } : {}), password: preview.hasAccount ? need(password, 'Écrivez votre mot de passe.') : needPassword(password),
-    })),
+    run: async () => {
+      const answer = await api<Me | { status: 'pending-approval' }>('POST', '/invitations/accept', {
+        token, ...(name ? { displayName: need(name, 'Écrivez votre nom.') } : {}), password: preview.hasAccount ? need(password, 'Écrivez votre mot de passe.') : needPassword(password),
+      });
+      if ('status' in answer) go('#a-valider');
+      else onSession(answer);
+    },
   }));
 }
 

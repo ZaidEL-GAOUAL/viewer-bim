@@ -68,7 +68,7 @@ async function users(screen: Screen): Promise<HTMLElement[]> {
         { label: 'Personne', cell: (user) => user.displayName },
         { label: 'Adresse', cell: (user) => user.email },
         { label: 'Entreprise demandée', cell: (user) => user.companyName ?? '—' },
-        { label: 'Projets qui l’attendent', cell: (user) => user.waiting.join(', ') || '—' },
+        { label: 'Ce qui l’attend', cell: (user) => user.waiting.join(', ') || '—' },
         { label: 'Demandé le', cell: (user) => day(user.createdAt) },
       ],
       actions: (user) => [{ label: 'Valider…', run: () => void approve(user) }, { label: 'Refuser…', danger: true, run: () => void reject(user) }],

@@ -2,7 +2,7 @@
 // Un fichier n'existe pour les autres qu'à partir de sa première version complète.
 
 import { FILE_EXTENSIONS, type DownloadLink, type FileVersion, type ProjectFile, type ProjectFileDetail, type ProjectRole } from '../../src/platform/contract.ts';
-import { moduleOpen, needRole, projectFor } from './access.ts';
+import { arrive, change, moduleOpen, needRole, projectFor } from './access.ts';
 import type { Db } from './db.ts';
 import { conflict, invalid, notFound } from './errors.ts';
 import { asMe, ok, readBody, type App, type Request, type Services } from './http.ts';
@@ -83,6 +83,7 @@ export function fileRoutes(app: App, services: Services): void {
     const files = await asMe(c, services, async (db) => {
       await projectFor(db, id, 'guest');
       await moduleOpen(db, id, 'fichiers');
+      await arrive(db, id);
       return readFiles(db, id, { trash: c.req.query('trash') === '1' });
     });
     return c.json(files.map((file): ProjectFile => ({ ...file, versions: file.versions.length })));
@@ -102,7 +103,7 @@ export function fileRoutes(app: App, services: Services): void {
       // L'extension dit au logiciel comment lire le fichier : la changer le rendrait illisible.
       if (!file.name.toLowerCase().endsWith(`.${extension}`)) throw invalid(`Le nom doit garder son extension « .${file.name.split('.').at(-1)} ».`);
       await nameFree(db, file.projectId, name, id);
-      await db.run('update public.files set name = $2 where id = $1', [id, name]);
+      await change(db, 'update public.files set name = $2 where id = $1', [id, name]);
       return readFile(db, file.projectId, id);
     }));
   });
@@ -112,7 +113,7 @@ export function fileRoutes(app: App, services: Services): void {
     await asMe(c, services, async (db) => {
       await fileFor(db, id, 'editor');
       // Déjà à la corbeille : sa date ne recule pas.
-      await db.run('update public.files set deleted_at = now() where id = $1 and deleted_at is null', [id]);
+      await change(db, 'update public.files set deleted_at = now() where id = $1 and deleted_at is null', [id]);
     });
     return c.json(ok);
   });
@@ -123,7 +124,7 @@ export function fileRoutes(app: App, services: Services): void {
       const file = await fileFor(db, id, 'editor');
       if (file.trashed) {
         await nameFree(db, file.projectId, file.name, id);
-        await db.run('update public.files set deleted_at = null where id = $1', [id]);
+        await change(db, 'update public.files set deleted_at = null where id = $1', [id]);
       }
       return readFile(db, file.projectId, id);
     }));
@@ -135,7 +136,7 @@ export function fileRoutes(app: App, services: Services): void {
     await asMe(c, services, async (db) => {
       const file = await fileFor(db, id, 'admin');
       if (!file.trashed) throw conflict(`« ${file.name} » n’est pas à la corbeille : mettez-le d’abord à la corbeille.`);
-      await db.run('delete from public.files where id = $1', [id]);
+      await change(db, 'delete from public.files where id = $1', [id]);
     });
     return c.json(ok);
   });
@@ -144,6 +145,7 @@ export function fileRoutes(app: App, services: Services): void {
     const id = idOf(c.req.param('id'));
     const found = await asMe(c, services, async (db) => {
       const version = await versionFor(db, id, 'guest');
+      await arrive(db, version.projectId);
       const object = await db.first<{ key: string; size: number; sha256: string | null; companyId: string }>(
         `select o.key, o.size, v.sha256, p.organisation_id as "companyId" from public.file_versions v
          join public.stored_objects o on o.id = v.object_id join public.projects p on p.id = v.project_id where v.id = $1`, [id]);

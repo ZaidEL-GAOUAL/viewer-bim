@@ -40,7 +40,12 @@ const readUsers = (db: Db, id: string | null = null): Promise<InstanceUser[]> =>
      case when u.email_confirmed_at is null then array(
        select case when o.kind = 'company' then pr.name || ' (' || o.name || ')' else pr.name end
        from public.memberships m join public.projects pr on pr.id = m.project_id and pr.deleted_at is null join public.organisations o on o.id = pr.organisation_id
-       where m.email = u.email order by 1) else '{}'::text[] end as waiting,
+       where m.email = u.email
+       union
+       select coalesce(pr.name, o.name) || ' (invitation de ' || coalesce(nullif(w.display_name, ''), wu.email) || ')'
+       from public.invitations i join public.organisations o on o.id = i.organisation_id join public.profiles w on w.id = i.created_by join auth.users wu on wu.id = i.created_by
+       left join public.projects pr on pr.id = i.project_id
+       where i.accepted_by = u.id and i.expires_at > now() order by 1) else '{}'::text[] end as waiting,
      u.instance_admin as "instanceAdmin", u.created_at as "createdAt", u.last_seen_at as "lastSeenAt"
    from auth.users u join public.profiles p on p.id = u.id
    where $1::uuid is null or u.id = $1 order by (u.email_confirmed_at is null) desc, u.created_at desc, u.id`, [id]);

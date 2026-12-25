@@ -421,9 +421,11 @@ $$;`;
 
 /** Dans la même transaction : la base restaurée n'est jamais visible sans cela. */
 const SETTLE = `
--- Une session fermée ou un mot de passe changé depuis ne doit pas revenir : chacun se reconnecte.
+-- Une session fermée, un mot de passe changé ou une invitation retirée depuis ne doivent pas revenir : chacun se reconnecte, et les
+-- invitations sont à refaire.
 delete from auth.sessions;
 delete from auth.tokens;
+delete from public.invitations;
 -- Les envois qui n'étaient pas finis n'ont plus leurs parties.
 delete from public.stored_objects where expires_at is not null;
 -- Le contenu d'avant que cette base ne connaît pas : le ménage l'effacera.

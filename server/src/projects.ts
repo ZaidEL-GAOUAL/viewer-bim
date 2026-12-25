@@ -1,7 +1,7 @@
 // Les projets et les personnes qui y ont accès. Leurs fichiers sont dans files.ts et uploads.ts.
 
 import type { ProjectMember, ProjectSummary } from '../../src/platform/contract.ts';
-import { companyFor, isProjectRole, projectFor } from './access.ts';
+import { arrive, change, companyFor, isProjectRole, projectFor } from './access.ts';
 import { modulesOff } from './companies.ts';
 import type { Db } from './db.ts';
 import { conflict, forbidden, notFound } from './errors.ts';
@@ -45,7 +45,7 @@ export function projectRoutes(app: App, services: Services): void {
     return c.json(await asMe(c, services, async (db) => {
       await projectFor(db, id, 'admin');
       // Les limites demandent d'être administrateur de l'entreprise : la base le vérifie (`private.project_limits_guard`).
-      await db.run(
+      await change(db,
         `update public.projects set name = coalesce($2, name), modules_off = coalesce($3, modules_off),
            token_limit = case when $4 then $5 else token_limit end, storage_limit = case when $6 then $7 else storage_limit end where id = $1`,
         [id, name, off, given(body, 'tokenLimit'), tokens, given(body, 'storageLimit'), storage]);
@@ -59,12 +59,16 @@ export function projectRoutes(app: App, services: Services): void {
     const id = idOf(c.req.param('id'));
     await asMe(c, services, async (db) => {
       await projectFor(db, id, 'admin');
-      await db.run('update public.projects set deleted_at = now() where id = $1', [id]);
+      await change(db, 'update public.projects set deleted_at = now() where id = $1', [id]);
     });
     return c.json(ok);
   });
 
-  app.get('/projects/:id/members', async (c) => c.json(await asMe(c, services, async (db) => readPeople(db, (await projectFor(db, idOf(c.req.param('id')), 'guest')).id))));
+  app.get('/projects/:id/members', async (c) => c.json(await asMe(c, services, async (db) => {
+    const { id } = await projectFor(db, idOf(c.req.param('id')), 'guest');
+    await arrive(db, id);
+    return readPeople(db, id);
+  })));
 
   // Une adresse sans compte est acceptée : l'accès s'ouvre quand elle est confirmée.
   app.post('/projects/:id/members', async (c) => {
@@ -85,16 +89,20 @@ export function projectRoutes(app: App, services: Services): void {
     const role = given(body, 'role') ? oneOf(body, 'role', 'Rôle', isProjectRole) : null, company = given(body, 'company') ? companyLabel(body) : null;
     return c.json(await asMe(c, services, async (db) => {
       const address = await directMember(db, id, memberId, c.get('session').email);
-      await db.run('update public.memberships set role = coalesce($3, role), company = coalesce($4, company) where project_id = $1 and id = $2', [id, memberId, role, company]);
+      await change(db, 'update public.memberships set role = coalesce($3, role), company = coalesce($4, company) where project_id = $1 and id = $2', [id, memberId, role, company]);
       return (await readPeople(db, id)).find((person) => person.email === address)!;
     }));
   });
 
+  // Retirer quelqu'un, ou partir soi-même : n'importe qui peut vous ajouter à son projet.
   app.delete('/projects/:id/members/:memberId', async (c) => {
-    const id = idOf(c.req.param('id')), memberId = idOf(c.req.param('memberId'));
+    const id = idOf(c.req.param('id')), memberId = idOf(c.req.param('memberId')), mine = c.get('session').email;
     await asMe(c, services, async (db) => {
-      await directMember(db, id, memberId, c.get('session').email);
-      await db.run('delete from public.memberships where project_id = $1 and id = $2', [id, memberId]);
+      await projectFor(db, id, 'guest');
+      const own = await db.first<{ role: string }>('select role from public.memberships where project_id = $1 and id = $2 and email = $3', [id, memberId, mine]);
+      if (!own) await directMember(db, id, memberId, mine);
+      else if (!(await db.first<{ may: boolean }>('select private.may_leave($1, $2) as may', [id, own.role]))!.may) throw conflict('Vous êtes le seul administrateur de ce projet : nommez-en d’abord un autre.');
+      await change(db, 'delete from public.memberships where project_id = $1 and id = $2', [id, memberId]);
     });
     return c.json(ok);
   });

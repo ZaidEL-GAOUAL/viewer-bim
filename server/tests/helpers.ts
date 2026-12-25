@@ -132,6 +132,8 @@ export interface TestServer {
   sql<T extends pg.QueryResultRow>(text: string, values?: unknown[]): Promise<T[]>;
   /** L'administrateur du serveur, par le lien du journal. */
   admin(): Promise<Person>;
+  /** L'administrateur du serveur valide la demande de compte de cette adresse. */
+  approve(email: string): Promise<void>;
   /** Un compte ouvert et connecté, avec son entreprise si `company` est donné. */
   person(name: string, company?: string): Promise<Person>;
   /** Un compte ouvert, membre de l'entreprise de `by`. */
@@ -172,18 +174,23 @@ export async function testServer(options: { env?: Record<string, string>; databa
       person.me = await person.ok<Me>('POST', '/auth/setup', { token: link.split('=')[1], displayName: 'Admin', email: 'admin@exemple.fr', password: PASSWORD, companyName: 'Hébergeur', companyType: 'autre' });
       return person;
     })()),
-    person: async (name, company) => {
-      const boss = await server.admin(), person = newPerson(), email = addressOf(name);
-      await person.ok('POST', '/auth/register', { displayName: name, email, password: PASSWORD, ...(company ? { companyName: company, companyType: 'ingenierie' } : {}) });
-      const user = (await boss.ok<{ id: string; email: string }[]>('GET', '/instance/users')).find((item) => item.email === email)!;
+    approve: async (email) => {
+      const boss = await server.admin(), user = (await boss.ok<{ id: string; email: string }[]>('GET', '/instance/users')).find((item) => item.email === email)!;
       await boss.ok('POST', `/instance/users/${user.id}/approve`);
+    },
+    person: async (name, company) => {
+      const person = newPerson(), email = addressOf(name);
+      await person.ok('POST', '/auth/register', { displayName: name, email, password: PASSWORD, ...(company ? { companyName: company, companyType: 'ingenierie' } : {}) });
+      await server.approve(email);
       person.me = await person.ok<Me>('POST', '/auth/login', { email, password: PASSWORD });
       return person;
     },
     member: async (by, companyId, name, role) => {
-      const person = newPerson();
-      const { link } = await by.ok<CreatedInvitation>('POST', `/companies/${companyId}/invitations`, { email: addressOf(name), role });
-      person.me = await person.ok<Me>('POST', '/invitations/accept', { token: tokenOf(link), displayName: name, password: PASSWORD });
+      const person = newPerson(), email = addressOf(name);
+      const { link } = await by.ok<CreatedInvitation>('POST', `/companies/${companyId}/invitations`, { email, role });
+      const answer = await person.ok<Me | { status: string }>('POST', '/invitations/accept', { token: tokenOf(link ?? mails.at(-1)!.text), displayName: name, password: PASSWORD });
+      if ('status' in answer) await server.approve(email);
+      person.me = 'status' in answer ? await person.ok<Me>('POST', '/auth/login', { email, password: PASSWORD }) : answer;
       return person;
     },
   };
@@ -191,7 +198,7 @@ export async function testServer(options: { env?: Record<string, string>; databa
 }
 
 /** Le jeton d'un lien, ou du premier lien d'un e-mail. */
-export const tokenOf = (text: string): string => /#[\w-]+=([\w-]+)/.exec(text)![1]!;
+export const tokenOf = (text: string | null): string => /#[\w-]+=([\w-]+)/.exec(text!)![1]!;
 
 export const companyOf = (person: Person) => person.me.companies.find((company) => company.kind === 'company')!.id;
 export const personalOf = (person: Person) => person.me.companies.find((company) => company.kind === 'personal')!.id;

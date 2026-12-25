@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import type { ActivityEntry, Instance, Meter, UsageReport } from '../../src/platform/contract.ts';
-import { estimateInput } from '../src/ai.ts';
+import { estimateInput, mayHaveWorked, textOnly } from '../src/ai.ts';
 import { openDatabase, type Db } from '../src/db.ts';
 import { checkTokens } from '../src/space.ts';
 import { sweep } from '../src/sweeper.ts';
@@ -219,4 +219,19 @@ test('sans fournisseur réglé : indisponible, et dit comme tel', async () => {
   await alice.refused('module-off', 'POST', '/ai/chat', { messages });
   await alice.ok('PATCH', `/companies/${companyOf(alice)}`, { aiEnabled: true });
   assert.match((await alice.refused('unavailable', 'POST', '/ai/chat', { messages })).error, /n’est pas réglé/);
+});
+
+test('du texte seulement : une image échapperait au compte, et son adresse serait ouverte depuis ce serveur', () => {
+  const plain = { role: 'user', content: 'Combien de murs ?' };
+  assert.deepEqual(textOnly([plain, { role: 'user', content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }], images: ['http://10.0.0.1/x'] }]), [plain, { role: 'user', content: 'a\nb' }]);
+  for (const content of [[{ type: 'image_url', image_url: { url: 'http://10.0.0.1/' } }], [{ type: 'text', text: 'a' }, { type: 'input_audio' }], { url: 'x' }, 3]) assert.throws(() => textOnly([{ role: 'user', content }]), /texte/);
+  assert.throws(() => textOnly(['x']), /illisible/);
+});
+
+test('un appel échoué reste compté si le fournisseur a pu travailler', () => {
+  for (const [error, worked] of [
+    [Object.assign(new Error('Upstream HTTP error'), { status: 429 }), false], [new TypeError('fetch failed'), false],
+    [new SyntaxError('Unexpected token'), true], [new TypeError('terminated'), true], [new Error('IA : réponse inattendue'), true],
+    [Object.assign(new Error('x'), { name: 'TimeoutError' }), true],
+  ] as const) assert.equal(mayHaveWorked(error), worked, String(error));
 });

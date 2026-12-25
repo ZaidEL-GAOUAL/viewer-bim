@@ -12,6 +12,11 @@
 			read_header 15s
 			idle 2m
 		}
+		# Derrière un autre serveur web (PROXY_AMONT), la vraie adresse du visiteur est celle qu'il transmet. X-Real-IP n'en porte qu'une :
+		# X-Forwarded-For est une liste, dont le visiteur peut écrire le début. Sans ce réglage, personne n'est cru : l'adresse par défaut
+		# est réservée aux exemples et n'existe sur aucun réseau.
+		trusted_proxies static {$PROXY_AMONT:192.0.2.1/32}
+		client_ip_headers X-Real-IP
 	}
 	log {
 		format filter {
@@ -65,7 +70,7 @@
 		}
 		reverse_proxy api:3000 {
 			# L'adresse du visiteur vient de Caddy seul : ce que le client écrit dans cet en-tête est ignoré.
-			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-For {client_ip}
 			transport http {
 				response_header_timeout 120s
 			}
@@ -84,6 +89,8 @@
 		reverse_proxy {$S3_UPSTREAM} {
 			# L'adresse signée contient le nom du site : le stockage doit recevoir le même.
 			header_up Host {hostport}
+			# Non signés : ils feraient copier un autre fichier du stockage au lieu de déposer le sien.
+			header_up -X-Amz-Copy-Source*
 			flush_interval -1
 		}
 	}

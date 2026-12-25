@@ -2,6 +2,7 @@
 
 import { COMPANY_TYPES, isCompanyTypeId, isProfileId, type CompanyTypeId, type ProfileId } from '../../src/platform/modules.ts';
 import { actAs, type Db } from './db.ts';
+import { joinAccepted } from './joining.ts';
 import { given, oneOf, text, type Body } from './validate.ts';
 
 export interface Account { id: string; email: string; passwordHash: string | null; confirmed: boolean; suspended: boolean; wanted: Wanted }
@@ -22,7 +23,8 @@ export async function createAccount(db: Db, email: string, passwordHash: string,
 
 /**
  * Ouvre un compte dont l'adresse vient d'être prouvée (lien reçu, invitation) ou garantie (administrateur du serveur) : mot de passe et
- * nom de cette demande-ci, puis l'entreprise demandée. Les autres liens de confirmation du compte ne valent plus.
+ * nom de cette demande-ci, puis l'entreprise demandée et les invitations déjà acceptées. Les autres liens de confirmation du compte ne
+ * valent plus.
  */
 export async function openAccount(db: Db, userId: string, passwordHash: string | null, wanted: Wanted): Promise<void> {
   await db.run(
@@ -34,6 +36,7 @@ export async function openAccount(db: Db, userId: string, passwordHash: string |
     await actAs(db, userId);
     await createCompany(db, wanted.companyName, wanted.companyType ?? 'autre');
   }
+  await joinAccepted(db, userId);
 }
 
 /** L'entreprise de la personne au nom de qui se fait la transaction ; son type règle les modules de départ. */

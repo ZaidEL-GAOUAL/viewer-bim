@@ -53,11 +53,11 @@ test('l’espace personnel : 1 Gio, sans jetons, une seule personne', async () =
   const project = await newProject(alice, personal, 'Maison');
   const { link } = await alice.ok<CreatedInvitation>('POST', `/companies/${personal}/invitations`, { email: 'ami@exemple.fr', projectId: project.id, projectRole: 'guest' });
   const preview = await server.browser().ok<InvitationPreview>('POST', '/invitations/preview', { token: tokenOf(link) });
-  assert.deepEqual(preview, { email: 'ami@exemple.fr', companyName: null, projectName: 'Maison', invitedBy: 'Alice', hasAccount: false });
+  assert.deepEqual(preview, { email: 'ami@exemple.fr', companyName: null, projectName: 'Maison', invitedBy: 'Alice', hasAccount: false, approval: true });
 });
 
 test('une entreprise par personne : en créer d’autres contournerait les limites', async () => {
-  const server = await testServer();
+  const server = await testServer({ mail: 'works', env: { REGISTRATION: 'open' } });
   const alice = await server.person('Alice');
   // Deux demandes ensemble : une seule passe.
   const answers = await Promise.all(['Un', 'Deux'].map((name) => alice.send<CompanyDetail>('POST', '/companies', { name, type: 'architecture' })));
@@ -179,12 +179,12 @@ test('inviter : qui le peut, ce qu’on voit, ce qui est refusé', async () => {
   const project = await newProject(alice, dupont, 'Tour A'), theirs = await newProject(bob, martin, 'Pont');
   server.mails.length = 0;
   const made = await adam.ok<CreatedInvitation>('POST', `/companies/${dupont}/invitations`, { email: ' Nouveau@Exemple.fr ', role: 'member', projectId: project.id, projectRole: 'editor', profile: 'travaux' });
-  assert.equal(made.emailed, true);
+  assert.deepEqual([made.emailed, made.link], [true, null]);
   assert.deepEqual([made.invitation.email, made.invitation.role, made.invitation.projectName, made.invitation.projectRole, made.invitation.createdBy], ['nouveau@exemple.fr', 'member', 'Tour A', 'editor', 'Adam']);
-  assert.ok(server.mails[0]!.text.includes(made.link) && /« Adam » vous invite à rejoindre « Dupont »/.test(server.mails[0]!.text));
+  assert.ok(/« Adam » vous invite à rejoindre « Dupont »/.test(server.mails[0]!.text));
   const listed = await adam.ok<Invitation[]>('GET', `/companies/${dupont}/invitations`);
   assert.deepEqual(listed, [made.invitation]);
-  assert.ok(!JSON.stringify(listed).includes(tokenOf(made.link)));
+  assert.ok(!JSON.stringify([made, listed]).includes(tokenOf(server.mails[0]!.text)));
 
   const path = `/companies/${dupont}/invitations`;
   await marie.refused('forbidden', 'GET', path);
@@ -205,15 +205,18 @@ test('inviter : qui le peut, ce qu’on voit, ce qui est refusé', async () => {
 });
 
 test('accepter avec un compte neuf, puis avec un compte existant', async () => {
-  const server = await testServer();
+  const server = await testServer({ mail: 'works' });
   const { alice, bob, dupont } = await twoCompanies(server);
   const project = await newProject(alice, dupont, 'Tour A');
   const team = await alice.ok<Team>('POST', `/companies/${dupont}/teams`, { name: 'Structure' });
-  const invite = async (body: object) => tokenOf((await alice.ok<CreatedInvitation>('POST', `/companies/${dupont}/invitations`, body)).link);
+  const invite = async (body: object) => {
+    await alice.ok('POST', `/companies/${dupont}/invitations`, body);
+    return tokenOf(server.mails.at(-1)!.text);
+  };
 
   const token = await invite({ email: 'neuf@exemple.fr', role: 'member', teamId: team.id, projectId: project.id, projectRole: 'guest', profile: 'travaux' });
   const fresh = server.browser();
-  assert.deepEqual(await fresh.ok('POST', '/invitations/preview', { token }), { email: 'neuf@exemple.fr', companyName: 'Dupont', projectName: 'Tour A', invitedBy: 'Alice', hasAccount: false });
+  assert.deepEqual(await fresh.ok('POST', '/invitations/preview', { token }), { email: 'neuf@exemple.fr', companyName: 'Dupont', projectName: 'Tour A', invitedBy: 'Alice', hasAccount: false, approval: false });
   await fresh.refused('invalid', 'POST', '/invitations/accept', { token, password: PASSWORD });
   await fresh.refused('invalid', 'POST', '/invitations/accept', { token, displayName: 'Neuf', password: 'court' });
   const me = await fresh.ok<Me>('POST', '/invitations/accept', { token, displayName: 'Neuf', password: PASSWORD });
@@ -245,15 +248,14 @@ test('accepter avec un compte neuf, puis avec un compte existant', async () => {
 });
 
 test('une invitation périmée, retirée, remplacée ou d’une entreprise suspendue ne vaut plus rien', async () => {
-  const server = await testServer({ mail: 'fails' });
+  const server = await testServer();
   const admin = await server.admin();
   const company = companyOf(admin);
   const invite = () => admin.ok<CreatedInvitation>('POST', `/companies/${company}/invitations`, { email: 'x@exemple.fr', role: 'member' });
-  const dead = async (link: string) => {
+  const dead = async (link: string | null) => {
     for (const [path, more] of [['/invitations/preview', {}], ['/invitations/accept', { displayName: 'X', password: PASSWORD }]] as const) await server.browser().refused('not-found', 'POST', path, { token: tokenOf(link), ...more });
   };
   const first = await invite();
-  // L'e-mail n'est pas parti ; le lien est rendu quand même.
   assert.equal(first.emailed, false);
   const second = await invite();
   await dead(first.link);
@@ -269,12 +271,13 @@ test('une invitation périmée, retirée, remplacée ou d’une entreprise suspe
   await server.browser().ok('POST', '/invitations/accept', { token: tokenOf(fourth.link), displayName: 'X', password: PASSWORD });
 });
 
-test('une invitation remplace le mot de passe d’un compte demandé par un autre avec cette adresse', async () => {
-  const server = await testServer();
+test('une invitation reçue par e-mail remplace le mot de passe d’un compte demandé par un autre avec cette adresse', async () => {
+  const server = await testServer({ mail: 'works' });
   const alice = await server.person('Alice', 'Dupont');
   const thief = server.browser();
   await thief.ok('POST', '/auth/register', { displayName: 'Voleur', email: 'cible@exemple.fr', password: 'mot de passe du voleur' });
-  const { link } = await alice.ok<CreatedInvitation>('POST', `/companies/${companyOf(alice)}/invitations`, { email: 'cible@exemple.fr', role: 'admin' });
+  await alice.ok('POST', `/companies/${companyOf(alice)}/invitations`, { email: 'cible@exemple.fr', role: 'admin' });
+  const link = server.mails.at(-1)!.text;
   const target = server.browser();
   assert.equal((await target.ok<InvitationPreview>('POST', '/invitations/preview', { token: tokenOf(link) })).hasAccount, false);
   await target.ok('POST', '/invitations/accept', { token: tokenOf(link), displayName: 'Cible', password: PASSWORD });

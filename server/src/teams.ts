@@ -1,7 +1,7 @@
 // Les équipes d'une entreprise : des personnes, et les projets où l'équipe entière a un rôle.
 
 import type { ProjectRole, Team } from '../../src/platform/contract.ts';
-import { companyFor, isProjectRole } from './access.ts';
+import { change, companyFor, isProjectRole } from './access.ts';
 import type { Db } from './db.ts';
 import { conflict, invalid, notFound } from './errors.ts';
 import { asMe, ok, readBody, type App, type Services } from './http.ts';
@@ -76,7 +76,7 @@ export function teamRoutes(app: App, services: Services): void {
         await db.run('insert into public.team_projects (team_id, organisation_id, project_id, role) select $1, $2, * from unnest($3::uuid[], $4::text[])', [id, companyId, ids, [...projects.values()]]);
       }
       // En dernier, même sans nouveau nom : c'est cette ligne qui écrit l'activité, avec l'équipe telle qu'elle est maintenant.
-      await db.run('update public.teams set name = coalesce($2, name) where id = $1', [id, name]);
+      await change(db, 'update public.teams set name = coalesce($2, name) where id = $1', [id, name]);
       return (await readTeams(db, companyId, id))[0]!;
     }));
   });
@@ -85,7 +85,7 @@ export function teamRoutes(app: App, services: Services): void {
     const id = idOf(c.req.param('id'));
     await asMe(c, services, async (db) => {
       await teamFor(db, id);
-      await db.run('delete from public.teams where id = $1', [id]);
+      await change(db, 'delete from public.teams where id = $1', [id]);
     });
     return c.json(ok);
   });

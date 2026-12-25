@@ -78,10 +78,16 @@ export interface Invitation {
   createdBy: string;
   createdAt: string;
   expiresAt: string;
+  /** Acceptée, mais le compte attend encore la validation de l'administrateur du serveur. */
+  accepted: boolean;
 }
-/** Le lien n'est rendu qu'une fois, à la création : le serveur n'en garde que l'empreinte. `emailed` : envoyé par e-mail. */
-export interface CreatedInvitation { invitation: Invitation; link: string; emailed: boolean }
-export interface InvitationPreview { email: string; companyName: string | null; projectName: string | null; invitedBy: string; hasAccount: boolean }
+/**
+ * `link` : null si l'invitation est partie par e-mail, car la recevoir prouve l'adresse. Sinon la personne qui invite le transmet
+ * elle-même ; il n'est rendu qu'une fois, le serveur n'en garde que l'empreinte.
+ */
+export interface CreatedInvitation { invitation: Invitation; link: string | null; emailed: boolean }
+/** `approval` : le nouveau compte devra être validé par l'administrateur du serveur, son lien n'est pas venu par e-mail. */
+export interface InvitationPreview { email: string; companyName: string | null; projectName: string | null; invitedBy: string; hasAccount: boolean; approval: boolean }
 
 export interface Team {
   id: string;
@@ -231,7 +237,7 @@ POST   /auth/logout                                                           �
 POST   /auth/forgot           { email }                                       → { ok: true } (toujours)
 POST   /auth/reset            { token, password }                             → { ok: true }
 POST   /invitations/preview   { token }                                       → InvitationPreview
-POST   /invitations/accept    { token, displayName?, password }               → Me
+POST   /invitations/accept    { token, displayName?, password }               → Me, ou { status: 'pending-approval' }
        (compte existant : `password` est le sien ; sinon le compte est créé avec ce mot de passe)
 
 Connecté :

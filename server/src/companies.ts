@@ -2,7 +2,7 @@
 
 import type { CompanyDetail, Member } from '../../src/platform/contract.ts';
 import { isModuleId, MODULE_IDS, type ModuleId } from '../../src/platform/modules.ts';
-import { companyFor, isCompanyRole, myCompany } from './access.ts';
+import { change, companyFor, isCompanyRole, myCompany } from './access.ts';
 import { companyType, createCompany, profile } from './accounts.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
@@ -37,6 +37,9 @@ export function companyRoutes(app: App, services: Services): void {
   app.post('/companies', async (c) => {
     const body = await readBody(c);
     const name = text(body, 'name', 'Nom de l’entreprise', 200), type = companyType(body, 'type');
+    // Chaque entreprise a ses propres limites : là où l'administrateur du serveur choisit qui entre, c'est lui aussi qui en ajoute. Sinon,
+    // en supprimer une et la recréer remettrait ses compteurs à zéro.
+    if (config.registration !== 'open' && !c.get('session').instanceAdmin) throw forbidden('Sur ce serveur, son administrateur crée les entreprises : demandez-lui d’en ouvrir une et de vous y inviter comme propriétaire.');
     // Une par personne : refusé par la base (`private.one_company`), qui voit aussi deux demandes simultanées.
     return c.json(await asMe(c, services, async (db) => readCompany(db, await createCompany(db, name, type), config)), 201);
   });
@@ -54,7 +57,7 @@ export function companyRoutes(app: App, services: Services): void {
       const tokens = given(limits, 'tokens') ? limit(limits, 'tokens', 'Jetons par mois') : null;
       const storage = given(limits, 'storage') ? limit(limits, 'storage', 'Espace') : null;
       if ((tokens ?? 0) > tokensMax || (storage ?? 0) > storageMax) throw invalid('Limites : au-dessus du maximum fixé par l’administrateur du serveur.');
-      await db.run(
+      await change(db,
         `update public.organisations set
            name = coalesce($2, name), type = coalesce($3, type), modules_off = coalesce($4, modules_off),
            ai_enabled = coalesce($5, ai_enabled), member_projects = coalesce($6, member_projects),
@@ -93,7 +96,7 @@ export function companyRoutes(app: App, services: Services): void {
       const target = await db.first<{ role: string }>('select role from public.organisation_members where organisation_id = $1 and user_id = $2', [id, userId]);
       if (!target) throw notFound();
       if (mine.role !== 'owner' && (target.role === 'owner' || role === 'owner')) throw forbidden('Seul un propriétaire change un propriétaire, ou en nomme un.');
-      await db.run(
+      await change(db,
         `update public.organisation_members set
            role = coalesce($3, role), profile = case when $4 then $5 else profile end,
            token_limit = case when $6 then $7 else token_limit end, storage_limit = case when $8 then $9 else storage_limit end
@@ -114,7 +117,7 @@ export function companyRoutes(app: App, services: Services): void {
       const target = await db.first<{ role: string }>('select role from public.organisation_members where organisation_id = $1 and user_id = $2', [id, userId]);
       if (!target) throw notFound();
       if (mine.role !== 'owner' && target.role === 'owner') throw forbidden('Seul un propriétaire retire un propriétaire.');
-      await db.run('delete from public.organisation_members where organisation_id = $1 and user_id = $2', [id, userId]);
+      await change(db, 'delete from public.organisation_members where organisation_id = $1 and user_id = $2', [id, userId]);
     });
     return c.json(ok);
   });
