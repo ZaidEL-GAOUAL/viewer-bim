@@ -22,8 +22,22 @@ const paths = {
   export: 'M12 15V4 M7.500 8.500L12 4l4.500 4.500 M4 14.500V20h16v-5.500',
   chat: 'M4 5h16v11h-9l-5 4v-4H4z',
   back: 'M14 6l-6 6 6 6',
-  more: 'M5 12v.01 M12 12v.01 M19 12v.01',
-  theme: 'M12 3.500a8.500 8.500 0 100 17 6.500 6.500 0 010-17z',
+  more: 'M5 11.500a.5.5 0 100 1 .5.5 0 000-1z M12 11.500a.5.5 0 100 1 .5.5 0 000-1z M19 11.500a.5.5 0 100 1 .5.5 0 000-1z',
+  theme: 'M19.500 14.500A8 8 0 019.500 4.500a8 8 0 1010 10z',
+  // Commandes et états partagés (kit.ts, header.ts).
+  close: 'M6 6l12 12 M18 6L6 18',
+  trade: 'M3.500 17.500h17 M5 17.500v-2.500a7 7 0 0114 0v2.500 M10 8.300V5.500h4v2.800 M10 8.300v4 M14 8.300v4',
+  keep: 'M9 4h6l-1 6 3.500 3.500h-11L10 10z M12 13.500V20',
+  file: 'M6 3.500h8l4 4v13H6z M14 3.500v4h4',
+  user: 'M12 4a4 4 0 100 8 4 4 0 000-8z M4.500 20c.5-4 3.500-6 7.500-6s7 2 7.500 6',
+  info: 'M12 3.500a8.500 8.500 0 100 17 8.500 8.500 0 000-17z M12 11v5 M12 8v.01',
+  warning: 'M12 4l9 16H3z M12 10v4.500 M12 17.200v.01',
+  done: 'M12 3.500a8.500 8.500 0 100 17 8.500 8.500 0 000-17z M8 12.300l2.800 2.700L16 9.500',
+  // Outils de vue, quand la barre n'a que la place d'une icône et d'un mot.
+  plan: 'M4 4h16v16H4z M4 14h7v6 M11 4v5 M15 14h5',
+  frame: 'M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5 M12 9.500v5 M9.500 12h5',
+  mask: 'M4 4l16 16 M9.500 6c.8-.3 1.600-.5 2.500-.5 6 0 9.500 6.500 9.500 6.500s-1 1.900-2.900 3.600 M15.500 17.700c-1 .5-2.200.8-3.500.8C6 18.500 2.500 12 2.500 12s1.300-2.400 3.600-4.300',
+  isolate: 'M12 8l4 2.200v4.600L12 17l-4-2.200v-4.600z M4 8V4h4 M20 8V4h-4 M4 16v4h4 M20 16v4h-4',
 } as const;
 
 /** Icône seule (décorative) à placer dans un bouton qui porte déjà son texte. */
@@ -36,11 +50,9 @@ export function icon(name: keyof typeof paths): SVGSVGElement {
 
 export type IconName = keyof typeof paths;
 
-/** Small local SVGs, with accessible names and tooltips on every icon-only button. */
-export function iconButton(icon: keyof typeof paths, label: string, onClick: () => void, title = label): HTMLButtonElement {
+/** Un bouton fait d'une seule icône : son nom accessible et sa bulle sont obligatoires. */
+export function iconButton(name: IconName, label: string, onClick: () => void, title = label): HTMLButtonElement {
   const element = button('', onClick, { class: 'icon-button', title, attrs: { 'aria-label': label } });
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  for (const [name, value] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false' })) svg.setAttribute(name, value);
-  const path = document.createElementNS(svg.namespaceURI, 'path'); path.setAttribute('d', paths[icon]); svg.append(path); element.append(svg);
+  element.append(icon(name));
   return element;
 }
