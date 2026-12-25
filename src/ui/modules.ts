@@ -44,6 +44,17 @@ export function setProfile(id: ProfileId | null): void {
   changed();
 }
 
+/** Les modules gardés en plus dans la barre. */
+export const keptModules = (): readonly ModuleId[] => kept;
+/** Reprend le métier et la barre d'un compte (appelé par le code des comptes, à la connexion). */
+export function restoreTrade(id: ProfileId | null, modules: readonly ModuleId[]): void {
+  setProfile(id);
+  if (modules.length === 0) return;
+  kept = [...new Set(modules)];
+  stored.set(KEPT_KEY, kept.join(' '));
+  changed();
+}
+
 /** « Garder dans la barre » : ce module est montré d'emblée, quel que soit le métier. */
 export function keepModule(id: ModuleId): void {
   kept = [...new Set([...kept, id])];
