@@ -8,6 +8,7 @@ import {
 } from '../data/observations.ts';
 import type { ElementRef } from '../data/clashes.ts';
 import type { SavedView } from '../data/savedViews.ts';
+import { sortedStoreys } from '../data/storeys.ts';
 import { integer, plural } from '../data/text.ts';
 import { capturePng } from '../engine/capture.ts';
 import { withoutExtension } from '../engine/fileKinds.ts';
@@ -435,7 +436,7 @@ export class ObservationsPanel {
     fill(this.filters.status, 'Tous les statuts', lists.statuses, [[TODO, 'Non terminées']]);
     fill(this.filters.company, 'Toutes les entreprises', [...lists.companies, ...topics.flatMap((t) => (t.assignedTo ? [t.assignedTo] : []))]);
     fill(this.filters.trade, 'Tous les lots', lists.trades);
-    fill(this.filters.level, 'Tous les niveaux', topics.flatMap((t) => (t.location.level ? [t.location.level] : [])).sort());
+    fill(this.filters.level, 'Tous les niveaux', sortedStoreys(topics.flatMap((t) => (t.location.level ? [t.location.level] : [])), this.app.levels));
     this.filters.before.hidden = this.filters.due.value !== 'before';
     clear(this.companies);
     for (const company of lists.companies) this.companies.append(h('option', { attrs: { value: company } }));

@@ -277,6 +277,8 @@ export class PropertyStore {
   private readonly owned = new Set<number>();
   private readonly props: (FlatProps | undefined)[];
   private readonly labels: (string | undefined)[];
+  /** L'ordre des valeurs d'une propriété dans les listes : naturel, sauf ce que l'application sait mieux ranger (les étages). */
+  orderOf: (path: string) => (a: string, b: string) => number = () => compareValues;
   private readonly groupCache = new Map<string, Map<string, number[]>>();
   private coverageCache: Map<string, number> | null = null;
 
@@ -420,7 +422,8 @@ export class PropertyStore {
       if (bucket) bucket.push(i);
       else buckets.set(value, [i]);
     }
-    groups = new Map([...buckets.entries()].sort((a, b) => compareValues(a[0], b[0])));
+    const order = this.orderOf(path);
+    groups = new Map([...buckets.entries()].sort((a, b) => order(a[0], b[0])));
     this.groupCache.set(path, groups);
     return groups;
   }

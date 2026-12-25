@@ -1,8 +1,9 @@
 import { Box3, Sphere } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { PropertyStore, unflattenProperties, ownValue, parseMetadata, type Metadata, type PropValue } from '../data/metadata.ts';
+import { PropertyStore, compareValues, unflattenProperties, ownValue, parseMetadata, type Metadata, type PropValue } from '../data/metadata.ts';
 import { applyOverlays, buildStore, chooseMetadata, countMatches, metadataUse, modificationsFile, orphanNotice, userViewsOf } from '../data/sidecar.ts';
 import { levelsToJson, type Level } from '../data/levels.ts';
+import { isStoreyPath, storeyOrder } from '../data/storeys.ts';
 import { SplitSet, applyTailChange, loadSplits, splitRefusalsOf, splitsOf, splitsToJson, type TailChange } from '../data/splits.ts';
 import { zonesOf, zonesToJson, type Zone } from '../data/zones.ts';
 import { clashesToJson, type ClashRecord, type ClashTest } from '../data/clashes.ts';
@@ -209,6 +210,8 @@ export class App {
   /** La caméra d'avant l'ouverture de la première vue enregistrée : « Vue par défaut » la rétablit. */
   private cameraBeforeViews: ReturnType<Viewer['capturePose']> | null = null;
   private keyIndex: Map<string, number> | null = null;
+  /** L'ordre des étages, par propriété qui range par étage (voir `valueOrder`). */
+  private readonly storeyOrders = new Map<string, (a: string, b: string) => number>();
   private readonly planning: SchedulePanel;
   /** Planning 4D panel as it was before each step that wrote dates and opened it (see `openPlanning`), by undo step. */
   private readonly planningBefore = new WeakMap<object, () => void>();
@@ -1584,6 +1587,7 @@ export class App {
   redoProperties(): void { this.propertyEdits?.redo(); this.emit('selection'); }
   revertEdits(): void { this.propertyEdits?.revertAll(); this.emit('selection'); }
   private afterPropertyEdit(path: string): void {
+    this.storeyOrders.clear();
     this.edits = this.propertyEdits?.modifiedCount ?? 0; this.lastEdit = { path };
     this.setQuickLook(null); this.syncDownloads(); this.updateStats();
     // Une phase de création modifiée change l'état de l'élément dans la phase choisie.
@@ -1819,6 +1823,8 @@ export class App {
     if (!model) return;
     this.setQuickLook(null);
     const store = buildStore(model.keys, model.extras, this.metadata);
+    store.orderOf = (path) => this.valueOrder(path);
+    this.storeyOrders.clear();
     this.store = store;
     this.propertyEdits = new PropertyEdits(store, (path) => this.afterPropertyEdit(path));
     this.edits = 0;
@@ -1828,6 +1834,29 @@ export class App {
     this.viewer.invalidate();
     this.updateStats();
     this.emit('model');
+  }
+
+  /** L'ordre des valeurs de cette propriété dans les listes : les étages du plus bas au plus haut, le reste par ordre naturel. */
+  private valueOrder(path: string): (a: string, b: string) => number {
+    const { model, store } = this;
+    if (!model || !isStoreyPath(path)) return compareValues;
+    let order = this.storeyOrders.get(path);
+    if (!order) {
+      const bottoms = new Map<string, number[]>();
+      for (let i = 0; i < model.count; i++) {
+        const label = store.displayValue(i, path), bottom = model.boxes[i * 6 + 1];
+        let list = bottoms.get(label);
+        if (!list) bottoms.set(label, (list = []));
+        if (Number.isFinite(bottom)) list.push(bottom);
+      }
+      // Le pied médian des éléments de l'étage : une gaine qui traverse le bâtiment ne le déplace pas.
+      order = storeyOrder(bottoms.keys(), this.levels, (label) => {
+        const list = bottoms.get(label)?.sort((a, b) => a - b) ?? [];
+        return list.length > 0 ? list[list.length >> 1] + model.offset.y : null;
+      }) ?? compareValues;
+      this.storeyOrders.set(path, order);
+    }
+    return order;
   }
 
   /** Le nombre d'éléments que l'ouverture a masqués (voir `openingHidden`). */

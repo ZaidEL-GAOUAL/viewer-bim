@@ -9,6 +9,7 @@ import {
   addComment, allowedStatuses, changeStatus, extensionsOf, filterObservations, frenchDate, isOverdue, newObservation, nextNumber, statusColor, toBcfTopic, touched,
   type Observation, type ObservationBook, type ObservationLists,
 } from '../data/observations.ts';
+import { sortedStoreys } from '../data/storeys.ts';
 import { integer, oneDecimal, plural } from '../data/text.ts';
 import { button, download, h } from '../ui/dom.ts';
 import { reducePhoto } from '../ui/photo.ts';
@@ -284,7 +285,7 @@ export class ChantierPage {
     const companies = [...new Set([...lists.companies, ...members.map((member) => member.company).filter(Boolean)])].sort();
     const company = select(companies, f.company, 'Entreprise', 'Toutes les entreprises');
     const assignee = select([...new Set(book.topics.flatMap((topic) => (topic.assignedTo ? [topic.assignedTo] : [])))].sort(), f.assignee, 'Attribuée à', 'Attribuées à tous');
-    const level = select([...new Set(book.topics.flatMap((topic) => (topic.location.level ? [topic.location.level] : [])))].sort(), f.level, 'Niveau', 'Tous les niveaux');
+    const level = select(sortedStoreys(book.topics.flatMap((topic) => (topic.location.level ? [topic.location.level] : []))), f.level, 'Niveau', 'Tous les niveaux');
     const overdue = h('input', { attrs: { type: 'checkbox' } });
     overdue.checked = f.overdue;
     const text = input('search', 'Rechercher', f.text, { placeholder: 'Rechercher' });

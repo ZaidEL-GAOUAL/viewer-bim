@@ -1,4 +1,4 @@
-import { PATH_SEP, compareValues, type PropertyStore } from './metadata.ts';
+import { PATH_SEP, type PropertyStore } from './metadata.ts';
 
 export interface TreeGroup {
   /** Clé unique dans l'arbre (chemin des libellés depuis la racine). */
@@ -37,7 +37,7 @@ export function buildTree(store: PropertyStore, paths: string[], elements: numbe
     if (bucket) bucket.push(index);
     else buckets.set(value, [index]);
   }
-  return [...buckets.keys()].sort(compareValues).map((label) => {
+  return [...buckets.keys()].sort(store.orderOf(path)).map((label) => {
     const members = buckets.get(label)!;
     const key = parentKey + KEY_SEP + label;
     return { key, label, path, elements: members, children: buildTree(store, rest, members, key) };
