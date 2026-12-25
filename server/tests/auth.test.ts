@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ApiError, InstanceUser, Me, ProjectMember } from '../../src/platform/contract.ts';
-import { ipKey } from '../src/attempts.ts';
+import { ipKey, ipLimit } from '../src/attempts.ts';
 import { ConfigError, readConfig } from '../src/config.ts';
 import { companyOf, newProject, PASSWORD, personalOf, testServer, tokenOf, unknownId } from './helpers.ts';
 
@@ -113,6 +113,18 @@ test('adresse connue ou inconnue : même réponse, même durée, à l’inscript
   assert.ok(server.mails.some((mail) => mail.to === 'admin@exemple.fr' && mail.subject === 'Vous avez déjà un compte'));
 });
 
+test('le lien de première installation porte le port choisi, et le contrôle de santé ne remplit pas le journal', async () => {
+  const link = (server: Awaited<ReturnType<typeof testServer>>) => server.lines.find((line) => line.event === 'setup')!.details.link as string;
+  assert.match(link(await testServer()), /^http:\/\/localhost\/app\//);
+  assert.match(link(await testServer({ env: { LOCAL_URL: '' } })), /^http:\/\/localhost\/app\//);
+  const server = await testServer({ env: { LOCAL_URL: 'http://localhost:8080' } });
+  assert.match(link(server), /^http:\/\/localhost:8080\/app\//);
+  assert.match(link(await testServer({ env: { LOCAL_URL: 'http://localhost:8080', PUBLIC_URL: 'https://bim.exemple.fr' } })), /^https:\/\/bim\.exemple\.fr\/app\//);
+  await server.browser().ok('GET', '/health');
+  await server.browser().ok('GET', '/instance');
+  assert.deepEqual(server.lines.filter((line) => line.event === 'request').map((line) => line.details.path), ['/api/instance']);
+});
+
 test('sur invitation seulement : l’inscription est fermée', async () => {
   const server = await testServer({ env: { REGISTRATION: 'invite' } });
   await server.browser().refused('forbidden', 'POST', '/auth/register', register('x@exemple.fr'));
@@ -153,6 +165,24 @@ test('les adresses IP : IPv4 entière, IPv6 par réseau de 64 bits', () => {
   assert.equal(ipKey('link', '::ffff:192.0.2.7'), 'link:ip:192.0.2.7');
   assert.equal(ipKey('link', '2001:db8:0:12::1'), ipKey('link', '2001:0db8:0000:0012:ffff:1:2:3'));
   assert.notEqual(ipKey('link', '2001:db8:0:12::1'), ipKey('link', '2001:db8:0:13::1'));
+});
+
+test('une adresse privée est celle de tout un bureau : dix fois plus d’essais, et le compte reste protégé', async () => {
+  for (const ip of ['10.1.2.3', '172.17.0.1', '172.31.255.255', '192.168.1.20', '127.0.0.1', '::1', 'fd00::1', 'fc12:3::4', '::ffff:172.18.0.1', 'fd00::1%eth0']) assert.equal(ipLimit('password', ip), 500, ip);
+  for (const ip of ['172.15.0.1', '172.32.0.1', '11.0.0.1', '193.168.1.1', '2001:db8::1', 'fe00::1', '::ffff:8.8.8.8', 'inconnue']) assert.equal(ipLimit('password', ip), 50, ip);
+  const server = await testServer();
+  await server.admin();
+  const office = server.browser();
+  office.ip = '172.17.0.1';
+  // Cinquante mots de passe manqués par des collègues : les autres entrent encore.
+  await server.sql(`insert into auth.attempts (key) select $1 from generate_series(1, 60)`, [ipKey('password', office.ip)]);
+  await office.ok('POST', '/auth/login', { email: 'admin@exemple.fr', password: PASSWORD });
+  await server.sql(`insert into auth.attempts (key) select $1 from generate_series(1, 440)`, [ipKey('password', office.ip)]);
+  await office.refused('rate', 'POST', '/auth/login', { email: 'admin@exemple.fr', password: PASSWORD });
+  // Sur un même compte, dix essais comme partout.
+  await server.sql('delete from auth.attempts');
+  for (let index = 0; index < 10; index++) await office.refused('auth', 'POST', '/auth/login', { email: 'admin@exemple.fr', password: 'pas le bon' });
+  await office.refused('rate', 'POST', '/auth/login', { email: 'admin@exemple.fr', password: PASSWORD });
 });
 
 test('une demande qui vient d’un autre site est refusée, avec ou sans session', async () => {

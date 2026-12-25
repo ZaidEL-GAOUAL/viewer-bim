@@ -18,12 +18,13 @@ const LOCK = 7_341_902_266;
 
 interface Migration { name: string; sql: string; sha256: string }
 
-const read = (folder: string, keep: (name: string) => boolean): Migration[] => readdirSync(folder).filter((name) => name.endsWith('.sql') && keep(name)).sort().map((name) => {
-  const sql = readFileSync(join(folder, name), 'utf8');
+/** Les fins de ligne de Windows sont ramenées à celles de Linux : le même fichier, pris sur l'un ou l'autre, a la même empreinte. */
+export const readMigrations = (folder: string, keep: (name: string) => boolean): Migration[] => readdirSync(folder).filter((name) => name.endsWith('.sql') && keep(name)).sort().map((name) => {
+  const sql = readFileSync(join(folder, name), 'utf8').replaceAll('\r\n', '\n');
   return { name, sql, sha256: createHash('sha256').update(sql).digest('hex') };
 });
 
-export const migrations = (): Migration[] => [...read(OWN, (name) => name.startsWith('0')), ...read(SHARED, () => true), ...read(OWN, (name) => !name.startsWith('0'))];
+export const migrations = (): Migration[] => [...readMigrations(OWN, (name) => name.startsWith('0')), ...readMigrations(SHARED, () => true), ...readMigrations(OWN, (name) => !name.startsWith('0'))];
 
 export async function migrate(config: Pick<Config, 'ownerUrl' | 'apiPassword'>, log: Log, files: readonly Migration[] = migrations()): Promise<void> {
   // Une migration peut attendre une autre copie du serveur, ou travailler longtemps : pas de limite de durée ici.
@@ -86,7 +87,7 @@ async function apiRole(client: pg.Client, password: string): Promise<void> {
 export async function waitForDatabase(url: string, log: Log, limitMs = 120_000): Promise<void> {
   const end = Date.now() + limitMs;
   for (let warned = false; ;) {
-    const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 5000 });
+    const client = new pg.Client({ ...connection(url), connectionTimeoutMillis: 5000 });
     client.on('error', () => {});
     try {
       await client.connect();

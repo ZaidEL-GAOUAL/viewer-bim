@@ -16,6 +16,8 @@ export interface Config {
   apiPassword: string;
   /** L'adresse publique, sans `/` final ; null : celle de la requête. */
   publicUrl: string | null;
+  /** L'adresse du serveur vue de sa propre machine, port compris ; sert au lien de première installation quand `publicUrl` manque. */
+  localUrl: string | null;
   /** Vrai derrière notre proxy : l'adresse IP, l'hôte et le protocole viennent de ses en-têtes. */
   trustProxy: boolean;
   smtpUrl: string | null;
@@ -104,6 +106,7 @@ export function readConfig(env: Env): Config {
     apiUrl: api.href,
     apiPassword,
     publicUrl,
+    localUrl: address(env, 'LOCAL_URL'),
     trustProxy: ['1', 'true'].includes(setting(env, 'TRUST_PROXY') ?? ''),
     smtpUrl,
     mailFrom: setting(env, 'MAIL_FROM') ?? `viewer-bim@${publicUrl ? new URL(publicUrl).hostname : 'localhost'}`,

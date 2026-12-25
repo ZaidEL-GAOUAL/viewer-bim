@@ -52,7 +52,7 @@ async function announceSetup(database: Database, config: Config, log: Log): Prom
   if (!token) return;
   log('warn', 'setup', {
     message: `Ce serveur n’a pas encore d’administrateur. Ouvrez ce lien pour créer le compte${config.publicUrl ? '' : ' (remplacez localhost par l’adresse de ce serveur)'}. Il sert une fois ; un redémarrage en donne un autre.`,
-    link: linkTo(config.publicUrl ?? 'http://localhost', 'setup', token),
+    link: linkTo(config.publicUrl ?? config.localUrl ?? 'http://localhost', 'setup', token),
   });
 }
 

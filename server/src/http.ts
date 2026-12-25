@@ -73,6 +73,8 @@ export function installHttp(app: App, { config, log }: Services): void {
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('Content-Security-Policy', `default-src 'none'; frame-ancestors 'none'`);
     await next();
+    // Docker demande si tout va bien toutes les quinze secondes : seule une mauvaise réponse mérite une ligne.
+    if (c.req.path === '/api/health' && c.res.ok) return;
     // Le chemin sans ses paramètres : `?…` peut porter ce que quelqu'un a cherché.
     log('info', 'request', { id: requestId, method: c.req.method, path: c.req.path, status: c.res.status, ms: Math.round(performance.now() - start), ip: visit.ip, user: (c.get('session') as Session | undefined)?.userId });
   });

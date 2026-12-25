@@ -30,11 +30,18 @@ export async function withClient<T>(url: string, work: (client: pg.Client) => Pr
   }
 }
 
+/** À la fin de l'essai, le dernier ouvert est fermé en premier : `after` seul supprimerait la base sous un serveur encore en marche. */
+const closing: (() => Promise<unknown>)[] = [];
+export function atEnd(work: () => Promise<unknown>): void {
+  if (closing.length === 0) after(async () => { for (const last of closing.splice(0).reverse()) await last(); });
+  closing.push(work);
+}
+
 /** Une base vide, supprimée à la fin du fichier. */
 export async function freshDatabase(): Promise<string> {
   const name = `essai_${randomBytes(6).toString('hex')}`;
   await withClient(ADMIN_URL!, (client) => client.query(`create database ${name}`));
-  after(() => withClient(ADMIN_URL!, (client) => client.query(`drop database if exists ${name} with (force)`)));
+  atEnd(() => withClient(ADMIN_URL!, (client) => client.query(`drop database if exists ${name} with (force)`)));
   const url = new URL(ADMIN_URL!);
   url.pathname = `/${name}`;
   return url.href;
@@ -136,7 +143,7 @@ export async function testServer(options: { env?: Record<string, string>; databa
   pool.on('error', () => {});
   let closing: Promise<void> | undefined;
   const close = () => (closing ??= (async () => { await running.close(); await pool.end(); })());
-  after(close);
+  atEnd(close);
 
   let people = 1;
   const newPerson = () => new Person(url, `198.51.100.${people++ % 250}`);

@@ -37,9 +37,20 @@ const types = {
   }) as typeof pg.types.getTypeParser,
 };
 
+/**
+ * L'adresse telle que la bibliothèque `pg` doit la recevoir. Pour elle, `sslmode=require` exige un certificat signé par une autorité
+ * publique ; pour tous les outils de PostgreSQL, il demande seulement de chiffrer, et c'est ce qu'écrivent les hébergeurs. Le réglage qui
+ * lui rend ce sens n'est connu que d'elle : pg_dump et psql le refusent, ils reçoivent l'adresse d'origine.
+ */
+function driverUrl(url: string): string {
+  const target = new URL(url);
+  if (target.searchParams.has('sslmode') && !target.searchParams.has('uselibpqcompat')) target.searchParams.set('uselibpqcompat', 'true');
+  return target.href;
+}
+
 /** Les réglages communs des connexions : heures en UTC, et aucune requête ni transaction oubliée qui bloque les autres. */
 export const connection = (url: string): pg.ClientConfig => ({
-  connectionString: url,
+  connectionString: driverUrl(url),
   application_name: 'viewer-bim',
   connectionTimeoutMillis: 10_000,
   options: '-c timezone=UTC -c statement_timeout=20000 -c lock_timeout=10000 -c idle_in_transaction_session_timeout=30000',
@@ -55,6 +66,9 @@ const wrap = (client: pg.PoolClient): Db => ({
 async function transaction<T>(pool: pg.Pool, prepare: (client: pg.PoolClient) => Promise<unknown>, work: (db: Db) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   let broken: Error | undefined;
+  // La base peut couper la connexion entre deux requêtes : sans personne pour l'entendre, l'évènement arrêterait le serveur entier.
+  const cut = (error: Error) => { broken = error; };
+  client.on('error', cut);
   try {
     await client.query('begin');
     await prepare(client);
@@ -65,6 +79,7 @@ async function transaction<T>(pool: pg.Pool, prepare: (client: pg.PoolClient) =>
     await client.query('rollback').catch((failure: Error) => { broken = failure; });
     throw error;
   } finally {
+    client.off('error', cut);
     // Une connexion dont l'annulation a échoué ne retourne pas dans la réserve : elle porterait encore l'identité de la personne.
     client.release(broken);
   }

@@ -1,11 +1,14 @@
 // La base : migrations, démarrage à plusieurs, règles d'accès du suivi de chantier au complet, droits du rôle `api`.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
-import { migrate, migrations } from '../src/migrate.ts';
-import { freshDatabase, testConfig, testServer, withClient } from './helpers.ts';
+import { after, test } from 'node:test';
+import pg from 'pg';
+import { connection, openDatabase } from '../src/db.ts';
+import { migrate, migrations, readMigrations } from '../src/migrate.ts';
+import { atEnd, freshDatabase, testConfig, testServer, withClient } from './helpers.ts';
 
 const quiet = () => {};
 
@@ -47,6 +50,26 @@ test('une migration changée après coup, ou inconnue, est refusée', async () =
   await assert.rejects(migrate(config, quiet, changed), /a changé depuis/);
   await assert.rejects(migrate(config, quiet, files.slice(0, -1)), /version plus récente/);
   await migrate(config, quiet);
+});
+
+test('une migration a la même empreinte avec les fins de ligne de Windows', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'migrations-'));
+  after(() => rmSync(folder, { recursive: true }));
+  writeFileSync(join(folder, '1.sql'), 'select 1;\nselect 2;\n');
+  writeFileSync(join(folder, '2.sql'), 'select 1;\r\nselect 2;\r\n');
+  const [linux, windows] = readMigrations(folder, () => true);
+  assert.deepEqual([windows!.sha256, windows!.sql], [linux!.sha256, linux!.sql]);
+});
+
+test('sslmode a pour la base le sens que lui donnent les hébergeurs', () => {
+  const ssl = (query: string) => (new pg.Client(connection(`postgres://u:p@h/b${query}`)) as unknown as { connectionParameters: { ssl: unknown } }).connectionParameters.ssl;
+  // Chiffrer, sans exiger un certificat d'autorité publique.
+  assert.deepEqual(ssl('?sslmode=require'), { rejectUnauthorized: false });
+  // Vérifier vraiment, quand c'est demandé.
+  assert.deepEqual(ssl('?sslmode=verify-full'), {});
+  assert.deepEqual(ssl('?sslmode=require&uselibpqcompat=false'), {});
+  assert.equal(ssl('?sslmode=disable'), false);
+  assert.ok(!ssl(''));
 });
 
 test('une migration qui échoue ne laisse rien', async () => {
@@ -104,4 +127,19 @@ test('la base perdue en route : 503 partout, et le serveur reste debout', async 
   await withClient(process.env.TEST_DATABASE_URL!, (client) => client.query(`drop database ${name} with (force)`));
   for (const path of ['/health', '/instance', '/projects']) await alice.refused('unavailable', 'GET', path);
   assert.ok(server.lines.some((line) => line.event === 'failure'));
+});
+
+test('une connexion coupée au milieu d’une transaction : un refus, pas l’arrêt du serveur', async () => {
+  const url = await freshDatabase();
+  await migrate(testConfig(url), quiet);
+  const database = openDatabase(testConfig(url), quiet);
+  atEnd(() => database.close());
+  await assert.rejects(database.system(async (db) => {
+    const { pid } = (await db.first<{ pid: number }>('select pg_backend_pid() as pid'))!;
+    // Coupée pendant que rien n'est demandé : c'est là que personne n'écoute.
+    await withClient(url, (client) => client.query('select pg_terminate_backend($1)', [pid]));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await db.first('select 1');
+  }));
+  assert.deepEqual(await database.system((db) => db.first('select 1 as vivant')), { vivant: 1 });
 });
