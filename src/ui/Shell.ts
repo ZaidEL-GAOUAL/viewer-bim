@@ -298,7 +298,7 @@ const isOpen = (tool: ShellTool): boolean => tool.el !== undefined && !tool.el.h
 const shut = (tool: ShellTool): void => { if (tool.close) tool.close(); else if (tool.el) tool.el.hidden = true; };
 
 /** Une ligne de liste : l'icône, le nom et ce que fait l'outil. */
-function toolRow(label: string, summary: string, name: IconName | undefined, run: () => void): HTMLButtonElement {
+export function toolRow(label: string, summary: string, name: IconName | undefined, run: () => void): HTMLButtonElement {
   const row = button('', run, { class: 'dock-row' });
   if (name) row.append(icon(name));
   row.append(h('span', { class: 'dock-row-name', text: label }), h('span', { class: 'dock-row-summary', text: summary }));

@@ -104,7 +104,7 @@
 
 /* Au-dessus de la barre : les actions de l'élément choisi, ou ce qui change l'affichage en ce moment. */
 .view-actions, .view-notes { position: absolute; z-index: 3; bottom: 100px; left: 50%; max-width: calc(100% - 24px); translate: -50%; }
-.view-actions { display: flex; align-items: center; gap: var(--space-half); padding: 5px 5px 5px var(--space-4); border-radius: var(--radius-l); }
+.view-actions { display: flex; align-items: center; gap: var(--space-half); width: max-content; padding: 5px 5px 5px var(--space-4); border-radius: var(--radius-l); }
 .view-actions button { flex: none; padding: 0 var(--space-3); background: none; }
 .view-actions button:hover:not(:disabled) { background: var(--fill); }
 .view-actions .icon-button { padding: 0; }
@@ -181,7 +181,7 @@
   .view-top { top: 10px; left: 10px; align-items: flex-start; max-width: calc(100% - 96px); translate: none; }
   .view-notes { bottom: 10px; left: 10px; flex-direction: column; align-items: flex-start; max-width: calc(100% - 96px); translate: none; }
   /* Les actions de l'élément sont au pied de sa fiche. */
-  .sidebar.right > .view-actions { position: static; flex: none; max-width: none; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); border-radius: 0; box-shadow: none; translate: none; }
+  .sidebar.right > .view-actions { position: static; flex: none; width: auto; max-width: none; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); border-radius: 0; box-shadow: none; translate: none; }
   .sidebar.right > .view-actions > :is(.view-name-of, .icon-button) { display: none; }
   .sidebar.right > .view-actions > button { flex: 1 1 auto; min-height: 44px; padding: 0 var(--space-2); background: var(--fill); }
   .sidebar.right > .view-actions > button > svg { display: none; }

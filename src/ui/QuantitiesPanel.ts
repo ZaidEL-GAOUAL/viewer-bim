@@ -8,25 +8,27 @@ import { XLSX_TYPE, writeXlsx } from '../data/xlsx.ts';
 import { withoutExtension } from '../engine/fileKinds.ts';
 import type { App } from './App.ts';
 import { button, clear, download, h } from './dom.ts';
+import { labelButton } from './icons.ts';
+import { checkbox, field } from './kit.ts';
 
 const PRESETS = [groupPreset as QuantityPreset, ifcPreset as QuantityPreset];
 
 /**
- * Carte « Quantités manquantes » : longueur, largeur, hauteur, emprise, surfaces et volume calculés depuis la forme affichée
+ * Carte « Quantités » : longueur, largeur, hauteur, emprise, surfaces et volume calculés depuis la forme affichée
  * (valeurs nettes), écrits dans les propriétés choisies par un préréglage. Les valeurs déjà renseignées sont gardées, sauf
  * « Remplacer ». Une seule étape annulable ; le compte rendu dit ce qui a été écrit et ce qui ne l'a pas été. « Exporter vers
  * Excel » donne les mêmes quantités, élément par élément et par niveau et type, sans rien écrire dans les propriétés.
  */
 export class QuantitiesPanel {
-  readonly label = 'Quantités manquantes';
-  readonly summary = 'Longueur, surfaces, volume calculés et écrits dans les propriétés';
+  readonly label = 'Quantités';
+  readonly summary = 'Longueurs, surfaces et volumes, vers Excel ou dans les propriétés';
   readonly el: HTMLElement;
   private readonly app: App;
-  private readonly scope = h('select', { attrs: { 'aria-label': 'Éléments concernés' } },
-    h('option', { text: 'La sélection', attrs: { value: 'selection' } }), h('option', { text: 'Tout ce qui est affiché', attrs: { value: 'visible' } }));
-  private readonly preset = h('select', { attrs: { 'aria-label': 'Où écrire les quantités' } }, ...PRESETS.map((preset, i) => h('option', { text: preset.name, attrs: { value: String(i) } })));
+  private readonly scope = h('select', {},
+    h('option', { text: 'Tout ce qui est affiché', attrs: { value: 'visible' } }), h('option', { text: 'Les éléments choisis', attrs: { value: 'selection' } }));
+  private readonly preset = h('select', {}, ...PRESETS.map((preset, i) => h('option', { text: preset.name, attrs: { value: String(i) } })));
   private readonly mapping = h('div', { class: 'quantity-mapping' });
-  private readonly overwrite = h('input', { attrs: { type: 'checkbox' } });
+  private readonly overwrite = checkbox({ label: 'Remplacer les valeurs déjà écrites' });
   private readonly run: HTMLButtonElement;
   private readonly excel: HTMLButtonElement;
   private readonly stop: HTMLButtonElement;
@@ -36,20 +38,18 @@ export class QuantitiesPanel {
 
   constructor(app: App) {
     this.app = app;
-    this.run = button('Calculer et remplir', () => void this.compute(), { class: 'primary' });
-    this.excel = button('Exporter vers Excel', () => void this.exportExcel(), { title: 'Un classeur : le détail par élément et les totaux par niveau et type. Les propriétés ne sont pas modifiées.' });
+    this.run = button('Calculer et écrire', () => void this.compute());
+    this.excel = labelButton('export', 'Exporter vers Excel', () => void this.exportExcel(), { class: 'primary wide' });
     this.stop = button('Arrêter', () => this.controller?.abort(), { attrs: { hidden: '' } });
     this.preset.addEventListener('change', () => this.renderMapping());
     this.el = h('section', { class: 'card tool-card', attrs: { hidden: '', 'aria-label': this.label } },
-      h('div', { class: 'card-head' }, h('h2', { class: 'card-title', text: this.label }),
-        button('×', () => this.toggle(false), { class: 'close-button', title: 'Fermer', attrs: { 'aria-label': 'Fermer les quantités' } })),
-      h('p', { class: 'hint', text: 'Calculées depuis la forme affichée : valeurs nettes (ouvertures déduites), à quelques millimètres de celles du logiciel d’origine. « Fiabilité » dit « exact » pour un solide fermé, « indicatif » sinon.' }),
-      h('label', { class: 'tool-field' }, h('span', { class: 'field-label', text: 'Éléments' }), this.scope),
-      h('label', { class: 'tool-field' }, h('span', { class: 'field-label', text: 'Écrire dans' }), this.preset),
-      this.mapping,
-      h('label', { class: 'tool-check' }, this.overwrite, 'Remplacer les valeurs déjà renseignées'),
-      h('div', { class: 'dimensions-actions' }, this.stop, this.excel, this.run),
-      this.report,
+      field({ label: 'Éléments à mesurer', control: this.scope }),
+      this.excel,
+      h('p', { class: 'hint', text: 'Le détail par élément, puis les totaux par niveau et par type. Longueurs, surfaces et volumes sont mesurés sur la forme, ouvertures déduites.' }),
+      this.stop, this.report,
+      h('details', {}, h('summary', { text: 'Écrire dans les propriétés' }), h('div', { class: 'tool-block' },
+        field({ label: 'Où les écrire', control: this.preset }),
+        this.mapping, this.overwrite, this.run)),
     );
     this.renderMapping();
   }
@@ -68,13 +68,13 @@ export class QuantitiesPanel {
     if (preset.targets) {
       for (const quantity of QUANTITIES) {
         const path = Object.entries(preset.targets).find(([, value]) => value === quantity)?.[0] ?? '';
-        const input = h('input', { attrs: { type: 'text', value: path, 'aria-label': `Propriété de ${QUANTITY_LABELS[quantity]}`, placeholder: 'ne pas écrire' } });
+        const input = h('input', { attrs: { type: 'text', value: path, placeholder: 'Ne pas écrire' } });
         this.targets.set(quantity, input);
-        this.mapping.append(h('label', { class: 'tool-field' }, h('span', { class: 'field-label', text: QUANTITY_LABELS[quantity] }), input));
+        this.mapping.append(field({ label: QUANTITY_LABELS[quantity], control: input }));
       }
     } else {
       const classes = Object.entries(preset.classes ?? {});
-      this.mapping.append(h('p', { class: 'hint', text: `Selon « ${preset.classProperty} » : ${classes.map(([name, entry]) => `${name} → ${entry.group}`).join(', ')}. Un élément d’une autre classe n’est pas concerné. Un fichier IFC verrouille souvent Qto_* : ces valeurs sont alors comptées « verrouillées ».` }));
+      this.mapping.append(h('p', { class: 'hint', text: `Selon la classe de l’élément (« ${preset.classProperty} ») : ${classes.map(([name, entry]) => `${name}, ${entry.group}`).join(' ; ')}. Les autres classes ne sont pas concernées.` }));
     }
   }
 
@@ -93,7 +93,7 @@ export class QuantitiesPanel {
     if (!model) return null;
     const indices = this.scope.value === 'selection' ? [...app.selection] : Array.from({ length: model.count }, (_, i) => i).filter((i) => model.state.isRendered(i));
     if (indices.length === 0) {
-      this.report.textContent = this.scope.value === 'selection' ? 'Sélectionnez d’abord des éléments.' : 'Aucun élément affiché.';
+      this.report.textContent = this.scope.value === 'selection' ? 'Choisissez d’abord des éléments.' : 'Aucun élément affiché.';
       return null;
     }
     const keys = indices.map((index) => model.keys[index]);
@@ -120,15 +120,15 @@ export class QuantitiesPanel {
     const results = await this.measure();
     if (!results) return;
     try {
-      const { updates, report } = quantityUpdates(app.store, results, this.currentPreset(), this.overwrite.checked);
+      const { updates, report } = quantityUpdates(app.store, results, this.currentPreset(), this.overwrite.control.checked);
       if (updates.length > 0) app.editProperties(updates);
       const parts = [`${plural(report.filled, 'valeur écrite', 'valeurs écrites')} sur ${plural(results.size, 'élément')}`];
-      if (report.present) parts.push(`${plural(report.present, 'déjà renseignée', 'déjà renseignées')} (gardée${report.present > 1 ? 's' : ''})`);
+      if (report.present) parts.push(`${plural(report.present, 'déjà renseignée', 'déjà renseignées')} et gardée${report.present > 1 ? 's' : ''}`);
       if (report.notComputable) parts.push(`${plural(report.notComputable, 'élément')} sans géométrie`);
       if (report.unmatched) parts.push(`${plural(report.unmatched, 'élément')} d’une classe sans quantités de base`);
       if (report.approximate) parts.push(`${plural(report.approximate, 'élément')} à forme approchée, ${report.approximate > 1 ? 'mesurés sur leur' : 'mesuré sur sa'} boîte englobante : « indicatif »`);
       if (report.locked) parts.push(`${integer.format(report.locked)} verrouillée${report.locked > 1 ? 's' : ''} par le fichier`);
-      this.report.textContent = `${parts.join(' · ')}.${updates.length > 0 ? ' « Annuler » revient en arrière en une fois.' : ''}`;
+      this.report.textContent = `${parts.join(', ')}.${updates.length > 0 ? ' Ctrl+Z annule tout en une fois.' : ''}`;
     } catch (error) {
       this.report.textContent = `Calcul impossible : ${error instanceof Error ? error.message : String(error)}`;
     }

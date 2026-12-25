@@ -17,7 +17,7 @@ import { DeliveryPanel } from './DeliveryPanel.ts';
 import { ModelsPanel } from './ModelsPanel.ts';
 import { ObservationsPanel } from './ObservationsPanel.ts';
 import { Sketch } from '../engine/sketch.ts';
-import { Shell, type MenuCard, type ShellTool } from './Shell.ts';
+import { toolRow, Shell, type MenuCard, type ShellTool } from './Shell.ts';
 import { panelGrip } from './panelSize.ts';
 import { ViewTools } from './ViewTools.ts';
 import { applyTheme, pageHeader, type HeaderAction, type PageHeader } from './header.ts';
@@ -64,6 +64,7 @@ import { PropertiesPanel } from './PropertiesPanel.ts';
 import { SectionPanel } from './SectionPanel.ts';
 import { ViewsPanel } from './ViewsPanel.ts';
 import { WalkPanel } from './WalkPanel.ts';
+import { confirm } from './kit.ts';
 import { MapPanel } from './MapPanel.ts';
 import { georeferenceToJson, type Georeference } from '../geo/georeference.ts';
 import { studyCard } from '../site/studyLink.ts';
@@ -313,11 +314,12 @@ export class App {
     });
     // Téléchargements du modèle affiché (le titre du bouton GLB/USD est posé par `syncDownloads`).
     const exports = new ExportActions(this);
-    this.modelDownload = button('Maquette 3D', () => void this.download('model'), { class: 'dock-row' });
+    this.modelDownload = toolRow('Maquette 3D', '', 'volume', () => void this.download('model'));
     this.changesDownload = button('Enregistrer mes modifications', () => void this.download('changes'), { class: 'primary wide', title: 'Seulement ce que vous avez changé (JSON) : rouvert avec le fichier d’origine, il rétablit vos modifications, vues, découpages et observations' });
-    this.jsonDownload = button('Toutes les propriétés', () => void this.download('json'), { class: 'dock-row', title: 'Toutes les propriétés de la maquette (JSON), modifications comprises' });
+    this.jsonDownload = toolRow('Toutes les propriétés', 'Un fichier JSON, vos modifications comprises', 'list', () => void this.download('json'));
+    const spreadsheet = toolRow('Tableau Excel', 'Les quantités, une ligne par élément', 'table', () => shell.open('quantites'));
+    spreadsheet.dataset.module = 'quantites';
     const [printButton, dxfButton, imageButton] = exports.buttons;
-    imageButton.classList.add('dock-row');
     // Les modifications de propriétés ne vivent que dans la page : on prévient avant de la quitter.
     window.addEventListener('beforeunload', (event) => {
       if (this.propertyEdits?.changed || this.sessionUnsaved || this.observationsUnsaved) event.preventDefault();
@@ -410,11 +412,11 @@ export class App {
 
     // Ce qu'on enregistre et ce qu'on exporte, en une liste : chaque ligne dit ce qu'elle produit.
     this.downloads = h('div', { class: 'dock-list export-list', attrs: { 'data-module': 'export3d' } },
-      this.modelDownload, imageButton, this.jsonDownload, this.quickLookLink,
+      spreadsheet, this.modelDownload, imageButton, this.jsonDownload, this.quickLookLink,
       h('div', { class: 'export-format', title: 'Le format de la maquette 3D exportée, et celui dans lequel un IFC est converti' },
         h('span', { class: 'field-label', text: 'Format de la maquette 3D', attrs: { id: 'export-format-label' } }), formats),
       h('div', { class: 'export-changes' }, this.changesDownload,
-        h('p', { class: 'dock-note', text: 'Vos changements seulement : propriétés, vues, découpages, zones, observations. À rouvrir avec le fichier d’origine.' })),
+        h('p', { class: 'dock-note', text: 'Vos changements seulement, à rouvrir avec le fichier d’origine.' })),
     );
 
     const card = (panel: MenuCard): ShellTool => ({
@@ -435,13 +437,13 @@ export class App {
       { id: 'couleurs', modules: ['couleurs'], label: 'Couleurs et filtres', short: 'Couleurs', icon: 'palette', summary: 'Colorer et filtrer par propriété, choisir une phase', content: [filters.el], needsModel: true },
       { id: 'livraison', modules: ['livraison'], label: deliveryPanel.label, short: 'Livraison', icon: 'check', summary: 'Ce qui manque entre le fichier Revit et son IFC', main: card(deliveryPanel) },
       { id: 'exporter', modules: ['export3d', 'impression'], label: 'Exporter', short: 'Exporter', icon: 'export', summary: 'PDF, DXF, maquette 3D, propriétés', needsModel: true, tools: [
-        pressButton('Imprimer en PDF', 'Une ou plusieurs vues, à l’échelle, avec cartouche', 'print', exports.cards[0], printButton),
-        pressButton('Exporter en DXF', 'Les lignes de coupe, pour AutoCAD, BricsCAD ou Revit', 'plan', exports.cards[1], dxfButton),
+        pressButton('Plan PDF', 'La vue, à l’échelle, avec cartouche', 'print', exports.cards[0], printButton),
+        pressButton('Lignes DXF', 'La coupe, pour AutoCAD, BricsCAD ou Revit', 'plan', exports.cards[1], dxfButton),
       ], after: [this.downloads] },
       { id: 'conflits', modules: ['conflits'], label: clashPanel.label, short: 'Conflits', icon: 'clash', summary: 'Les éléments qui se croisent', main: card(clashPanel), needsModel: true },
       { id: 'quantites', modules: ['quantites'], label: 'Quantités', short: 'Quantités', icon: 'sum', summary: 'Longueurs, surfaces et volumes, vers Excel', main: card(quantitiesPanel), needsModel: true, usesSelection: true },
       { id: 'maquettes', modules: ['maquettes'], label: 'Plusieurs maquettes', short: 'Maquettes', icon: 'layers', summary: 'Réunir architecture, structure et fluides', main: card(modelsPanel), needsModel: true },
-      { id: 'comparaison', modules: ['comparaison'], label: 'Comparer deux versions', short: 'Comparer', icon: 'compare', summary: 'Ajouts, suppressions, modifications', main: card(comparePanel), needsModel: true },
+      { id: 'comparaison', modules: ['comparaison'], label: 'Comparaison', short: 'Comparer', icon: 'compare', summary: 'Ajouts, suppressions, modifications', main: card(comparePanel), needsModel: true },
       { id: 'exigences', modules: ['exigences'], label: requirementsPanel.label, short: 'Exigences', icon: 'list', summary: 'Vérifier une liste ou un fichier IDS', main: card(requirementsPanel), needsModel: true },
       { id: 'planning', modules: ['planning'], label: 'Planning 4D', short: 'Planning', icon: 'calendar', summary: 'Dérouler le chantier dans le temps', needsModel: true, usesSelection: true, tools: [
         { label: 'Dérouler le planning', summary: 'Le chantier dans le temps, sous la maquette', icon: 'calendar', open: () => this.planning.show() },
@@ -1032,12 +1034,12 @@ export class App {
       ...inputs.filter((input) => isRevitFile(input.file.name)),
     ])[0] as InputFile | undefined;
     if (!modelFile && !sourceFile && jsonFiles.length === 0) {
-      this.toast('Déposez un fichier .ifc, Revit (.rvt, .rfa, gabarits .rte et .rft), .glb ou .gltf, avec éventuellement un .json de métadonnées.', true);
+      this.toast('Ce fichier ne s’ouvre pas ici. Déposez un IFC, un fichier Revit (.rvt, .rfa) ou un .glb, avec ses propriétés (.json) si vous les avez.', true);
       return;
     }
-    if ((modelFile || sourceFile) && !this.confirmReplace()) return;
+    if ((modelFile || sourceFile) && !await this.confirmReplace()) return;
     let others = plan.models.slice(1);
-    if (others.length > 0 && !window.confirm(`${plan.models.length} maquettes déposées : les ouvrir ensemble, dans la même scène ? « Annuler » n’ouvre que « ${plan.models[0].main.file.name} ».`)) {
+    if (others.length > 0 && !await confirm({ title: `Ouvrir les ${plan.models.length} maquettes ensemble ?`, text: 'Elles seront réunies dans la même vue.', action: 'Les ouvrir ensemble', cancel: `Seulement ${plan.models[0].main.file.name}` })) {
       plan.skipped.push(...others.map((other) => `« ${other.main.file.name} » non ouvert.`));
       others = [];
     }
@@ -1271,7 +1273,6 @@ export class App {
     this.sourceFiles.set(file.name, file);
     this.originalGlb = result.glb;
     this.conversion = { name: base, source: file.name };
-    this.modelDownload.textContent = `${produced.extension === 'usdz' ? 'USD' : 'GLB'} ↓`;
     const { elements, seconds, workers, linework, without_geometry: failedCount, failed, timings } = result.report;
     rememberIfcUse(stored);
     const lines = [
@@ -1548,8 +1549,7 @@ export class App {
   private syncDownloads(): void {
     const hasMetadata = this.store.matched > 0;
     this.modelDownload.hidden = this.model === null;
-    this.modelDownload.textContent = `Maquette 3D (${this.format === 'usd' ? 'USD' : 'GLB'})`;
-    this.modelDownload.title = 'Télécharger le modèle avec ses métadonnées actuelles';
+    this.modelDownload.lastElementChild!.textContent = `Un fichier ${this.format === 'usd' ? 'USD' : 'GLB'}, avec ses propriétés`;
     this.jsonDownload.hidden = !hasMetadata;
     const modified = this.propertyEdits?.modifiedCount ?? 0;
     this.changesDownload.textContent = modified > 0 ? `Enregistrer mes modifications (${integer.format(modified)})` : 'Enregistrer mes modifications';
@@ -1594,9 +1594,17 @@ export class App {
     if (this.phaseSelection) { this.applyPhase(this.phaseSelection); this.syncLayerVisibility(); this.emit('phase'); }
     this.refreshAppearance(); this.emit('metadata'); this.emit('history');
   }
-  private confirmReplace(): boolean {
-    return (!(this.propertyEdits?.changed || this.sessionUnsaved) || window.confirm('Des modifications (propriétés, vues, zones, découpages, conflits, observations) ne sont pas enregistrées. « Enregistrer mes modifications » les enregistre dans un JSON : rouvert avec le fichier, il les rétablit. Remplacer le modèle ?'))
-      && (!this.observationsUnsaved || window.confirm('Des observations n’ont pas été exportées en .bcf : leurs photos ne sont que dans cette page. Remplacer le modèle ?'));
+  /** Avant d'ouvrir un autre fichier : ce qui n'est pas enregistré partirait avec la maquette. */
+  private async confirmReplace(): Promise<boolean> {
+    const changes = this.propertyEdits?.changed || this.sessionUnsaved;
+    if (!changes && !this.observationsUnsaved) return true;
+    return confirm({
+      title: 'Ouvrir sans enregistrer ?', action: 'Ouvrir quand même', danger: true,
+      text: [
+        changes ? 'Vos modifications ne sont pas enregistrées. Pour les garder, annulez puis choisissez « Enregistrer mes modifications » dans « Exporter ».' : '',
+        this.observationsUnsaved ? 'Les photos des observations ne sont que dans cette page : exportez d’abord un fichier BCF.' : '',
+      ].filter(Boolean).join(' '),
+    });
   }
 
   async loadSample(name: string): Promise<void> {
@@ -1615,7 +1623,7 @@ export class App {
       await this.loadFiles([{ file: new File([blob], raw), path: raw }]);
       return;
     }
-    if (!this.confirmReplace()) return;
+    if (!await this.confirmReplace()) return;
     const ticket = this.beginLoad('Chargement de l’exemple…');
     try {
       const base = `${import.meta.env.BASE_URL}samples/${name}`;
@@ -1909,7 +1917,7 @@ export class App {
     this.toastEl.classList.toggle('error', isError);
     this.toastEl.hidden = false;
     window.clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => (this.toastEl.hidden = true), isError ? 9000 : 5000);
+    this.toastTimer = window.setTimeout(() => (this.toastEl.hidden = true), isError ? 9000 : 4000);
   }
 
   /** Le message d'attente ; `cancel` y ajoute un bouton « Arrêter ». */

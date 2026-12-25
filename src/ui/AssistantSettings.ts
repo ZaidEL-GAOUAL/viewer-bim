@@ -1,46 +1,53 @@
 import type { ApiSettings } from '../assistant/client.ts';
 import { normalizeApiSettings } from '../assistant/settings.ts';
-import { button, h } from './dom.ts';
+import { h } from './dom.ts';
+import { dialog, field, select } from './kit.ts';
 
-/** Session-only BYOK settings. The existing backend remains responsible for calling the LLM. */
+const SITE = 'site';
+const PRESETS = [
+  { value: 'https://api.openai.com/v1', label: 'OpenAI' },
+  { value: 'https://api.groq.com/openai/v1', label: 'Groq' },
+  { value: 'https://api.cerebras.ai/v1', label: 'Cerebras' },
+  { value: '', label: 'Une autre API compatible' },
+];
+
+/**
+ * Le service d'IA : celui du site, ou l'API de la personne. Rien n'est gardé après la fermeture de l'onglet.
+ * C'est toujours le relais qui appelle le modèle.
+ */
 export class AssistantSettings {
-  readonly el: HTMLDetailsElement;
-  private readonly fields: HTMLFieldSetElement;
+  private readonly provider = select({ options: [{ value: SITE, label: 'Le service du site' }, ...PRESETS] });
+  private readonly endpoint = field({ label: 'Adresse', type: 'url', placeholder: 'https://api.exemple.fr/v1', hint: 'L’adresse d’une entreprise doit d’abord être autorisée par l’administrateur du relais.', attrs: { autocomplete: 'off', spellcheck: 'false' } });
+  private readonly model = field({ label: 'Modèle', placeholder: 'Son nom exact', attrs: { autocomplete: 'off', spellcheck: 'false', maxlength: '200' } });
+  private readonly key = field({ label: 'Clé', type: 'password', hint: 'Gardée dans cet onglet seulement, et transmise au relais à chaque demande.', attrs: { autocomplete: 'off', spellcheck: 'false', maxlength: '8192' } });
+  private readonly own = h('div', { class: 'tool-block' }, this.endpoint, this.model, this.key);
+  private readonly onChange: (settings: ApiSettings | null) => void;
 
   constructor(onChange: (settings: ApiSettings | null) => void) {
-    const presets = [
-      ['OpenAI', 'https://api.openai.com/v1'],
-      ['Groq', 'https://api.groq.com/openai/v1'],
-      ['Cerebras', 'https://api.cerebras.ai/v1'],
-      ['Autre API compatible', ''],
-    ];
-    const preset = h('select', { attrs: { 'aria-label': 'Fournisseur de mon API' } },
-      ...presets.map(([name, endpoint]) => h('option', { text: name, attrs: { value: endpoint } })));
-    const endpoint = h('input', { attrs: { type: 'url', value: presets[0][1], placeholder: 'https://api.exemple.fr/v1', 'aria-label': 'Adresse de mon API', autocomplete: 'off', spellcheck: 'false' } });
-    const model = h('input', { attrs: { type: 'text', placeholder: 'Nom du modèle', 'aria-label': 'Modèle de mon API', autocomplete: 'off', spellcheck: 'false', maxlength: '200' } });
-    const key = h('input', { attrs: { type: 'password', placeholder: 'Clé API', 'aria-label': 'Clé de mon API', autocomplete: 'off', spellcheck: 'false', maxlength: '8192' } });
-    const status = h('p', { class: 'assistant-api-status', text: 'Le service du site est actif.', attrs: { role: 'status' } });
-    preset.addEventListener('change', () => { endpoint.value = preset.value; });
-    const field = (label: string, input: HTMLElement) => h('label', { class: 'assistant-api-field' }, h('span', { text: label }), input);
-    this.fields = h('fieldset', { class: 'assistant-api-fields' },
-      field('Fournisseur', preset), field('Adresse de base ou /chat/completions', endpoint), field('Modèle', model), field('Clé API', key),
-      h('div', { class: 'assistant-api-actions' },
-        button('Utiliser mon API', () => {
-          try {
-            const settings = normalizeApiSettings(endpoint.value, key.value, model.value);
-            onChange(settings);
-            status.textContent = `Mon API est active : ${new URL(settings.endpoint).hostname} · ${settings.model}`;
-            status.classList.remove('error');
-          } catch (error) {
-            status.textContent = error instanceof Error ? error.message : 'Configuration invalide.';
-            status.classList.add('error');
-          }
-        }),
-        button('Service du site', () => { key.value = ''; onChange(null); status.textContent = 'Le service du site est actif. La clé a été effacée.'; status.classList.remove('error'); })),
-      status,
-      h('p', { class: 'hint', text: 'Clé gardée uniquement dans cet onglet et transmise au relais pour chaque demande. Une adresse d’entreprise doit être autorisée par l’administrateur du relais.' }));
-    this.el = h('details', { class: 'assistant-api-settings' }, h('summary', { text: 'Paramètres de l’API' }), this.fields);
+    this.onChange = onChange;
+    this.provider.addEventListener('change', () => {
+      if (this.provider.value !== SITE) this.endpoint.control.value = this.provider.value;
+      this.sync();
+    });
+    this.sync();
   }
 
-  setBusy(busy: boolean): void { this.fields.disabled = busy; }
+  private sync(): void {
+    this.own.hidden = this.provider.value === SITE;
+  }
+
+  /** `usage` : ce que l'onglet a consommé, dit sous les champs. */
+  open(usage: string): void {
+    dialog({
+      title: 'Service d’IA',
+      text: 'Une commande simple (isoler, colorer, compter) s’exécute ici. Pour le reste, votre question, un résumé des propriétés et les résultats des recherches partent au service d’IA ; jamais le fichier entier.',
+      body: [field({ label: 'Service utilisé', control: this.provider }), this.own, h('p', { class: 'hint', text: usage })],
+      actions: [{ label: 'Annuler' }, { label: 'Utiliser ce service', primary: true, run: () => {
+        if (this.provider.value === SITE) {
+          this.key.control.value = '';
+          this.onChange(null);
+        } else this.onChange(normalizeApiSettings(this.endpoint.control.value, this.key.control.value, this.model.control.value));
+      } }],
+    });
+  }
 }

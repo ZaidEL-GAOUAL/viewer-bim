@@ -3,6 +3,8 @@ import { azimuthOf, trueNorthFromAzimuth } from '../geo/georeference.ts';
 import { GlobeView, IMAGERY, TERRAINS, type ImageryKind, type TerrainKind } from '../geo/GlobeView.ts';
 import type { App } from './App.ts';
 import { button, clear, h, stored } from './dom.ts';
+import { labelButton } from './icons.ts';
+import { checkbox, field, menu, select } from './kit.ts';
 
 const number = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 6, useGrouping: false });
 const KEY_ION = 'viewer-bim.cesiumIonToken';
@@ -22,6 +24,13 @@ export class MapPanel {
   private readonly status: HTMLElement;
   private readonly body: HTMLElement;
   private readonly fields = { latitude: h('input'), longitude: h('input'), elevation: h('input'), rotation: h('input') };
+  private readonly position = h('div', { class: 'field-grid' },
+    field({ label: 'Latitude', control: this.fields.latitude }), field({ label: 'Longitude', control: this.fields.longitude }),
+    field({ label: 'Altitude (m)', control: this.fields.elevation, hint: 'Au-dessus de la mer' }), field({ label: 'Nord (°)', control: this.fields.rotation, hint: 'Depuis l’axe Y, sens horaire' }));
+  private readonly ion = field({ label: 'Jeton Cesium ion', type: 'password', optional: true, attrs: { autocomplete: 'off' } });
+  private readonly google = field({ label: 'Clé Google Maps Platform', type: 'password', optional: true, attrs: { autocomplete: 'off' } });
+  /** On attend le clic qui pose la maquette. */
+  private placing = false;
   private open = false;
   private loading = false;
   private keysOpen = false;
@@ -34,22 +43,24 @@ export class MapPanel {
     this.status = h('p', { class: 'hint map-status' });
     this.body = h('div', { class: 'map-body' });
     this.el = h('section', { class: 'card map-card', attrs: { hidden: '' } },
-      h('div', { class: 'card-head' },
-        h('h2', { class: 'card-title', text: 'Carte' }),
-        button('×', () => void this.toggle(), { class: 'close-button', title: 'Fermer la carte', attrs: { 'aria-label': 'Fermer la carte' } }),
-      ),
       this.status,
       this.body,
     );
-    for (const [key, input] of Object.entries(this.fields)) {
+    for (const input of Object.values(this.fields)) {
       input.type = 'number';
       input.step = 'any';
-      input.setAttribute('aria-label', { latitude: 'Latitude', longitude: 'Longitude', elevation: 'Altitude (m)', rotation: 'Rotation du nord (°)' }[key] ?? key);
       input.addEventListener('change', () => this.applyFields());
     }
     this.globe.onStatus = () => this.render();
     this.globe.onNotice = (message, warning) => app.toast(message, warning);
     this.globe.setKeys(readKey(KEY_ION), readKey(KEY_GOOGLE));
+    this.ion.control.value = readKey(KEY_ION);
+    this.google.control.value = readKey(KEY_GOOGLE);
+    for (const { control } of [this.ion, this.google]) control.addEventListener('change', () => {
+      writeKey(KEY_ION, this.ion.control.value.trim());
+      writeKey(KEY_GOOGLE, this.google.control.value.trim());
+      this.globe.setKeys(this.ion.control.value, this.google.control.value);
+    });
     app.on('model', () => this.onModel());
     app.on('georeference', () => {
       // Position saisie, cliquée ou reprise du fichier : le globe déplace la maquette.
@@ -67,7 +78,7 @@ export class MapPanel {
   /** Ouvre ou ferme la carte ; renvoie l'état obtenu. */
   async toggle(): Promise<boolean> {
     if (this.open) {
-      this.open = false;
+      this.open = this.placing = false;
       this.el.hidden = true;
       this.globe.close();
       this.onChange();
@@ -85,7 +96,7 @@ export class MapPanel {
   private async load(): Promise<void> {
     if (this.globe.active || this.loading) return;
     this.loading = true;
-    this.status.textContent = 'Chargement de la carte (CesiumJS, quelques mégaoctets, une seule fois)…';
+    this.status.textContent = 'La carte se charge, quelques mégaoctets la première fois…';
     try {
       await this.globe.open();
       if (!this.open) {
@@ -158,7 +169,7 @@ export class MapPanel {
     const model = app.model;
     if (!this.open) return;
     if (!model) {
-      this.status.textContent = 'Chargez une maquette pour la poser sur la carte.';
+      this.status.textContent = 'Ouvrez une maquette pour la poser sur la carte.';
       this.status.classList.remove('warning');
       return;
     }
@@ -167,102 +178,60 @@ export class MapPanel {
       this.status.classList.remove('warning');
       const modelStatus = this.globe.modelStatus;
       const osm = this.globe.osmStatus;
-      const sent = (modelStatus === 'loading' ? ' Envoi de la maquette au globe…'
-        : modelStatus === 'error' ? ` Le globe n’a pas pu dessiner la maquette (${this.globe.modelError}) ; le viewer la garde.`
-        : '') + (osm === 'loading' ? ' Lecture des bâtiments OpenStreetMap…' : osm === 'on' ? ` ${this.globe.osmBuildingsCount} bâtiments OpenStreetMap alentour.` : '');
+      const sent = (modelStatus === 'loading' ? ' La maquette arrive sur la carte…'
+        : modelStatus === 'error' ? ` La carte n’a pas pu dessiner la maquette (${this.globe.modelError}).`
+        : '') + (osm === 'loading' ? ' Les bâtiments voisins se chargent…' : osm === 'on' ? ` ${this.globe.osmBuildingsCount} bâtiments voisins.` : '');
       this.status.textContent = georeference
-        ? `Maquette posée à ${number.format(georeference.latitude)}, ${number.format(georeference.longitude)}${georeference.source ? ` (${georeference.source === 'manuel' ? 'position saisie' : `d’après ${georeference.source}`})` : ''}.${sent}`
-        : 'Le fichier ne donne pas la position de la maquette : saisissez-la ci-dessous, ou cliquez sur la carte.';
+        ? `${georeference.source && georeference.source !== 'manuel' ? `Position lue dans le fichier (${georeference.source}).` : 'Position donnée à la main.'}${sent}`
+        : `Le fichier ne dit pas où se trouve la maquette : placez-la d’un clic ou donnez sa position.${sent}`;
+      if (this.placing) this.status.textContent = 'Cliquez l’endroit de la carte où poser la maquette : elle y sera centrée, au sol.';
       if (modelStatus === 'error') this.status.classList.add('warning');
     }
 
-    const imagery = h('select', { attrs: { 'aria-label': 'Fond de carte' } });
-    for (const item of IMAGERY) imagery.append(h('option', { text: item.label, attrs: { value: item.id, title: item.hint } }));
-    imagery.value = this.globe.imageryKind;
-    imagery.addEventListener('change', () => this.globe.setImagery(imagery.value as ImageryKind));
+    this.fields.latitude.value = georeference ? String(georeference.latitude) : '';
+    this.fields.longitude.value = georeference ? String(georeference.longitude) : '';
+    this.fields.elevation.value = georeference ? String(georeference.elevation) : '';
+    this.fields.rotation.value = georeference ? String(azimuthOf(georeference.trueNorth)) : '';
 
-    const fill = () => {
-      this.fields.latitude.value = georeference ? String(georeference.latitude) : '';
-      this.fields.longitude.value = georeference ? String(georeference.longitude) : '';
-      this.fields.elevation.value = georeference ? String(georeference.elevation) : '';
-      this.fields.rotation.value = georeference ? String(azimuthOf(georeference.trueNorth)) : '';
-    };
-    fill();
-    const field = (label: string, input: HTMLInputElement) => h('label', { class: 'map-field' }, h('span', { text: label }), input);
-
-    const keys = this.globe.keys;
-    const terrain = h('select', { attrs: { 'aria-label': 'Relief' } });
-    for (const item of TERRAINS) {
-      const option = h('option', { text: item.label, attrs: { value: item.id, title: item.hint } });
-      if (item.needsIon && !keys.ion) option.disabled = true;
-      terrain.append(option);
-    }
-    terrain.value = this.globe.terrainKind;
-    terrain.addEventListener('change', () => this.globe.setTerrain(terrain.value as TerrainKind));
-
-    const check = (label: string, checked: boolean, enabled: boolean, title: string, onChange: (on: boolean) => void) => {
-      const input = h('input');
-      input.type = 'checkbox';
-      input.checked = checked;
-      input.disabled = !enabled;
-      input.addEventListener('change', () => onChange(input.checked));
-      return h('label', { class: 'map-check', attrs: { title } }, input, h('span', { text: label }));
-    };
-    const surroundings = h('div', { class: 'map-checks' },
-      check('Bâtiments OpenStreetMap', this.globe.osmBuildingsShown, true, 'Gratuit, sans clé : les bâtiments du quartier (API Overpass), extrudés d’après leur hauteur ou leur nombre de niveaux.', (on) => this.globe.setOsmBuildings(on)),
-      check('Cesium OSM Buildings (clé ion)', this.globe.ionBuildingsShown, Boolean(keys.ion), 'Bâtiments 3D du monde entier par Cesium ion ; demande un jeton ion.', (on) => void this.globe.setIonBuildings(on)),
-      check('Google 3D photoréaliste (clé Google)', this.globe.googleTilesShown, Boolean(keys.google), 'Tuiles 3D photoréalistes de Google Maps Platform ; demande une clé Google (facturation Google).', (on) => void this.globe.setGoogleTiles(on)),
-    );
-
-    const ionInput = h('input', { attrs: { type: 'password', placeholder: 'Jeton Cesium ion', autocomplete: 'off', 'aria-label': 'Jeton Cesium ion' } });
-    ionInput.value = keys.ion;
-    const googleInput = h('input', { attrs: { type: 'password', placeholder: 'Clé Google Maps Platform', autocomplete: 'off', 'aria-label': 'Clé Google Maps Platform' } });
-    googleInput.value = keys.google;
-    const saveKeys = () => {
-      writeKey(KEY_ION, ionInput.value.trim());
-      writeKey(KEY_GOOGLE, googleInput.value.trim());
-      this.globe.setKeys(ionInput.value, googleInput.value);
-    };
-    ionInput.addEventListener('change', saveKeys);
-    googleInput.addEventListener('change', saveKeys);
-    const keysDetails = h('details', { class: 'map-keys' },
-      h('summary', { text: 'Clés (facultatif)' }),
-      h('p', { class: 'hint', text: 'Pour le relief et les bâtiments de Cesium ion, ou les tuiles 3D de Google. Gardées dans ce navigateur seulement, jamais dans les fichiers.' }),
-      ionInput,
-      googleInput,
-    );
-    keysDetails.open = this.keysOpen;
-    keysDetails.addEventListener('toggle', () => { this.keysOpen = keysDetails.open; });
-    const pick = button('Placer au clic', () => {
-      if (!this.globe.active) return;
-      pick.setAttribute('aria-pressed', 'true');
-      this.status.textContent = 'Cliquez l’endroit de la carte où poser la maquette : elle y sera centrée, au sol.';
-      this.globe.pickOnce(({ latitude, longitude, elevation }) => {
-        pick.setAttribute('aria-pressed', 'false');
-        const current = app.georeference;
-        app.setGeoreference({ latitude, longitude, elevation, origin: current?.origin ?? [0, 0, 0], trueNorth: current?.trueNorth ?? [0, 1], source: 'manuel' });
-        app.fitTo([...Array(model.count).keys()]);
-      });
-    }, { title: 'Le prochain clic sur le globe centre la maquette sous le curseur, posée sur le sol', attrs: { 'aria-pressed': 'false' } });
+    const { keys } = this.globe;
     const fromFile = app.metadata?.georeference;
-    const ground = button('Au sol', () => void this.placeOnGround(), { title: 'Altitude = hauteur du sol (relief ou tuiles 3D) à cette position' });
-    ground.disabled = !georeference;
+    const paid = h('details', { attrs: this.keysOpen ? { open: '' } : {} },
+      h('summary', { text: 'Relief et 3D avec une clé' }),
+      h('div', { class: 'tool-block' },
+        h('p', { class: 'hint', text: 'Facultatif. Les clés restent dans ce navigateur, jamais dans les fichiers.' }),
+        this.ion, checkbox({ label: 'Bâtiments du monde (Cesium)', look: 'switch', checked: this.globe.ionBuildingsShown, disabled: !keys.ion, onChange: (on) => void this.globe.setIonBuildings(on) }),
+        this.google, checkbox({ label: 'Ville photoréaliste (Google, payant)', look: 'switch', checked: this.globe.googleTilesShown, disabled: !keys.google, onChange: (on) => void this.globe.setGoogleTiles(on) })));
+    paid.addEventListener('toggle', () => { this.keysOpen = paid.open; });
     this.body.append(
-      h('div', { class: 'map-row' }, h('span', { class: 'field-label', text: 'Fond' }), imagery),
-      h('div', { class: 'map-row' }, h('span', { class: 'field-label', text: 'Relief' }), terrain),
-      surroundings,
-      h('div', { class: 'map-fields' },
-        field('Latitude', this.fields.latitude), field('Longitude', this.fields.longitude),
-        field('Altitude (m)', this.fields.elevation), field('Nord (°)', this.fields.rotation),
-      ),
-      h('div', { class: 'map-actions' },
-        pick,
-        ground,
+      h('div', { class: 'tool-row map-place' },
+        labelButton(this.placing ? 'close' : 'pin', this.placing ? 'Annuler' : georeference ? 'Déplacer d’un clic' : 'Placer d’un clic', () => this.pick(), { class: georeference || this.placing ? '' : 'primary', title: 'Le prochain clic sur la carte y centre la maquette, posée au sol' }),
         button('Cadrer', () => this.globe.flyTo(model.box, 1), { title: 'Voler jusqu’à la maquette' }),
-        fromFile ? button('Position du fichier', () => app.setGeoreference(fromFile), { title: 'Revenir à la position lue dans le fichier' }) : null,
-      ),
-      keysDetails,
-      h('p', { class: 'hint', text: 'Altitude au-dessus de la mer, comme dans l’IFC (le viewer convertit pour le globe, géoïde EGM96). Nord (°) : angle du nord vrai par rapport à l’axe Y du projet, sens horaire. « Au sol » pose la maquette sur le relief choisi. La position est enregistrée dans « Toutes les propriétés ». Cartes, relief mondial et bâtiments OpenStreetMap : gratuits, sans clé.' }),
+        georeference ? menu({ label: 'Autres actions sur la position', title: 'Autres actions', look: 'icon', items: [
+          { label: 'Poser au sol', summary: 'L’altitude devient celle du terrain', run: () => void this.placeOnGround() },
+          ...(fromFile ? [{ label: 'Reprendre la position du fichier', run: () => app.setGeoreference(fromFile) }] : []),
+        ] }) : null),
+      this.position,
+      field({ label: 'Fond de carte', control: select({ options: IMAGERY.map((item) => ({ value: item.id, label: item.label })), value: this.globe.imageryKind, onChange: (kind) => this.globe.setImagery(kind as ImageryKind) }) }),
+      field({ label: 'Relief', control: select({ options: TERRAINS.map((item) => ({ value: item.id, label: item.label, disabled: item.needsIon && !keys.ion })), value: this.globe.terrainKind, onChange: (kind) => this.globe.setTerrain(kind as TerrainKind) }) }),
+      checkbox({ label: 'Bâtiments voisins', look: 'switch', hint: 'OpenStreetMap, gratuit', checked: this.globe.osmBuildingsShown, onChange: (on) => this.globe.setOsmBuildings(on) }),
+      paid,
     );
+  }
+
+  /** Le prochain clic sur la carte pose la maquette ; un second appui sur le bouton y renonce. */
+  private pick(): void {
+    if (!this.globe.active) return;
+    this.placing = !this.placing;
+    this.render();
+    if (!this.placing) return this.globe.pickOnce(null);
+    this.globe.pickOnce(({ latitude, longitude, elevation }) => {
+      const { app } = this;
+      if (!this.placing) return;
+      this.placing = false;
+      if (!app.model) return;
+      const current = app.georeference;
+      app.setGeoreference({ latitude, longitude, elevation, origin: current?.origin ?? [0, 0, 0], trueNorth: current?.trueNorth ?? [0, 1], source: 'manuel' });
+      app.fitTo([...Array(app.model.count).keys()]);
+    });
   }
 }

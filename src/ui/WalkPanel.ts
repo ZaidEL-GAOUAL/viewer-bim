@@ -2,6 +2,8 @@ import type { Viewer } from '../engine/Viewer.ts';
 import { isTyping } from '../engine/WalkControls.ts';
 import { formatSpeed } from '../engine/walkMath.ts';
 import { button, h, stored } from './dom.ts';
+import { iconButton } from './icons.ts';
+import { checkbox } from './kit.ts';
 
 const HELP_KEY = 'viewer-bim.walk-help';
 /** Durée d'affichage de la vitesse après un coup de molette. */
@@ -9,27 +11,24 @@ const SPEED_SHOWN = 1400;
 
 /** Les touches de la visite : une ligne par geste. */
 const HELP: readonly [string[], string][] = [
-  [['Z', 'Q', 'S', 'D'], 'se déplacer (ou W A S D, flèches)'],
-  [['Maj'], 'courir (×3)'],
-  [['Glisser'], 'regarder autour'],
-  [['Molette'], 'vitesse de marche'],
-  [['E', 'Espace'], 'monter (sans gravité)'],
-  [['C'], 'descendre (sans gravité)'],
-  [['Double-clic'], 'se placer à cet endroit'],
-  [['Échap'], 'quitter la visite'],
+  [['Z', 'Q', 'S', 'D'], 'Avancer, ou les flèches'],
+  [['Maj'], 'Courir'],
+  [['Glisser'], 'Regarder autour'],
+  [['Molette'], 'Marcher plus ou moins vite'],
+  [['E', 'C'], 'Monter, descendre (sans gravité)'],
+  [['Double-clic'], 'Se placer à cet endroit'],
+  [['Échap'], 'Quitter'],
 ];
 
 /**
- * Bouton « Visite » de la barre d'outils et carte d'aide affichée pendant le mode visite : touches,
- * réglages Gravité et Collisions, vitesse de marche. Le moteur est dans `engine/WalkControls.ts`.
+ * Bouton « Visite » de la barre d'outils et carte affichée pendant la visite : gravité, collisions, touches, vitesse de marche. Le moteur est dans `engine/WalkControls.ts`.
  */
 export class WalkPanel {
   readonly button: HTMLButtonElement;
   readonly el: HTMLElement;
   private readonly viewer: Viewer;
   private readonly notify: (message: string) => void;
-  private readonly help: HTMLElement;
-  private readonly helpButton: HTMLButtonElement;
+  private readonly help: HTMLDetailsElement;
   private readonly gravity: HTMLInputElement;
   private readonly collisions: HTMLInputElement;
   private readonly speed: HTMLElement;
@@ -48,46 +47,34 @@ export class WalkPanel {
     });
 
     const toggle = (label: string, hint: string, change: (on: boolean) => void) => {
-      const input = h('input', { attrs: { type: 'checkbox' } });
-      input.addEventListener('change', () => change(input.checked));
+      const line = checkbox({ label, look: 'switch', onChange: change });
+      line.title = hint;
       // Après un clic de souris, le focus revient à la visite : Espace fait monter au lieu de recocher la case.
-      input.addEventListener('click', (event) => event.detail > 0 && input.blur());
-      return { input, label: h('label', { class: 'map-check', title: hint }, input, label) };
+      line.control.addEventListener('click', (event) => event.detail > 0 && line.control.blur());
+      return line;
     };
-    const gravity = toggle('Gravité', 'Les yeux restent à 1,70 m au-dessus du sol, on monte les marches. Décochée : vol libre (E / C pour monter et descendre).', (on) => walk.setGravity(on));
-    const collisions = toggle('Collisions', 'On s’arrête devant les murs au lieu de les traverser (une porte fermée est un mur : masquez-la ou décochez).', (on) => walk.setCollisions(on));
-    this.gravity = gravity.input;
-    this.collisions = collisions.input;
+    const gravity = toggle('Rester au sol', 'Les yeux à 1,70 m du sol, on monte les marches. Sinon, vol libre.', (on) => walk.setGravity(on));
+    const collisions = toggle('S’arrêter aux murs', 'Une porte fermée est un mur : masquez-la, ou traversez les murs.', (on) => walk.setCollisions(on));
+    this.gravity = gravity.control;
+    this.collisions = collisions.control;
 
-    this.helpButton = button('?', (event) => {
-      this.showHelp(this.help.hidden);
-      if (event.detail > 0) this.helpButton.blur();
-    }, {
-      class: 'walk-help-toggle',
-      title: 'Afficher ou masquer l’aide',
-      attrs: { 'aria-label': 'Afficher ou masquer l’aide de la visite', 'aria-expanded': 'true' },
+    const keys = h('dl', { class: 'walk-keys' });
+    for (const [names, text] of HELP) keys.append(h('dt', {}, ...names.map((key) => h('kbd', { text: key }))), h('dd', { text }));
+    this.help = h('details', { attrs: stored.get(HELP_KEY) === 'hidden' ? {} : { open: '' } }, h('summary', { text: 'Touches' }), keys);
+    const summary = this.help.firstElementChild as HTMLElement;
+    summary.addEventListener('click', (event) => {
+      stored.set(HELP_KEY, this.help.open ? 'hidden' : 'shown');
+      if (event.detail > 0) summary.blur();
     });
-    this.help = h('dl', { class: 'walk-keys' });
-    for (const [keys, text] of HELP) {
-      this.help.append(h('dt', {}, ...keys.map((key) => h('kbd', { text: key }))), h('dd', { text }));
-    }
 
-    const card = h('section', { class: 'card walk-card', attrs: { 'aria-label': 'Mode visite', 'data-walk-controls': '' } },
-      h('div', { class: 'card-head' },
-        h('h2', { class: 'card-title', text: 'Mode visite' }),
-        h('div', { class: 'walk-head-actions' },
-          this.helpButton,
-          button('Quitter', () => walk.exit(), { title: 'Quitter la visite et reprendre l’orbite (Échap)' }),
-        ),
-      ),
-      h('div', { class: 'walk-toggles' }, gravity.label, collisions.label),
+    const card = h('section', { class: 'card walk-card', attrs: { 'aria-label': 'Visite', 'data-walk-controls': '' } },
+      h('div', { class: 'card-head' }, h('h2', { class: 'card-title', text: 'Visite' }), iconButton('close', 'Quitter la visite', () => walk.exit(), 'Quitter la visite (Échap)')),
+      gravity, collisions,
       this.help,
     );
     this.speed = h('div', { class: 'walk-speed', attrs: { hidden: '', role: 'status' } });
     // Une couche transparente sur la vue : la carte en haut à droite, la vitesse en bas au centre.
     this.el = h('div', { class: 'walk-layer', attrs: { hidden: '' } }, card, this.speed);
-
-    this.showHelp(stored.get(HELP_KEY) !== 'hidden', false);
 
     // V : même raccourci pour entrer et sortir, sauf pendant une saisie de texte ou dans une boîte de dialogue.
     window.addEventListener('keydown', (event) => {
@@ -111,13 +98,6 @@ export class WalkPanel {
     const reason = walk.unavailable;
     if (reason) this.notify(reason);
     else walk.enter();
-  }
-
-  private showHelp(shown: boolean, remember = true): void {
-    this.help.hidden = !shown;
-    this.helpButton.setAttribute('aria-expanded', String(shown));
-    if (!remember) return;
-    stored.set(HELP_KEY, shown ? 'shown' : 'hidden');
   }
 
   private sync(): void {

@@ -3,7 +3,9 @@ import { PAPERS, SCALES, fitRect, frameOnScreen, nextPaperThatFits, parseScale, 
 import { integer, oneDecimal, s } from '../data/text.ts';
 import { viewHeld } from '../engine/capture.ts';
 import type { App } from './App.ts';
-import { button, clear, download, h, stored } from './dom.ts';
+import { clear, download, h, stored } from './dom.ts';
+import { labelButton } from './icons.ts';
+import { checkbox, field, progress, select } from './kit.ts';
 import { pdfName, previewPages, printToPdf, viewFacts, type PagePreview, type PrintPage, type PrintSettings } from './printJob.ts';
 
 const STORE_KEY = 'viewer-bim.print';
@@ -28,20 +30,14 @@ function remembered(): Remembered {
   }
 }
 
-const select = (label: string, options: readonly (readonly [string, string])[], value: string): HTMLSelectElement => {
-  const element = h('select', { attrs: { 'aria-label': label } }, ...options.map(([id, text]) => h('option', { text, attrs: { value: id } })));
-  element.value = value;
-  return element;
-};
-
 /**
- * Carte « Imprimer / PDF » : papier, orientation, mise à l'échelle, échelle (une vue en projection parallèle s'imprime à
+ * Carte « Plan PDF » : papier, orientation, mise à l'échelle, échelle (une vue en projection parallèle s'imprime à
  * l'échelle ; pour la vue actuelle, le cadre imprimé est dessiné sur la vue), résolution, titre du cartouche (retenu d'une fois
  * sur l'autre) et vues à imprimer, une page chacune, chacune avec sa vignette. Une vue en perspective est imprimée « non à
  * l'échelle » et le dit.
  */
 export class PrintDialog {
-  readonly label = 'Imprimer / PDF';
+  readonly label = 'Plan PDF';
   readonly el: HTMLElement;
   private readonly app: App;
   private readonly settings = remembered();
@@ -49,16 +45,18 @@ export class PrintDialog {
   private readonly orientation: HTMLSelectElement;
   private readonly fit: HTMLSelectElement;
   private readonly scale: HTMLSelectElement;
-  private readonly custom = h('input', { attrs: { type: 'text', placeholder: '1:75', 'aria-label': 'Échelle', hidden: '' } });
+  private readonly custom = h('input', { attrs: { type: 'text', placeholder: '1:75', 'aria-label': 'Votre échelle', hidden: '' } });
   private readonly dpi: HTMLSelectElement;
-  private readonly project = h('input', { attrs: { type: 'text', 'aria-label': 'Projet' } });
-  private readonly author = h('input', { attrs: { type: 'text', 'aria-label': 'Auteur' } });
+  private readonly project = h('input', { attrs: { type: 'text' } });
+  private readonly author = h('input', { attrs: { type: 'text' } });
   private readonly pages = h('div', { class: 'tool-checks' });
-  private readonly current = h('input', { attrs: { type: 'checkbox', checked: '' } });
+  private readonly currentLine = checkbox({ label: 'La vue affichée', checked: true });
+  private readonly current = this.currentLine.control;
+  /** L'échelle des autres vues : sans objet quand la maquette n'en a pas. */
+  private readonly fitField: HTMLElement;
   private readonly hint = h('p', { class: 'hint' });
-  private readonly progress = h('p', { class: 'hint' });
+  private readonly progress = progress({ label: 'Création du PDF', value: 0, onCancel: () => this.controller?.abort() });
   private readonly run: HTMLButtonElement;
-  private readonly cancel: HTMLButtonElement;
   private readonly layer = h('div', { class: 'print-layer' });
   private readonly frame = h('div', { class: 'print-frame', attrs: { hidden: '' } });
   private readonly previewList = h('div', { class: 'print-previews' });
@@ -76,21 +74,19 @@ export class PrintDialog {
   constructor(app: App) {
     this.app = app;
     const saved = this.settings;
-    this.paper = select('Papier', PAPERS.map((paper) => [paper, paper] as const), saved.paper);
-    this.orientation = select('Orientation', [['landscape', 'Paysage'], ['portrait', 'Portrait']], saved.landscape ? 'landscape' : 'portrait');
-    this.fit = select('Mise à l’échelle', [['fit', 'Ajuster à la page'], ['fixed', 'Échelle fixe']], saved.fit ? 'fit' : 'fixed');
-    this.fit.title = 'Ajuster : chaque vue cochée est centrée sur ce qu’elle montre, à la plus grande échelle qui tient. Échelle fixe : à l’échelle choisie. La vue actuelle garde votre cadrage et l’échelle choisie.';
-    this.scale = select('Échelle', [...SCALES.map((scale) => [String(scale), `1:${scale}`] as const), ['custom', 'Autre…']], SCALES.includes(Number(saved.scale)) ? saved.scale : 'custom');
+    this.paper = select({ options: PAPERS, value: saved.paper });
+    this.orientation = select({ options: [{ value: 'landscape', label: 'Paysage' }, { value: 'portrait', label: 'Portrait' }], value: saved.landscape ? 'landscape' : 'portrait' });
+    this.fit = select({ options: [{ value: 'fit', label: 'Au mieux dans la page' }, { value: 'fixed', label: 'La même que la vue affichée' }], value: saved.fit ? 'fit' : 'fixed' });
+    this.scale = select({ options: [...SCALES.map((scale) => ({ value: String(scale), label: `1:${scale}` })), { value: 'custom', label: 'Autre…' }], value: SCALES.includes(Number(saved.scale)) ? saved.scale : 'custom' });
     if (this.scale.value === 'custom') {
       this.custom.hidden = false;
       this.custom.value = saved.scale;
     }
-    this.dpi = select('Résolution', [['150', '150 dpi'], ['300', '300 dpi (fichier plus lourd)']], String(saved.dpi));
+    this.dpi = select({ options: [{ value: '150', label: 'Normale' }, { value: '300', label: 'Fine, plus lourd' }], value: String(saved.dpi) });
     this.project.value = saved.project;
     this.author.value = saved.author;
-    this.run = button('Créer le PDF', () => void this.print(), { class: 'primary' });
-    this.cancel = button('Annuler', () => this.controller?.abort());
-    this.cancel.hidden = true;
+    this.run = labelButton('print', 'Créer le PDF', () => void this.print(), { class: 'primary wide' });
+    this.progress.hidden = true;
     for (const element of [this.paper, this.orientation, this.fit, this.scale, this.dpi, this.custom, this.project, this.author, this.current]) {
       element.addEventListener('input', () => {
         this.custom.hidden = this.scale.value !== 'custom';
@@ -98,18 +94,15 @@ export class PrintDialog {
       });
     }
     this.el = h('section', { class: 'card tool-card', attrs: { hidden: '', 'aria-label': this.label } },
-      h('div', { class: 'card-head' }, h('h2', { class: 'card-title', text: this.label }),
-        button('×', () => this.toggle(false), { class: 'close-button', title: 'Fermer', attrs: { 'aria-label': 'Fermer l’impression' } })),
-      h('div', { class: 'tool-row' }, this.paper, this.orientation, this.dpi),
-      h('div', { class: 'tool-row' }, this.fit, this.scale, this.custom),
-      h('label', { class: 'tool-field' }, h('span', { class: 'field-label', text: 'Projet' }), this.project),
-      h('label', { class: 'tool-field' }, h('span', { class: 'field-label', text: 'Auteur' }), this.author),
-      h('p', { class: 'field-label', text: 'Pages' }),
-      this.pages,
+      h('div', { class: 'field-grid' },
+        field({ label: 'Papier', control: this.paper }), field({ label: 'Orientation', control: this.orientation }),
+        h('div', {}, field({ label: 'Échelle', control: this.scale }), this.custom), field({ label: 'Qualité', control: this.dpi })),
+      h('fieldset', { class: 'print-pages' }, h('legend', { class: 'field-label', text: 'Une page pour' }), this.pages),
+      this.fitField = field({ label: 'Échelle des autres vues', control: this.fit }),
       this.previewList,
       this.hint,
-      h('div', { class: 'dimensions-actions' }, this.cancel, this.run),
-      this.progress);
+      h('details', {}, h('summary', { text: 'Cartouche' }), h('div', { class: 'tool-block' }, field({ label: 'Projet', control: this.project }), field({ label: 'Auteur', control: this.author }))),
+      this.run, this.progress);
     // Le cadre imprimé, dessiné sur la vue : il suit la caméra.
     app.viewer.renderer.domElement.parentElement?.append(this.layer);
     this.layer.append(this.frame);
@@ -153,14 +146,13 @@ export class PrintDialog {
     this.views = views.map((view) => ({ label: view.name, view }));
     clear(this.pages);
     this.checks = [];
-    this.pages.append(h('label', { class: 'tool-check' }, this.current, h('span', { text: 'Vue actuelle' })));
+    this.pages.append(this.currentLine);
     for (const page of this.views) {
-      const box = h('input', { attrs: { type: 'checkbox' } });
-      box.checked = ticked.has(page.label);
-      box.addEventListener('input', () => this.sync());
-      this.checks.push(box);
-      this.pages.append(h('label', { class: 'tool-check' }, box, h('span', { text: page.label })));
+      const line = checkbox({ label: page.label, checked: ticked.has(page.label), onChange: () => this.sync() });
+      this.checks.push(line.control);
+      this.pages.append(line);
     }
+    this.fitField.hidden = this.views.length === 0;
     this.sync();
   }
 
@@ -173,7 +165,7 @@ export class PrintDialog {
   }
 
   private selected(): PrintPage[] {
-    const pages: PrintPage[] = this.current.checked ? [{ label: this.app.activeView?.name ?? 'Vue courante', view: null }] : [];
+    const pages: PrintPage[] = this.current.checked ? [{ label: this.app.activeView?.name ?? 'Vue affichée', view: null }] : [];
     return [...pages, ...this.views.filter((_, i) => this.checks[i]?.checked)];
   }
 
@@ -200,13 +192,13 @@ export class PrintDialog {
       const facts = viewFacts(app);
       if (facts.scaled) {
         const world = worldSize(sheet, settings.scale);
-        lines.push(`Le cadre montre ${oneDecimal.format(world.width)} × ${oneDecimal.format(world.height)} m à 1:${settings.scale}. Imprimez à 100 %, sans « ajuster à la page ».`);
+        lines.push(`Le cadre montre ${oneDecimal.format(world.width)} × ${oneDecimal.format(world.height)} m. À imprimer à 100 %, sans « ajuster à la page ».`);
         const next = nextPaperThatFits(sheet, settings.scale, facts.extent);
-        if (next === null) lines.push(`Le modèle (${integer.format(Math.ceil(facts.extent.width))} × ${integer.format(Math.ceil(facts.extent.height))} m) est trop grand pour cette échelle : choisissez-en une plus petite.`);
-        else if (next !== settings.paper) lines.push(`Le modèle entier (${integer.format(Math.ceil(facts.extent.width))} × ${integer.format(Math.ceil(facts.extent.height))} m) ne tient pas sur ${settings.paper} : essayez ${next}.`);
-      } else lines.push('Vue en perspective : elle est imprimée « non à l’échelle ».');
+        if (next === null) lines.push(`La maquette (${integer.format(Math.ceil(facts.extent.width))} × ${integer.format(Math.ceil(facts.extent.height))} m) est trop grande pour cette échelle : choisissez-en une plus petite.`);
+        else if (next !== settings.paper) lines.push(`La maquette entière (${integer.format(Math.ceil(facts.extent.width))} × ${integer.format(Math.ceil(facts.extent.height))} m) ne tient pas sur ${settings.paper} : essayez ${next}.`);
+      } else lines.push('La vue affichée est en perspective : elle sera notée « non à l’échelle ».');
       const sheetPixels = (sheet.frame.width * sheet.frame.height * (settings.dpi / 25.4) ** 2);
-      if (sheetPixels > BIG_IMAGE_PIXELS) lines.push('Grand format : la création peut durer plusieurs minutes et le PDF peser plusieurs dizaines de Mo.');
+      if (sheetPixels > BIG_IMAGE_PIXELS) lines.push('Grand format : comptez plusieurs minutes et un PDF de plusieurs dizaines de Mo.');
     }
     // Les pages dont l'aperçu dit qu'elles dépassent la feuille, et le premier papier où elles tiennent toutes.
     const over = pages.flatMap((page) => {
@@ -220,6 +212,7 @@ export class PrintDialog {
       lines.push(`${over.map((page) => `« ${page.label} »`).join(', ')} ${over.length > 1 ? 'dépassent' : 'dépasse'} la feuille à 1:${scale} : ${over.length} page${s(over.length)} sur ${pages.length}. ${advice}`);
     }
     this.hint.textContent = lines.join(' ');
+    this.hint.hidden = lines.length === 0;
     this.drawFrame();
   }
 
@@ -269,7 +262,7 @@ export class PrintDialog {
       const image = preview
         ? h('img', { attrs: { src: preview.url, alt: `Aperçu de « ${page.label} »` } })
         : h('div', { class: 'print-preview-pending', attrs: { style: `aspect-ratio: ${sheet.frame.width} / ${sheet.frame.height}` } });
-      this.previewList.append(h('figure', { class: 'print-preview' }, image, h('figcaption', { class: preview && (preview.empty || preview.overflow) ? 'warning' : '', text: `${page.label} · ${note}` })));
+      this.previewList.append(h('figure', { class: 'print-preview' }, image, h('figcaption', { class: preview && (preview.empty || preview.overflow) ? 'warning' : '', text: `${page.label}, ${note}` })));
     }
   }
 
@@ -294,8 +287,9 @@ export class PrintDialog {
     if (this.controller) return;
     const controller = this.controller = new AbortController();
     this.stopPreview();
-    this.run.disabled = true;
-    this.cancel.hidden = false;
+    this.run.hidden = true;
+    this.progress.hidden = false;
+    this.progress.set({ value: 0, detail: 'Préparation…' });
     this.drawFrame();
     try {
       // L'impression passe devant l'aperçu : la vignette en cours rend d'abord la main et la vue de l'utilisateur.
@@ -304,17 +298,17 @@ export class PrintDialog {
       const pages = this.selected();
       if (!valid || pages.length === 0) return;
       if (controller.signal.aborted) throw new DOMException('Impression interrompue.', 'AbortError');
-      const { blob, empty } = await printToPdf(app, settings, pages, (text, fraction) => { this.progress.textContent = `${text} (${Math.round(fraction * 100)} %)`; }, controller.signal);
+      const { blob, empty } = await printToPdf(app, settings, pages, (text, fraction) => this.progress.set({ value: fraction, detail: text }), controller.signal);
       download(blob, pdfName(app, pages));
       const n = empty.length;
-      app.toast(n === 0 ? 'PDF créé.' : `PDF créé. ${n} page${s(n)} vide${s(n)} : ${empty.join(', ')} — rien de visible dans ${n > 1 ? 'ces vues' : 'cette vue'}.`, n > 0);
+      app.toast(n === 0 ? 'PDF créé.' : `PDF créé. ${n} page${s(n)} vide${s(n)} : ${empty.join(', ')}. Rien n’est visible dans ${n > 1 ? 'ces vues' : 'cette vue'}.`, n > 0);
     } catch (error) {
-      if (isAbort(error)) app.toast('Impression annulée.');
+      if (isAbort(error)) app.toast('PDF arrêté.');
       else app.toast(error instanceof Error ? error.message : String(error), true);
     } finally {
       this.controller = null;
-      this.cancel.hidden = true;
-      this.progress.textContent = '';
+      this.run.hidden = false;
+      this.progress.hidden = true;
       this.refresh();
     }
   }

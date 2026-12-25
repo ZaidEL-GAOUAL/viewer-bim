@@ -98,7 +98,7 @@ export class ViewTools {
     const { app, options } = this, { tool } = app;
     const press = (control: HTMLElement, on: boolean) => control.setAttribute('aria-pressed', String(on));
     const measuring = MEASURES.find((item) => item.id === tool);
-    press(this.choose, tool === 'select');
+    press(this.choose, tool === 'select' && !options.sectionsShown() && !app.viewer.walk.active);
     press(this.measure, measuring !== undefined);
     press(this.cut, options.sectionsShown());
     press(this.flat, app.twoD);

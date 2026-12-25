@@ -9,14 +9,19 @@ import { VIEW_TOOLS, WRITE_TOOLS, answerFor, previewAnswer, previewWrite, type A
 import { runTool, type ToolContext, type ToolOutcome } from '../assistant/tools.ts';
 import type { App } from './App.ts';
 import { button, clear, h } from './dom.ts';
+import { iconButton } from './icons.ts';
+import { menu } from './kit.ts';
 import { AssistantSettings } from './AssistantSettings.ts';
 
-const SUGGESTIONS = [
-  'Résume ce modèle en quelques lignes.',
-  'Combien d’éléments par niveau ?',
-  'Quels éléments n’ont pas de matériau ?',
+/** Des demandes toutes faites ; `simple` : comprise sans service d'IA (voir intent.ts). */
+const SUGGESTIONS: readonly { text: string; simple?: boolean }[] = [
+  { text: 'Résume cette maquette en quelques lignes.' },
+  { text: 'Combien d’éléments par niveau ?', simple: true },
+  { text: 'Colorie les murs en rouge.', simple: true },
+  { text: 'Quels éléments n’ont pas de matériau ?' },
+  { text: 'Tout afficher.', simple: true },
 ];
-const COMMANDS_HELP = 'Exemples de commandes : « isole le niveau R+1 », « masque les portes », « colorie les murs en rouge », « combien d’éléments par niveau ? », « tout afficher », « annule ».';
+const COMMANDS_HELP = 'Par exemple : « isole le niveau R+1 », « masque les portes », « colorie les murs en rouge », « tout afficher », « annule ».';
 const COMMENT_CHARS = 500;
 
 /**
@@ -33,6 +38,7 @@ export class AssistantPanel {
   private readonly input: HTMLTextAreaElement;
   private readonly send: HTMLButtonElement;
   private readonly suggestions: HTMLElement;
+  private readonly fresh: HTMLButtonElement;
   private messages: Message[] = [];
   private busy: AbortController | null = null;
   private provider = '';
@@ -40,7 +46,6 @@ export class AssistantPanel {
   private unreachable = false;
   private api: ApiSettings | null = null;
   private readonly usage = new SessionUsage();
-  private readonly usageEl: HTMLElement;
   private readonly settings: AssistantSettings;
   /** Valeurs du modèle pour les commandes ; refait quand le modèle ou ses propriétés changent. */
   private index: ValueIndex | null = null;
@@ -56,16 +61,19 @@ export class AssistantPanel {
     this.status = h('p', { class: 'assistant-status' });
     this.log = h('div', { class: 'assistant-log', attrs: { 'aria-live': 'polite' } });
     this.suggestions = h('div', { class: 'assistant-suggestions' });
-    this.input = h('textarea', { attrs: { rows: '2', placeholder: 'Une commande (« isole le niveau R+1 ») ou une question sur le modèle…', 'aria-label': 'Message à l’assistant' } });
+    this.input = h('textarea', { attrs: { rows: '2', placeholder: 'Isole le niveau R+1…', 'aria-label': 'Message à l’assistant' } });
     this.input.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
         void this.submit();
       }
     });
-    this.send = button('Envoyer', () => void this.submit(), { title: 'Envoyer (Entrée)' });
-    const reset = button('Nouvelle conversation', () => this.reset(), { class: 'subtle' });
-    this.usageEl = h('p', { class: 'assistant-usage', attrs: { 'aria-live': 'polite' } });
+    this.send = iconButton('send', 'Envoyer', () => void this.submit(), 'Envoyer (Entrée)');
+    this.send.classList.add('primary');
+    this.fresh = button('Nouvelle conversation', () => this.reset(), { class: 'quiet' });
+    const more = menu({ label: 'Réglages de l’assistant', title: 'Réglages', look: 'icon', items: () => [
+      { label: 'Choisir le service d’IA…', summary: this.api ? this.provider : 'Celui du site, ou le vôtre', disabled: this.busy !== null, run: () => this.settings.open(this.usageLine()) },
+    ] });
     this.settings = new AssistantSettings((settings) => {
       this.api = settings;
       this.provider = settings ? `${new URL(settings.endpoint).hostname} (${settings.model})` : '';
@@ -75,19 +83,16 @@ export class AssistantPanel {
     });
 
     this.el = h('section', { class: 'panel assistant-panel' },
-      h('div', { class: 'assistant-header' }, this.status, reset),
-      this.usageEl,
-      this.settings.el,
+      h('div', { class: 'assistant-top' }, this.fresh),
       this.log,
       this.suggestions,
       h('div', { class: 'assistant-input' }, this.input, this.send),
-      h('p', { class: 'hint assistant-privacy', text: 'Les commandes s’exécutent dans le navigateur. Les autres questions, un résumé des propriétés et les résultats des recherches sont envoyés au service d’IA ; le fichier n’est jamais transmis en entier.' }),
+      h('div', { class: 'assistant-foot' }, this.status, this.url ? more : null),
     );
 
     app.on('model', () => { this.index = null; this.reset(); });
     app.on('metadata', () => { this.index = null; });
     this.reset();
-    this.syncUsage();
     void this.checkService();
   }
 
@@ -110,27 +115,30 @@ export class AssistantPanel {
   }
 
   private syncStatus(): void {
-    if (!this.app.model) {
-      this.status.textContent = 'Chargez un modèle pour utiliser l’assistant.';
-      this.status.classList.remove('warning');
-    } else if (!this.url) {
-      this.status.textContent = 'Sans service d’IA : commandes seulement.';
-      this.status.classList.remove('warning');
-    } else {
-      this.status.textContent = serviceLine(this.provider, this.unreachable && !this.api);
-      this.status.classList.toggle('warning', this.unreachable && !this.provider && !this.api);
-    }
-    this.status.title = COMMANDS_HELP;
-    this.settings.setBusy(this.busy !== null);
+    const lost = this.url !== '' && this.unreachable && !this.provider && !this.api;
+    this.status.textContent = !this.app.model ? 'Ouvrez une maquette pour utiliser l’assistant.'
+      : !this.url ? 'Sans service d’IA, il comprend les commandes simples.'
+      : lost ? 'Le service d’IA ne répond pas : seules les commandes simples marchent.'
+      : 'Vos questions partent au service d’IA, jamais le fichier entier.';
+    this.status.classList.toggle('warning', lost && this.app.model !== null);
+    this.status.title = this.url && !lost ? serviceLine(this.provider, false) : COMMANDS_HELP;
     this.input.disabled = !this.app.model;
     this.send.disabled = !this.app.model || this.busy !== null;
+    this.fresh.hidden = this.log.childElementCount === 0;
     this.suggestions.hidden = !this.app.model || this.log.childElementCount > 0;
+    if (this.suggestions.hidden) return;
+    this.suggestions.replaceChildren(h('p', { class: 'assistant-hello', text: 'Demandez en français ce que vous voulez voir ou savoir.' }),
+      ...SUGGESTIONS.filter((item) => item.simple || this.translator).map(({ text }) => button(text, () => {
+        this.input.value = text;
+        void this.submit();
+      })));
   }
 
-  private syncUsage(): void {
-    this.usageEl.textContent = `Jetons · Entrée ${this.usage.display('inputTokens')} · Sortie ${this.usage.display('outputTokens')} · Total ${this.usage.display('totalTokens')}`;
-    this.usageEl.title = 'Session de cet onglet, toutes conversations comprises. Compteurs communiqués par les fournisseurs ; « ? » signifie qu’un appel n’a pas communiqué ce compteur. Aucune estimation. Les commandes ne consomment aucun jeton.';
-    if (Object.values(this.usage.missing).some((count) => count > 0)) this.usageEl.append(h('span', { class: 'assistant-usage-unknown', text: ' ? : usage non communiqué, totaux incomplets.' }));
+  /** Ce que l'onglet a consommé, d'après les compteurs des fournisseurs ; « ? » : un appel ne l'a pas dit. */
+  private usageLine(): string {
+    const { usage } = this;
+    const partial = Object.values(usage.missing).some((count) => count > 0) ? ' « ? » : un appel n’a pas donné son compte, le total est incomplet.' : '';
+    return `Consommé dans cet onglet : ${usage.display('totalTokens')} jetons (${usage.display('inputTokens')} envoyés, ${usage.display('outputTokens')} reçus). Les commandes simples n’en consomment aucun.${partial}`;
   }
 
   private reset(): void {
@@ -141,13 +149,6 @@ export class AssistantPanel {
     this.viewUndo = null;
     this.lastUndo = null;
     clear(this.log);
-    clear(this.suggestions);
-    for (const text of SUGGESTIONS) {
-      this.suggestions.append(button(text, () => {
-        this.input.value = text;
-        void this.submit();
-      }, { class: 'chip' }));
-    }
     this.syncStatus();
   }
 
@@ -218,7 +219,7 @@ export class AssistantPanel {
       // On n'annule que sa propre étape : si d'autres modifications l'ont suivie, on le dit au lieu d'annuler la mauvaise.
       undo = () => {
         if (app.propertyEdits?.lastChange === step) app.undoProperties();
-        else this.line('note', 'D’autres modifications ont suivi : annulez-les d’abord avec le bouton « Annuler » des outils de vue.');
+        else this.line('note', 'D’autres modifications ont suivi : annulez-les d’abord avec Ctrl+Z.');
       };
     }
     if (!undo) { this.card(answer); return outcome; }
@@ -291,7 +292,7 @@ export class AssistantPanel {
     else if (parsed) this.runCommand(text, parsed);
     else if (this.translator) await this.translate(text);
     else {
-      this.line('note', `${this.url ? 'Service d’IA injoignable' : 'Pas de service d’IA'} : seules les commandes sont comprises. ${COMMANDS_HELP}`);
+      this.line('note', `${this.url ? 'Le service d’IA ne répond pas' : 'Pas de service d’IA'} : je ne comprends que les commandes simples. ${COMMANDS_HELP}`);
       if (this.url) void this.checkService();
     }
     this.syncStatus();
@@ -329,7 +330,7 @@ export class AssistantPanel {
           return step;
         },
         onProvider: (provider, model) => { this.provider = `${provider} (${model.replace(/^@cf\//, '')})`; },
-        onUsage: (usage) => { this.usage.add(usage); this.syncUsage(); },
+        onUsage: (usage) => this.usage.add(usage),
         isCurrent: context.isCurrent,
       }, controller.signal, this.api ?? undefined);
       if (this.busy !== controller) return;

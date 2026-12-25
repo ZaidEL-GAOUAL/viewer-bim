@@ -1,7 +1,9 @@
 import { combineMeasures, measureElement, type Dimensions, type ElementMeasure } from '../engine/dimensions.ts';
 import { formatArea, formatLength, formatVolume } from '../engine/Measure.ts';
 import type { App } from './App.ts';
-import { button, clear, h } from './dom.ts';
+import { clear, h } from './dom.ts';
+import { labelButton } from './icons.ts';
+import { emptyState } from './kit.ts';
 import { csvCell, decimal, integer } from '../data/text.ts';
 
 /** Au-delà, seule l'emprise de la sélection est donnée : le calcul ferait attendre. */
@@ -28,10 +30,6 @@ export class DimensionsCard {
     this.app = app;
     this.body = h('div', { class: 'dimensions-body' });
     this.el = h('section', { class: 'card dimensions-card', attrs: { hidden: '', 'aria-live': 'polite' } },
-      h('div', { class: 'card-head' },
-        h('h2', { class: 'card-title', text: 'Cotes' }),
-        button('×', () => app.setTool('select'), { class: 'close-button', title: 'Fermer les cotes', attrs: { 'aria-label': 'Fermer les cotes' } }),
-      ),
       this.body,
     );
     app.on('model', () => {
@@ -58,7 +56,7 @@ export class DimensionsCard {
     const model = app.model;
     const indices = [...app.selection];
     if (!model || indices.length === 0) {
-      this.body.append(h('p', { class: 'hint', text: 'Cliquez un élément dans la vue ou l’arborescence ; Ctrl, Cmd ou Maj + clic pour en ajouter.' }));
+      this.body.append(emptyState({ icon: 'dimensions', title: 'Choisissez un élément', text: 'Un clic sur la maquette donne ses cotes. Maj + clic en ajoute un autre.' }));
       return;
     }
 
@@ -69,7 +67,7 @@ export class DimensionsCard {
       this.body.append(
         h('p', { class: 'dimensions-title', text: `${integer.format(indices.length)} éléments` }),
         this.list([['Emprise X', formatLength(size.x)], ['Hauteur', formatLength(size.y)], ['Emprise Z', formatLength(size.z)]]),
-        h('p', { class: 'hint', text: 'Sélection trop grande pour la surface et le volume : seule l’emprise est donnée.' }),
+        h('p', { class: 'hint', text: 'Trop d’éléments pour calculer la surface et le volume : seule l’emprise est donnée.' }),
       );
       return;
     }
@@ -81,34 +79,34 @@ export class DimensionsCard {
     }
     const total = combineMeasures(measured.map((item) => item.measure));
     if (!total) {
-      this.body.append(h('p', { class: 'hint', text: 'Aucune géométrie dans la sélection.' }));
+      this.body.append(h('p', { class: 'hint', text: 'Rien à mesurer : ces éléments n’ont pas de volume.' }));
       return;
     }
 
     const single = indices.length === 1;
     this.body.append(h('p', { class: 'dimensions-title', text: single ? app.elementLabel(indices[0]) : `Ensemble de ${integer.format(indices.length)} éléments` }));
-    this.body.append(this.list(this.rows(total, !single)));
+    this.body.append(this.list(this.rows(total)));
     if (!single) this.body.append(this.details(measured));
 
-    const notes = ['Longueur et largeur : rectangle minimal au sol, quelle que soit l’orientation.'];
-    if (!single) notes.push('Ensemble : emprise commune, surfaces et volumes additionnés.');
-    if (!total.closed) notes.push('« approx. » : maillage non fermé, surface et volume approchés.');
-    if (measured.length < indices.length) notes.push(`${integer.format(indices.length - measured.length)} élément(s) sans géométrie ignoré(s).`);
+    const notes = ['Longueur et largeur : le plus petit rectangle au sol qui contient l’élément.'];
+    if (!single) notes.push('L’ensemble : emprise commune, surfaces et volumes additionnés.');
+    if (!total.closed) notes.push('« environ » : le volume n’est pas fermé, le calcul est approché.');
+    if (measured.length < indices.length) notes.push(`${integer.format(indices.length - measured.length)} sans volume, non mesuré${indices.length - measured.length > 1 ? 's' : ''}.`);
     this.body.append(h('p', { class: 'hint', text: notes.join(' ') }));
 
     this.table = this.tsv(measured, total, single);
-    const copy = button('Copier le tableau', () => void this.copy(copy), { title: 'Copier les cotes (une ligne par élément) pour un tableur' });
+    const copy = labelButton('copy', 'Copier le tableau', () => void this.copy(copy), { title: 'Une ligne par élément, à coller dans un tableur' });
     this.body.append(h('div', { class: 'dimensions-actions' }, copy));
   }
 
-  private rows(dims: Dimensions, group: boolean): [string, string][] {
-    const approx = dims.closed ? '' : ' (approx.)';
+  private rows(dims: Dimensions): [string, string][] {
+    const approx = dims.closed ? '' : ' environ';
     return [
       ['Longueur', formatLength(dims.length)],
       ['Largeur', formatLength(dims.width)],
       ['Hauteur', formatLength(dims.height)],
-      [group ? 'Surface (somme)' : 'Surface', formatArea(dims.area) + approx],
-      [group ? 'Volume (somme)' : 'Volume', formatVolume(dims.volume) + approx],
+      ['Surface', formatArea(dims.area) + approx],
+      ['Volume', formatVolume(dims.volume) + approx],
     ];
   }
 
@@ -123,9 +121,9 @@ export class DimensionsCard {
     const list = h('ol', { class: 'dimensions-list' });
     for (const { index, measure } of measured.slice(0, MAX_ROWS)) {
       const dims = combineMeasures([measure])!;
-      const approx = dims.closed ? '' : ' ~';
+      const approx = dims.closed ? '' : ' environ';
       const name = this.app.elementLabel(index);
-      const line = `${formatLength(dims.length)} × ${formatLength(dims.width)} × ${formatLength(dims.height)} · ${formatArea(dims.area)}${approx} · ${formatVolume(dims.volume)}${approx}`;
+      const line = `${formatLength(dims.length)} × ${formatLength(dims.width)} × ${formatLength(dims.height)}, ${formatArea(dims.area)}${approx}, ${formatVolume(dims.volume)}${approx}`;
       const row = h('button', { class: 'dimensions-row', title: `Cadrer « ${name} »`, attrs: { type: 'button' } },
         h('span', { class: 'dimensions-name', text: name }),
         h('span', { class: 'dimensions-values', text: line }),
@@ -133,7 +131,7 @@ export class DimensionsCard {
       row.addEventListener('click', () => this.app.fitTo([index]));
       list.append(h('li', {}, row));
     }
-    const wrap = h('div', { class: 'dimensions-details' }, h('p', { class: 'dimensions-caption', text: 'Par élément : longueur × largeur × hauteur · surface · volume' }), list);
+    const wrap = h('div', { class: 'dimensions-details' }, h('p', { class: 'dimensions-caption', text: 'Longueur × largeur × hauteur, surface, volume' }), list);
     if (measured.length > MAX_ROWS) wrap.append(h('p', { class: 'hint', text: `… et ${integer.format(measured.length - MAX_ROWS)} autres, présents dans le tableau copié.` }));
     return wrap;
   }
@@ -153,10 +151,10 @@ export class DimensionsCard {
   private async copy(trigger: HTMLButtonElement): Promise<void> {
     try {
       await navigator.clipboard.writeText(this.table);
-      trigger.textContent = 'Copié';
+      trigger.lastChild!.textContent = 'Copié';
     } catch {
-      trigger.textContent = 'Copie impossible';
+      trigger.lastChild!.textContent = 'Copie impossible';
     }
-    window.setTimeout(() => (trigger.textContent = 'Copier le tableau'), 1500);
+    window.setTimeout(() => (trigger.lastChild!.textContent = 'Copier le tableau'), 1500);
   }
 }

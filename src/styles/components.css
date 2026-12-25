@@ -208,7 +208,7 @@ button[aria-busy='true']::before { content: ''; display: inline-block; width: 12
 .dialog[open] { display: flex; }
 .dialog-s { width: min(440px, calc(100vw - 24px)); }
 .dialog-l { width: min(760px, calc(100vw - 24px)); }
-.dialog::backdrop, .apple-preview::backdrop, .schedule-dialog::backdrop { background: var(--scrim); }
+.dialog::backdrop, .apple-preview::backdrop { background: var(--scrim); }
 .dialog-form { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; margin: 0; }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) var(--space-4) 0 var(--space-6); }
 .dialog-title { margin: 0; font-size: var(--size-xl); font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; }

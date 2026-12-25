@@ -3,11 +3,13 @@ import type { App } from './App.ts';
 import { IN_PROGRESS_HEX } from '../engine/elementState.ts';
 import type { Model } from '../engine/Model.ts';
 import { button, download, h } from './dom.ts';
+import { icon, iconButton, labelButton } from './icons.ts';
+import { dialog, field, menu, select } from './kit.ts';
 import { integer, s } from '../data/text.ts';
 import './schedule-panel.css';
 import { buildScheduleTree, collectTaskElements, visibleScheduleRows, type ScheduleTree } from '../data/scheduleTree.ts';
 
-const ROW = 28;
+const ROW = 32;
 const STATUS = ['Hors planning', 'À venir', 'En cours', 'Terminé'];
 const dateLabel = (day: number) => new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(day * DAY_MS));
 
@@ -15,25 +17,25 @@ const dateLabel = (day: number) => new Intl.DateTimeFormat('fr-FR', { day: '2-di
 export class SchedulePanel {
   readonly el: HTMLElement;
   private readonly app: App;
-  private readonly toggle: HTMLButtonElement;
   private readonly body = h('div', { class: 'schedule-body', attrs: { hidden: '' } });
-  private readonly title = h('span', { class: 'schedule-title', text: 'Relier un planning à la maquette' });
+  private readonly title = h('h2', { class: 'schedule-title', text: 'Planning' });
   private readonly input = h('input', { attrs: { type: 'file', accept: '.json,application/json', hidden: '' } });
   private readonly summary = h('p', { class: 'schedule-summary' });
-  private readonly empty = h('p', { class: 'schedule-empty', text: 'Importez un planning JSON séparé, ou choisissez les propriétés qui contiennent les dates de début et de fin. La maquette reste en lecture seule.' });
+  private readonly empty: HTMLElement;
   private readonly controls = h('div', { class: 'schedule-controls', attrs: { hidden: '' } });
   private readonly play: HTMLButtonElement;
   private readonly date = h('input', { attrs: { type: 'date', 'aria-label': 'Date de simulation' } });
   private readonly slider = h('input', { attrs: { type: 'range', step: '1', 'aria-label': 'Date du planning' } });
-  private readonly speed = h('select', { attrs: { 'aria-label': 'Vitesse de lecture' } });
-  private readonly context = h('input', { attrs: { type: 'checkbox' } });
+  private readonly speed = select({ label: 'Vitesse de lecture', value: '7', options: [{ value: '1', label: '1 jour par seconde' }, { value: '7', label: '1 semaine par seconde' }, { value: '30', label: '1 mois par seconde' }] });
+  /** Les éléments sans tâche restent montrés. */
+  private context = true;
   private readonly gantt = h('div', { class: 'schedule-gantt', attrs: { hidden: '' } });
   private readonly ticks = h('div', { class: 'schedule-ticks' });
   private readonly scroll = h('div', { class: 'schedule-scroll', attrs: { role: 'region', 'aria-label': 'Tâches du planning', tabindex: '0' } });
   private readonly rows = h('div', { class: 'schedule-rows' });
   private readonly cursor = h('div', { class: 'schedule-cursor', attrs: { 'aria-hidden': 'true' } });
   private readonly example: HTMLButtonElement;
-  private readonly exportButton: HTMLButtonElement;
+  private readonly more: HTMLElement;
   private compiled: CompiledSchedule | null = null;
   private model: Model | null = null;
   private source = '';
@@ -57,44 +59,49 @@ export class SchedulePanel {
 
   constructor(app: App) {
     this.app = app;
-    this.toggle = button('▤ Planning 4D', () => this.setOpen(this.body.hidden), { attrs: { 'aria-expanded': 'false' } });
-    this.play = button('▶ Lire', () => this.timer ? this.pause() : this.start(), { attrs: { 'aria-label': 'Lire le planning' } });
-    this.context.checked = true;
+    this.play = labelButton('play', 'Lire', () => this.timer ? this.pause() : this.start(), { class: 'primary schedule-play' });
     this.reducedMotion.addEventListener('change', () => {
       if (this.reducedMotion.matches) { this.stopFade(); this.applyDay(); }
     });
-    this.context.addEventListener('change', () => this.applyDay());
     this.date.addEventListener('change', () => {
       try { this.seek(parseScheduleDate(this.date.value)); } catch { this.date.value = formatScheduleDate(this.day); }
     });
     this.slider.addEventListener('input', () => this.seek(Number(this.slider.value)));
-    for (const n of [1, 7, 30]) this.speed.append(h('option', { text: `${n} jour${s(n)}/s`, attrs: { value: String(n) } }));
-    this.speed.value = '7';
     this.input.addEventListener('change', () => {
       const file = this.input.files?.[0]; this.input.value = '';
       if (file) void this.readFile(file);
     });
-    this.example = button('Planning d’exemple', () => void this.loadExample(), { title: 'Dates fictives pour le petit bâtiment de démonstration' });
+    this.example = button('Essayer avec un exemple', () => void this.loadExample(), { class: 'quiet', title: 'Des dates fictives, pour le petit bâtiment de démonstration' });
     this.example.hidden = true;
-    this.exportButton = button('Enregistrer le planning', () => this.download(), { title: 'Télécharger le planning, ou un exemple de structure si aucun planning n’est chargé' });
-    const actions = h('div', { class: 'schedule-actions' },
-      button('Importer un planning…', () => this.input.click()),
-      button('Depuis les métadonnées…', () => this.mapMetadata()),
-      this.example, this.exportButton,
-      button('Retirer le planning', () => this.clear(), { class: 'subtle' }),
-    );
-    this.controls.append(this.play,
-      button('↤', () => this.seek(this.minimum), { title: 'Revenir au début', attrs: { 'aria-label': 'Début du planning' } }),
-      this.date, this.slider, this.speed,
-      h('label', {}, this.context, 'Objets hors planning'),
-    );
+    const sources = [
+      { label: 'Importer un planning…', summary: 'Un fichier .json', run: () => this.input.click() },
+      { label: 'Lire les dates de la maquette…', summary: 'Deux propriétés donnent le début et la fin', run: () => this.mapMetadata() },
+    ];
+    this.empty = h('div', { class: 'schedule-empty' },
+      h('p', { text: 'Reliez les tâches du chantier aux éléments : la maquette se construit au fil des dates.' }),
+      h('div', { class: 'tool-row' },
+        labelButton('folder', 'Importer un planning…', () => this.input.click(), { class: 'primary', title: 'Un fichier .json' }),
+        button('Lire les dates de la maquette…', () => this.mapMetadata(), { title: 'Deux propriétés donnent le début et la fin' }),
+        this.example,
+        button('Enregistrer un modèle de fichier', () => this.download(), { class: 'quiet', title: 'Un planning d’exemple à remplir' })));
+    this.controls.append(this.play, iconButton('start', 'Revenir au début', () => this.seek(this.minimum)),
+      this.date, this.slider, this.speed);
+    this.more = menu({ label: 'Autres actions du planning', title: 'Autres actions', look: 'icon', items: () => [
+      ...(this.compiled ? [
+        { label: 'Montrer les éléments sans tâche', checked: this.context, run: () => { this.context = !this.context; this.applyDay(); } },
+        { label: 'Voir les liens avec la maquette…', run: () => this.showLinks() },
+        { label: 'Enregistrer le planning', run: () => this.download() },
+        { heading: 'Changer de planning' },
+      ] : []),
+      ...sources,
+      ...(this.compiled ? [{ label: 'Retirer le planning', danger: true, run: () => this.clear() }] : []),
+    ] });
     this.scroll.append(this.ticks, this.rows, this.cursor);
     this.scroll.addEventListener('scroll', () => this.renderRows());
     this.gantt.append(this.scroll);
-    this.body.append(actions, this.empty, this.summary, this.controls, this.gantt,
-      h('p', { class: 'schedule-legend', text: 'Prévision de construction · À venir : masqué · En cours : orange · Terminé : couleurs habituelles. Les filtres manuels restent prioritaires.' }));
+    this.body.append(this.empty, this.controls, this.summary, this.gantt);
     this.el = h('section', { class: 'schedule-panel', attrs: { 'aria-label': 'Planning 4D' } },
-      h('div', { class: 'schedule-heading' }, this.toggle, this.title), this.body, this.input);
+      h('div', { class: 'schedule-heading' }, this.title, this.more, iconButton('close', 'Fermer le planning', () => this.setOpen(false))), this.body, this.input);
     this.el.style.setProperty('--schedule-in-progress', IN_PROGRESS_HEX);
     new ResizeObserver(() => this.renderRows()).observe(this.scroll);
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause(); });
@@ -139,7 +146,7 @@ export class SchedulePanel {
       const response = await fetch(`${import.meta.env.BASE_URL}samples/demo-planning.json`);
       if (!response.ok) throw new Error('Planning d’exemple indisponible.');
       const data: unknown = await response.json();
-      if (ticket === this.ticket && model === this.app.model) this.loadJson(data, 'Exemple — dates fictives');
+      if (ticket === this.ticket && model === this.app.model) this.loadJson(data, 'Exemple, dates fictives');
     } catch (error) { if (ticket === this.ticket) this.app.toast(String(error), true); }
   }
 
@@ -151,7 +158,6 @@ export class SchedulePanel {
 
   private setOpen(open: boolean): void {
     this.body.hidden = !open;
-    this.toggle.setAttribute('aria-expanded', String(open));
     if (!open) { this.pause(); this.stopFade(); this.app.model?.state.setSchedule(null); this.app.viewer.invalidate(); }
     else { this.applyDay(); this.renderRows(); }
   }
@@ -196,7 +202,7 @@ export class SchedulePanel {
     if (this.day >= this.maximum) this.day = this.minimum;
     this.elapsed = 0; this.lastTick = performance.now();
     this.applyDay();
-    this.play.textContent = 'Ⅱ Pause'; this.play.setAttribute('aria-label', 'Mettre le planning en pause');
+    this.play.replaceChildren(icon('pause'), 'Pause');
     this.timer = window.setInterval(() => {
       const now = performance.now();
       this.elapsed += (now - this.lastTick) / 1000 * Number(this.speed.value); this.lastTick = now;
@@ -209,7 +215,7 @@ export class SchedulePanel {
 
   private pause(): void {
     window.clearInterval(this.timer); this.timer = 0;
-    this.play.textContent = '▶ Lire'; this.play.setAttribute('aria-label', 'Lire le planning');
+    this.play.replaceChildren(icon('play'), 'Lire');
   }
 
   private stopFade(): void {
@@ -232,7 +238,7 @@ export class SchedulePanel {
     if (!this.compiled || this.bindingError) return;
     const state = evaluateSchedule(this.compiled, this.day, this.frame); this.frame = state;
     this.taskState = state.tasks;
-    if (!this.context.checked) for (let i = 0; i < state.elements.length; i++) if (state.elements[i] === 0) state.elements[i] = 1;
+    if (!this.context) for (let i = 0; i < state.elements.length; i++) if (state.elements[i] === 0) state.elements[i] = 1;
     this.app.model?.state.setSchedule(!this.body.hidden ? state.elements : null, { animate: animate && !this.reducedMotion.matches, nowMs: performance.now() });
     this.animateFade();
     this.app.viewer.invalidate();
@@ -241,15 +247,15 @@ export class SchedulePanel {
     this.cursor.style.left = `calc(var(--task-width) + (100% - var(--task-width)) * ${(this.day - this.minimum) / (this.maximum - this.minimum + 1)})`;
     for (const [index, row] of this.visibleRows) {
       row.dataset.status = String(this.taskState[index]);
-      const { task } = this.compiled.tasks[index];
-      row.title = `${task.name} · ${task.start} → ${task.end} · ${STATUS[this.taskState[index]]}`;
+      row.title = this.describe(index);
     }
   }
 
   private render(): void {
     const compiled = this.compiled;
-    this.empty.hidden = !!compiled; this.controls.hidden = this.gantt.hidden = !compiled;
-    this.title.textContent = compiled ? compiled.schedule.name || this.source : 'Relier un planning à la maquette';
+    this.more.hidden = !compiled;
+    this.empty.hidden = !!compiled; this.controls.hidden = this.gantt.hidden = this.summary.hidden = !compiled;
+    this.title.textContent = compiled ? compiled.schedule.name || this.source : 'Planning';
     for (const control of [this.play, this.date, this.slider]) control.disabled = !!this.bindingError;
     this.summary.replaceChildren(); this.rows.replaceChildren(); this.visibleRows.clear();
     if (!compiled) return;
@@ -257,12 +263,14 @@ export class SchedulePanel {
     const { report } = compiled;
     this.tree = buildScheduleTree(compiled.tasks);
     const groups = this.tree.children.size, tasks = compiled.tasks.length - groups;
-    const info = `${integer.format(tasks)} tâche${s(tasks)}${groups ? ` · ${integer.format(groups)} groupe${s(groups)}` : ''} · ${integer.format(report.linkedElementCount)} objet${report.linkedElementCount > 1 ? 's liés' : ' lié'} · ${integer.format(report.unlinkedElementCount)} hors planning`;
-    this.summary.append(info, ' ', button('Détail des liaisons', () => this.showLinks(), { class: 'subtle' }));
+    const swatch = (status: number, text: string) => h('span', { class: 'schedule-key', attrs: { 'data-status': String(status) } }, text);
+    this.summary.append(
+      h('span', { text: `${integer.format(tasks)} tâche${s(tasks)}${groups ? ` en ${integer.format(groups)} groupe${s(groups)}` : ''}, ${integer.format(report.linkedElementCount)} élément${report.linkedElementCount > 1 ? 's reliés' : ' relié'}, ${integer.format(report.unlinkedElementCount)} sans tâche` }),
+      swatch(1, 'À venir, masqué'), swatch(2, 'En cours'), swatch(3, 'Terminé'));
     if (this.metadataNote) this.summary.append(h('span', { text: this.metadataNote }));
     this.date.min = formatScheduleDate(this.minimum); this.date.max = formatScheduleDate(this.maximum);
     this.slider.min = String(this.minimum); this.slider.max = String(this.maximum);
-    this.ticks.replaceChildren(h('span', { class: 'schedule-tick-label', text: 'Tâche · objets liés' }));
+    this.ticks.replaceChildren(h('span', { class: 'schedule-tick-label', text: 'Tâche' }));
     const scale = h('div', { class: 'schedule-scale' });
     const days = new Set(Array.from({ length: 5 }, (_, i) => Math.round(this.minimum + i / 4 * (this.maximum - this.minimum))));
     for (const day of days) scale.append(h('span', { text: dateLabel(day), attrs: { style: `left:${(day - this.minimum) / (this.maximum - this.minimum + 1) * 100}%` } }));
@@ -290,69 +298,80 @@ export class SchedulePanel {
     for (let at = start; at < end; at++) {
       const { index, depth, hasChildren } = this.order[at], { task, startDay, endDay, elements } = this.compiled.tasks[index];
       const descendants = this.tree.descendantTaskCounts[index];
-      const label = hasChildren ? `${task.name} · ${descendants} sous-tâche${s(descendants)}` : `${task.name} · ${elements.length} objet${s(elements.length)}`;
+      const count = hasChildren ? `${descendants} tâche${s(descendants)}` : `${elements.length} élément${s(elements.length)}`;
       const row = h('div', { class: `schedule-row${hasChildren ? ' schedule-group' : ''}${this.selectedTask === index ? ' selected' : ''}`, attrs: { style: `top:${at * ROW}px` } });
       const select = button('', () => {
         if (this.bindingError) return;
         this.selectedTask = index; this.seek(startDay);
         this.app.select(hasChildren ? collectTaskElements(this.tree, this.compiled!.tasks, index) : elements, 'panel'); this.renderRows();
-      }, { class: 'schedule-row-select', attrs: { 'aria-label': label, 'aria-pressed': String(this.selectedTask === index) } });
-      row.title = `${task.name} · ${task.start} → ${task.end} · ${STATUS[this.taskState[index]]}`;
+      }, { class: 'schedule-row-select', attrs: { 'aria-label': `${task.name}, ${count}`, 'aria-pressed': String(this.selectedTask === index) } });
+      row.title = this.describe(index);
       select.disabled = !!this.bindingError;
       row.dataset.status = String(this.taskState[index]);
-      select.append(h('span', { class: 'schedule-task-name', text: label, attrs: { style: `padding-left:${30 + Math.min(depth, 10) * 12}px` } }),
+      select.append(h('span', { class: 'schedule-task-name', attrs: { style: `padding-left:${32 + Math.min(depth, 10) * 14}px` } }, h('span', { text: task.name }), h('span', { class: 'count', text: count })),
         h('span', { class: 'schedule-track' }, h('span', { class: 'schedule-bar', attrs: { style: `left:${(startDay - this.minimum) / duration * 100}%;width:${(endDay - startDay + 1) / duration * 100}%` } })));
       row.append(select);
-      if (hasChildren) row.append(button(this.collapsed.has(task.id) ? '▸' : '▾', () => {
-        if (this.collapsed.has(task.id)) this.collapsed.delete(task.id); else this.collapsed.add(task.id);
-        this.layoutRows(); this.renderRows();
-        this.visibleRows.get(index)?.querySelector<HTMLButtonElement>('.schedule-expand')?.focus({ preventScroll: true });
-      }, { class: 'schedule-expand', attrs: { 'aria-label': `${this.collapsed.has(task.id) ? 'Déplier' : 'Replier'} ${task.name}`, 'aria-expanded': String(!this.collapsed.has(task.id)), style: `left:${6 + Math.min(depth, 10) * 12}px` } }));
+      if (hasChildren) {
+        const folded = this.collapsed.has(task.id);
+        const expand = iconButton('next', `${folded ? 'Déplier' : 'Replier'} ${task.name}`, () => {
+          if (folded) this.collapsed.delete(task.id); else this.collapsed.add(task.id);
+          this.layoutRows(); this.renderRows();
+          this.visibleRows.get(index)?.querySelector<HTMLButtonElement>('.schedule-expand')?.focus({ preventScroll: true });
+        });
+        expand.classList.add('schedule-expand');
+        expand.setAttribute('aria-expanded', String(!folded));
+        expand.style.left = `${4 + Math.min(depth, 10) * 14}px`;
+        row.append(expand);
+      }
       this.rows.append(row); this.visibleRows.set(index, row);
     }
   }
 
-  private dialog(title: string): { dialog: HTMLDialogElement; body: HTMLElement } {
-    const dialog = h('dialog', { class: 'schedule-dialog', attrs: { 'aria-label': title } });
-    const body = h('div', { class: 'schedule-dialog-body' });
-    dialog.append(h('div', { class: 'schedule-dialog-title' }, h('h3', { text: title }), button('×', () => dialog.close(), { attrs: { 'aria-label': 'Fermer' } })), body);
-    dialog.addEventListener('close', () => dialog.remove()); this.el.append(dialog); dialog.showModal();
-    return { dialog, body };
+  /** La bulle d'une tâche : son nom, ses dates, où elle en est. */
+  private describe(index: number): string {
+    const { task, startDay, endDay } = this.compiled!.tasks[index];
+    return `${task.name}, du ${dateLabel(startDay)} au ${dateLabel(endDay)} : ${STATUS[this.taskState[index]].toLowerCase()}`;
   }
 
   private showLinks(): void {
     if (!this.compiled) return;
-    const { body } = this.dialog('Liaisons du planning');
     const { report } = this.compiled;
-    body.append(h('p', { text: `${report.linkedElementCount} objets liés ; ${report.unlinkedElementCount} sans tâche. ${report.multipleTaskElementCount} objets ont plusieurs tâches : ils restent visibles entre deux phases.` }));
-    if (report.unlinkedTaskIds.length) body.append(h('p', { text: `Tâches sans objet lié : ${report.unlinkedTaskIds.slice(0, 100).join(', ')}${report.unlinkedTaskIds.length > 100 ? '…' : ''}` }));
-    if (report.unknownElementIds.length) body.append(h('p', { text: `Identifiants introuvables (${report.unknownElementIds.length}) : ${report.unknownElementIds.slice(0, 100).join(', ')}${report.unknownElementIds.length > 100 ? '…' : ''}` }));
-    if (!this.app.model) body.append(h('p', { text: 'Chargez la maquette pour résoudre les liaisons.' }));
-    body.append(h('p', { text: 'Les identifiants doivent correspondre exactement aux IDs du modèle. Une liaison par propriété utilise la valeur indiquée, sans déduction à partir du nom des objets. Les tâches parentes organisent le planning ; elles n’héritent pas des objets des enfants.' }));
+    const some = (ids: readonly string[]) => `${ids.slice(0, 100).join(', ')}${ids.length > 100 ? '…' : ''}`;
+    const line = (title: string, text: string) => h('div', {}, h('h3', { class: 'block-title', text: title }), h('p', { class: 'hint', text }));
+    dialog({
+      title: 'Liens avec la maquette',
+      text: this.app.model ? `${integer.format(report.linkedElementCount)} éléments reliés à une tâche, ${integer.format(report.unlinkedElementCount)} sans tâche. ${integer.format(report.multipleTaskElementCount)} éléments ont plusieurs tâches : ils restent visibles entre deux.` : 'Ouvrez la maquette pour voir ses liens avec le planning.',
+      body: [
+        report.unlinkedTaskIds.length ? line('Tâches sans élément', some(report.unlinkedTaskIds)) : null,
+        report.unknownElementIds.length ? line(`Identifiants introuvables dans la maquette (${integer.format(report.unknownElementIds.length)})`, some(report.unknownElementIds)) : null,
+        h('p', { class: 'hint', text: 'Un élément se relie par son identifiant exact, ou par la valeur d’une propriété. Une tâche qui en contient d’autres les range ; elle ne reprend pas leurs éléments.' }),
+      ],
+      actions: [{ label: 'Fermer', primary: true }],
+    });
   }
 
   private mappingNotice(report: ReturnType<typeof scheduleFromMetadata>['report']): string {
-    return `${report.missingDateIds.length} objets sans dates · ${report.invalidDateIds.length} dates invalides · ${report.missingTaskIdIds.length} codes tâche absents · ${report.conflictingTaskIds.length} tâches aux dates contradictoires (exclues).`;
+    const parts = ([[report.missingDateIds.length, 'éléments sans dates'], [report.invalidDateIds.length, 'dates invalides'], [report.missingTaskIdIds.length, 'éléments sans code de tâche'], [report.conflictingTaskIds.length, 'tâches écartées, dates contradictoires']] as const).filter(([count]) => count > 0);
+    return parts.map(([count, what]) => `${integer.format(count)} ${what}`).join(', ');
   }
 
   private mapMetadata(): void {
-    if (!this.app.model || !this.app.store.paths.length) { this.app.toast('Chargez une maquette avec ses métadonnées pour choisir les dates.'); return; }
-    const { dialog, body } = this.dialog('Planning depuis les métadonnées');
-    const choose = (label: string, optional = false) => {
-      const select = h('select', { attrs: { 'aria-label': label } }, h('option', { text: optional ? 'Un objet par tâche' : 'Choisir une propriété…', attrs: { value: '' } }));
-      for (const path of this.app.store.paths) select.append(h('option', { text: path, attrs: { value: path } }));
-      body.append(h('label', {}, label, select)); return select;
-    };
-    body.append(h('p', { text: 'Choisissez les dates prévues au format AAAA-MM-JJ. Aucun nom de propriété n’est imposé. Le planning créé peut être téléchargé séparément.' }));
-    const start = choose('Propriété de début'), end = choose('Propriété de fin'), id = choose('Code tâche (facultatif)', true);
-    const notice = h('p', { class: 'hint', attrs: { role: 'status' } });
-    body.append(notice, button('Créer le planning', () => {
-      if (!start.value || !end.value) { notice.textContent = 'Choisissez une propriété de début et de fin.'; return; }
-      try {
-        this.fromMetadata({ startProperty: start.value, endProperty: end.value, ...(id.value ? { taskIdProperty: id.value } : {}) });
-        dialog.close();
-      } catch (error) { notice.textContent = error instanceof Error ? error.message : String(error); }
-    }, { class: 'primary' }));
+    if (!this.app.model || !this.app.store.paths.length) { this.app.toast('Ouvrez une maquette et ses propriétés pour choisir les dates.'); return; }
+    const { paths } = this.app.store;
+    const start = field({ label: 'Début de la tâche', control: select({ options: paths, empty: 'Choisir une propriété…' }) });
+    const end = field({ label: 'Fin de la tâche', control: select({ options: paths, empty: 'Choisir une propriété…' }) });
+    const id = field({ label: 'Code de la tâche', optional: true, control: select({ options: paths, empty: 'Une tâche par élément' }), hint: 'Les éléments de même code forment une seule tâche.' });
+    dialog({
+      title: 'Planning depuis la maquette', text: 'Choisissez les propriétés qui portent les dates, écrites AAAA-MM-JJ.', body: [start, end, id],
+      actions: [{ label: 'Annuler' }, { label: 'Créer le planning', primary: true, run: () => {
+        for (const property of [start, end]) if (!property.control.value) {
+          property.setError('Choisissez une propriété.');
+          property.control.focus();
+          return false;
+        }
+        this.fromMetadata({ startProperty: start.control.value, endProperty: end.control.value, ...(id.control.value ? { taskIdProperty: id.control.value } : {}) });
+      } }],
+    });
   }
 
   /**
@@ -374,10 +393,10 @@ export class SchedulePanel {
 
   /** Opens the planning built from date properties, kept in sync with later edits. Returns the task count. */
   fromMetadata(mapping: MetadataScheduleOptions): number {
-    if (!this.app.model) throw new Error('Chargez une maquette pour créer le planning.');
+    if (!this.app.model) throw new Error('Ouvrez une maquette pour créer le planning.');
     const result = scheduleFromMetadata(this.app.model.keys, this.app.store, mapping);
     if (!result.schedule) throw new Error(`Aucune tâche utilisable. ${this.mappingNotice(result.report)}`);
-    this.loadJson(result.schedule, 'Dates des métadonnées'); this.metadataMapping = mapping; this.metadataNote = this.mappingNotice(result.report);
+    this.loadJson(result.schedule, 'Dates de la maquette'); this.metadataMapping = mapping; this.metadataNote = this.mappingNotice(result.report);
     this.render();
     return result.schedule.tasks.length;
   }

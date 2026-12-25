@@ -181,7 +181,7 @@ export type Menu = HTMLElement & { readonly trigger: HTMLButtonElement };
 
 /** Un bouton qui ouvre une courte liste d'actions. Flèches, Début, Fin et Échap au clavier ; un clic ailleurs la referme. */
 export function menu({ label, title = label, items, look = 'button', icon: glyph, bare = false }: MenuOptions): Menu {
-  const trigger = h('button', { class: look === 'icon' ? 'icon-button' : bare ? '' : `menu-trigger${look === 'quiet' ? ' quiet' : ''}`, title, attrs: { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' } },
+  const trigger = h('button', { class: look === 'icon' ? 'icon-button' : `${bare ? '' : 'menu-trigger'}${look === 'quiet' ? ' quiet' : ''}`.trim(), title, attrs: { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' } },
     look === 'icon' ? icon(glyph ?? 'more') : null, look !== 'icon' && glyph ? icon(glyph) : null, look !== 'icon' ? h('span', { class: 'menu-label', text: label }) : null, look !== 'icon' && !bare ? icon('chevron') : null);
   if (look === 'icon') trigger.setAttribute('aria-label', label);
   // `popover` met la liste au-dessus de tout, sans être coupée par une barre ou un tableau qui défile.
@@ -232,7 +232,7 @@ export function menu({ label, title = label, items, look = 'button', icon: glyph
   const place = () => {
     const at = trigger.getBoundingClientRect(), { innerWidth: width, innerHeight: height } = window, gap = 4, edge = 8;
     const below = height - at.bottom - gap - edge, above = at.top - gap - edge;
-    const up = below < Math.min(list.scrollHeight, 240) && above > below;
+    const up = below < list.scrollHeight && above > below;
     list.style.maxHeight = `${Math.max(96, up ? above : below)}px`;
     const left = at.left + at.width / 2 > width / 2 ? at.right - list.offsetWidth : at.left;
     list.style.left = `${Math.max(edge, Math.min(left, width - edge - list.offsetWidth))}px`;

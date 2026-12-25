@@ -8,6 +8,8 @@ import type { Model } from '../engine/Model.ts';
 import { runSliced } from '../engine/sliced.ts';
 import type { App } from './App.ts';
 import { button, clear, h } from './dom.ts';
+import { icon, iconButton, labelButton } from './icons.ts';
+import { checkbox, dialog, emptyState, field } from './kit.ts';
 import { holdDrawingView } from './SplitPanel.ts';
 
 type Footprint = [number, number][] | null;
@@ -44,10 +46,13 @@ export class ZonesPanel {
   readonly el: HTMLElement;
   private readonly app: App;
   private readonly list = h('div', { class: 'views-list' });
-  private readonly property = h('input', { attrs: { type: 'text', value: 'Zone', 'aria-label': 'Propriété à écrire' } });
+  private readonly property = h('input', { attrs: { type: 'text', value: 'Zone' } });
   private readonly draw: HTMLButtonElement;
   private readonly assign: HTMLButtonElement;
-  private readonly snap = h('input', { attrs: { type: 'checkbox', checked: '' } });
+  private readonly snapLine = checkbox({ label: 'S’accrocher aux sommets et aux arêtes', look: 'switch', checked: true, hint: 'Alt tenu : sans accrochage' });
+  private readonly snap = this.snapLine.control;
+  /** Ce qui n'a de sens qu'avec des zones. */
+  private readonly ranging: HTMLElement;
   private readonly sentence = h('p', { class: 'split-sentence', attrs: { hidden: '' } });
   private readonly report = h('p', { class: 'hint', attrs: { role: 'status' } });
   /** Rétablit la vue d'avant le tracé ; null hors du tracé. */
@@ -60,19 +65,16 @@ export class ZonesPanel {
 
   constructor(app: App) {
     this.app = app;
-    this.draw = button('Dessiner une zone', () => void (this.restoreView ? this.stopDrawing() : this.startDrawing()), { attrs: { 'aria-pressed': 'false' }, title: 'La vue passe de dessus ; la vue d’avant revient à la fin du tracé' });
-    this.assign = button('Ranger les éléments', () => void this.run(), { class: 'primary', title: 'La sélection, ou à défaut tout ce qui est affiché' });
+    this.draw = labelButton('plus', 'Dessiner une zone', () => void (this.restoreView ? this.stopDrawing() : this.startDrawing()), { class: 'wide', title: 'La vue passe de dessus ; la vue d’avant revient à la fin du tracé' });
+    this.assign = button('Ranger les éléments', () => void this.run(), { class: 'primary wide', title: 'Les éléments choisis, ou à défaut tout ce qui est affiché' });
     this.snap.addEventListener('change', () => (app.sketch.snap = this.snap.checked));
     this.el = h('section', { class: 'card tool-card', attrs: { hidden: '', 'aria-label': this.label } },
-      h('div', { class: 'card-head' }, h('h2', { class: 'card-title', text: this.label }),
-        button('×', () => this.toggle(false), { class: 'close-button', title: 'Fermer', attrs: { 'aria-label': 'Fermer les zones' } })),
-      this.sentence,
-      h('div', { class: 'tool-row' }, this.draw, h('label', { class: 'tool-check', title: 'Le curseur s’accroche aux sommets, milieux et arêtes ; Alt tenu : sans aimant' }, this.snap, 'Aimanter')),
+      this.sentence, this.snapLine, this.draw,
       this.list,
-      h('label', { class: 'tool-field' }, h('span', { class: 'field-label', text: 'Propriété' }), this.property),
-      h('div', { class: 'dimensions-actions' }, this.assign),
+      this.ranging = h('div', { class: 'tool-block' },
+        field({ label: 'Écrire le nom de la zone dans', control: this.property, hint: 'Chaque élément va à la zone qui couvre la plus grande part de son emprise au sol.' }),
+        this.assign),
       this.report,
-      h('p', { class: 'hint', text: 'Chaque élément va à la zone qui couvre la plus grande part de son emprise au sol ; hors de toute zone, il n’est pas modifié. Les zones s’enregistrent avec « Enregistrer mes modifications » et « Toutes les propriétés » (groupe Exporter).' }),
     );
     let model = app.model;
     app.on('model', () => {
@@ -104,18 +106,21 @@ export class ZonesPanel {
   private render(): void {
     const { app } = this;
     const drawing = this.restoreView !== null;
-    this.draw.textContent = drawing ? 'Terminer le tracé' : 'Dessiner une zone';
-    this.draw.setAttribute('aria-pressed', String(drawing));
+    const some = app.zones.length > 0;
+    this.draw.replaceChildren(icon(drawing ? 'check' : 'plus'), drawing ? 'Terminer le tracé' : some ? 'Dessiner une autre zone' : 'Dessiner une zone');
+    this.draw.classList.toggle('primary', drawing || !some);
+    this.snapLine.hidden = !drawing;
+    this.ranging.hidden = drawing || !some;
     this.draw.disabled = !app.model;
     this.sentence.hidden = !drawing;
-    this.sentence.textContent = 'Cliquez les sommets de la zone dans la vue, puis le premier point (ou Entrée) pour la fermer. Les éléments qu’elle prendra se teintent.';
+    this.sentence.textContent = 'Cliquez les sommets de la zone, puis le premier point pour la fermer. Les éléments qu’elle prendra se colorent.';
     this.assign.disabled = !app.model || app.zones.length === 0;
     clear(this.list);
-    if (app.zones.length === 0) this.list.append(h('p', { class: 'hint', text: 'Aucune zone.' }));
+    if (!some && !drawing) this.list.append(emptyState({ icon: 'area', title: 'Aucune zone', text: 'Dessinez les zones du chantier en plan : chaque élément reçoit le nom de la sienne.' }));
     app.zones.forEach((zone, index) => {
       const note = drawing && this.hulls ? plural(this.counts[index] ?? 0, 'élément') : plural(zone.points.length, 'sommet');
       const item = h('div', { class: 'view-item' }, h('span', { class: 'view-name', text: zone.name }), h('span', { class: 'view-note', text: note }));
-      this.list.append(h('div', { class: 'view-row' }, item, button('×', () => app.setZones(app.zones.filter((_, i) => i !== index)), { class: 'view-action', title: `Supprimer la zone « ${zone.name} »`, attrs: { 'aria-label': `Supprimer la zone ${zone.name}` } })));
+      this.list.append(h('div', { class: 'view-row' }, item, iconButton('trash', `Supprimer la zone ${zone.name}`, () => app.setZones(app.zones.filter((_, i) => i !== index)))));
     });
   }
 
@@ -148,17 +153,29 @@ export class ZonesPanel {
     sketch.shapes = this.shapes();
     sketch.onChange = () => this.preview();
     sketch.onPolygon = (points) => {
-      const name = window.prompt('Nom de la zone', `Zone ${app.zones.length + 1}`)?.trim();
-      if (!name) return;
-      const offset = model.offset.toArray();
-      const zone: Zone = { name, points: points.map((point) => toModelPoint(point.toArray(), offset)) };
-      app.setZones([...app.zones, zone]);
-      sketch.shapes = this.shapes();
+      const offset = model.offset.toArray(), shape = points.map((point) => toModelPoint(point.toArray(), offset));
+      const input = field({ label: 'Nom de la zone', value: `Zone ${app.zones.length + 1}` });
+      dialog({
+        title: 'Nommer la zone', size: 's', body: [input],
+        actions: [{ label: 'Abandonner ce tracé' }, { label: 'Ajouter la zone', primary: true, run: () => {
+          const name = input.control.value.trim();
+          if (!name) {
+            input.setError('Donnez un nom à la zone.');
+            input.control.focus();
+            return false;
+          }
+          if (app.model !== model) return;
+          const zone: Zone = { name, points: shape };
+          app.setZones([...app.zones, zone]);
+          if (this.restoreView) sketch.shapes = this.shapes();
+        } }],
+      });
+      input.control.select();
     };
     app.setTool('sketch');
     const controller = (this.computing = new AbortController());
     try {
-      const hulls = await footprints(model, indices, (progress) => (this.report.textContent = `Calcul des emprises pour l’aperçu… ${Math.round(progress * 100)} %`), controller.signal);
+      const hulls = await footprints(model, indices, (progress) => (this.report.textContent = `Préparation de l’aperçu… ${Math.round(progress * 100)} %`), controller.signal);
       if (this.computing !== controller) return;
       this.hulls = hulls;
       this.report.textContent = '';
@@ -219,16 +236,16 @@ export class ZonesPanel {
     const path = toPropertyPath(this.property.value);
     if (!model || !path) return;
     if (!app.store.isEditable(path)) {
-      this.report.textContent = `« ${path} » est verrouillée par le fichier.`;
+      this.report.textContent = `« ${path} » vient du fichier et ne peut pas changer : choisissez un autre nom.`;
       return;
     }
     const indices = this.targets(model);
     const keys = indices.map((index) => model.keys[index]);
     this.assign.disabled = true;
     try {
-      const hulls = await footprints(model, indices, (progress) => (this.report.textContent = `Calcul des emprises… ${Math.round(progress * 100)} %`));
+      const hulls = await footprints(model, indices, (progress) => (this.report.textContent = `Calcul… ${Math.round(progress * 100)} %`));
       if (model !== app.model || indices.some((index, k) => model.keys[index] !== keys[k])) {
-        this.report.textContent = 'Le modèle a changé pendant le calcul : relancez-le.';
+        this.report.textContent = 'La maquette a changé pendant le calcul : recommencez.';
         return;
       }
       const offset = model.offset.toArray();
@@ -242,7 +259,7 @@ export class ZonesPanel {
       });
       if (updates.length > 0) app.editProperties(updates);
       const outside = assigned.filter((zone) => zone < 0).length;
-      this.report.textContent = `${plural(updates.length, 'élément rangé', 'éléments rangés')} dans « ${path} »${outside ? `, ${integer.format(outside)} hors de toute zone` : ''}.${updates.length ? ' « Annuler » revient en arrière en une fois.' : ''}`;
+      this.report.textContent = `${plural(updates.length, 'élément rangé', 'éléments rangés')} dans « ${path} »${outside ? `, ${integer.format(outside)} hors de toute zone` : ''}.${updates.length ? ' Ctrl+Z annule tout d’un coup.' : ''}`;
     } catch (error) {
       this.report.textContent = error instanceof Error ? error.message : String(error);
     } finally {

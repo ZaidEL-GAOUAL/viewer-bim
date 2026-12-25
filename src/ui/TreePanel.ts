@@ -1,4 +1,5 @@
 import { emptyState } from './kit.ts';
+import { eyeButton } from './eye.ts';
 import { icon } from './icons.ts';
 import { buildTree, groupingProperties, suggestGrouping, type TreeGroup } from '../data/grouping.ts';
 import type { App } from './App.ts';
@@ -250,7 +251,7 @@ export class TreePanel {
   private createGroup(group: TreeGroup, depth: number): GroupView {
     const caret = button('', () => this.toggle(view), { class: 'caret', attrs: { 'aria-label': 'Déplier' } });
     caret.append(icon('next'));
-    const eye = this.createEye(() => {
+    const eye = eyeButton(() => {
       const hide = eye.dataset.state !== 'off';
       this.app.setVisible(group.elements, !hide);
     });
@@ -273,7 +274,7 @@ export class TreePanel {
 
   private createLeaf(index: number, depth: number): LeafRow {
     const { app } = this;
-    const eye = this.createEye(() => app.setVisible([index], eye.dataset.state === 'off'));
+    const eye = eyeButton(() => app.setVisible([index], eye.dataset.state === 'off'));
     const row = h('div', { class: 'row leaf', attrs: { role: 'treeitem', style: `--depth:${depth}` } },
       h('span', { class: 'row-label', text: app.elementLabel(index) }), eye,
     );
@@ -286,15 +287,6 @@ export class TreePanel {
       app.fitTo([index]);
     });
     return { row, eye };
-  }
-
-  private createEye(onClick: () => void): HTMLButtonElement {
-    const eye = button('', onClick, { class: 'eye', title: 'Afficher ou masquer', attrs: { 'data-state': 'on', 'aria-label': 'Afficher ou masquer' } });
-    const [on, off] = [icon('eye'), icon('mask')];
-    on.classList.add('eye-on');
-    off.classList.add('eye-off');
-    eye.append(on, off);
-    return eye;
   }
 
   private toggle(view: GroupView, open = view.body.hidden, depth = Number(view.row.style.getPropertyValue('--depth'))): void {
