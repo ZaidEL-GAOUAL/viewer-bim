@@ -131,7 +131,7 @@ export class RequirementsPanel {
     });
     if (this.failures.length > 0) {
       this.results.append(h('div', { class: 'dimensions-actions' },
-        button(`Créer des observations (${integer.format(failing.size)})`, () => this.observations(), { title: 'Une observation par élément en défaut, avec la liste de ce qui manque (suivi de chantier)' }),
+        button(`Créer des observations (${integer.format(failing.size)})`, () => this.observations(), { title: 'Une observation par élément en défaut, avec la liste de ce qui manque (suivi de chantier)', attrs: { 'data-module': 'chantier' } }),
         button('Exporter en CSV', () => {
           const csv = failuresCsv(this.failures, this.rules, model.keys, (i) => app.elementLabel(i));
           download(new Blob(['﻿', csv], { type: 'text/csv' }), 'proprietes-requises.csv');
