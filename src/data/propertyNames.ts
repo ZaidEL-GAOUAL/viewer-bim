@@ -142,6 +142,9 @@ export function resolveProperty(required: string, side: 'revit' | 'ifc', availab
   return { matches, known: true, names: [required], compare };
 }
 
+/** Les chemins IFC que la table connaît pour une classe (« Wall » : « Pset_WallCommon / FireRating »…). */
+export const usualPaths = (className: string): string[] => ENTRIES.flatMap(({ ifc }) => ifc).filter((path) => path.includes(PATH_SEP) && !lastSegment(path).includes('*')).map((path) => path.replace('*', className));
+
 /** La propriété qui correspond le mieux, ou null. */
 export function matchProperty(required: string, side: 'revit' | 'ifc', available: readonly string[], custom: readonly NamePair[]): string | null {
   return resolveProperty(required, side, available, custom).matches[0]?.path ?? null;
@@ -149,12 +152,18 @@ export function matchProperty(required: string, side: 'revit' | 'ifc', available
 
 // --- Valeurs ---------------------------------------------------------------------------------------------------------------------
 
-/** Une valeur à comparer : `si` si elle est déjà ramenée au mètre, `unit` si le nom de sa propriété dit son unité. */
+/**
+ * Une valeur à comparer : `si` si elle est déjà ramenée au système international, `unit` si le nom de sa propriété dit son unité,
+ * `items` si la propriété a plusieurs valeurs.
+ */
 export interface Comparable {
   value: PropValue;
   kind?: string;
   si?: number;
   unit?: string;
+  items?: readonly Comparable[];
+  /** La valeur est là mais ne peut pas être comparée : pourquoi. */
+  opaque?: string;
 }
 
 const TRUE_WORDS = new Set(['oui', 'vrai', 'true', 'yes', '.t.', 't']);
@@ -180,7 +189,7 @@ interface Measure {
 }
 
 /** Un nombre, seul ou suivi de son unité (« 1 234,5 », « 200 mm »), ou rien si c'est un texte. */
-function measure({ value, kind, si, unit }: Comparable): Measure | undefined {
+export function measure({ value, kind, si, unit }: Comparable): Measure | undefined {
   if (typeof value === 'boolean' || value === null) return undefined;
   let number: number, own = unitEntry(unit);
   if (typeof value === 'number') number = value;
@@ -211,6 +220,9 @@ function textKey(value: PropValue): string {
     .replace(/[\s\u00a0\u202f_\-–—]+/g, ' ')
     .replace(/(?<=\p{L}) (?=\d)|(?<=\d) (?=\p{L})/gu, '').trim();
 }
+
+/** Deux textes sont-ils le même, écrit autrement ? */
+export const sameText = (a: PropValue, b: PropValue): boolean => textKey(a) === textKey(b);
 
 /** `unit` : les nombres ne diffèrent que d'une puissance de dix et l'unité de l'un n'est pas connue ; rien n'est prouvé. */
 export type Verdict = 'same' | 'different' | 'unit';

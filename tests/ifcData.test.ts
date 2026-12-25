@@ -190,3 +190,49 @@ test('ce qui n’est pas un IFC lisible est refusé avec une phrase', async () =
   Object.defineProperty(huge, 'size', { value: MAX_IFC_DATA_BYTES + 5e8 });
   await refuse(huge, /1,5 Go/);
 });
+
+test('toute mesure dont l’unité est écrite est ramenée au système international ; sans unité écrite, rien n’est supposé', async () => {
+  const wall = "#20=IFCWALL('0mur000000000000000001',$,'Mur',$,$,$,$,'1',.STANDARD.);\n#30=IFCRELDEFINESBYPROPERTIES('0rel000000000000000001',$,$,$,(#20),#31);";
+  const units = `#2=IFCUNITASSIGNMENT((#3,#4,#5,#6,#7,#8,#10,#13));
+#6=IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.);
+#7=IFCSIUNIT(*,.POWERUNIT.,.KILO.,.WATT.);
+#8=IFCSIUNIT(*,.THERMODYNAMICTEMPERATUREUNIT.,$,.DEGREE_CELSIUS.);
+#10=IFCDERIVEDUNIT((#11,#12,#14),.THERMALTRANSMITTANCEUNIT.,$,$);
+#11=IFCDERIVEDUNITELEMENT(#7,1);
+#12=IFCDERIVEDUNITELEMENT(#3,-2);
+#13=IFCDERIVEDUNIT((#15,#16),.MASSDENSITYUNIT.,$,$);
+#14=IFCDERIVEDUNITELEMENT(#8,-1);
+#15=IFCDERIVEDUNITELEMENT(#6,1);
+#16=IFCDERIVEDUNITELEMENT(#17,-3);
+#17=IFCSIUNIT(*,.LENGTHUNIT.,.DECI.,.METRE.);`;
+  const values = ['IFCPOWERMEASURE(1.5)', 'IFCTHERMODYNAMICTEMPERATUREMEASURE(20.)', 'IFCTHERMALTRANSMITTANCEMEASURE(2.E-10)', 'IFCMASSDENSITYMEASURE(2.4)', 'IFCMASSMEASURE(12.)', 'IFCPRESSUREMEASURE(5.)', 'IFCREAL(5.)', 'IFCRATIOMEASURE(0.5)', "IFCLABEL('5')"];
+  const text = file(`${wall}\n#31=IFCPROPERTYSET('0set000000000000000001',$,'Mesures',$,(${values.map((_, i) => `#${40 + i}`).join()}));\n${values.map((value, i) => `#${40 + i}=IFCPROPERTYSINGLEVALUE('v${i}',$,${value},$);`).join('\n')}`).replace(/#2=IFCUNITASSIGNMENT.*\n/, `${units}\n`);
+  const data = await readIfcData(bytes(text));
+  const read = data.columns(values.map((_, i) => `Mesures / v${i}`)).map((column) => column.values[column.codes[0] - 1]);
+  assert.deepEqual(read, [
+    { value: 1.5, kind: 'power', si: 1500 }, { value: 20, kind: 'thermodynamictemperature', si: 293.15 }, { value: 2e-10, kind: 'thermaltransmittance', si: 0.2 },
+    { value: 2.4, kind: 'massdensity', si: 2400 }, { value: 12, kind: 'mass', si: 12 }, { value: 5, kind: 'pressure' }, { value: 5 }, { value: 0.5 }, { value: '5' },
+  ]);
+});
+
+test('une propriété à plusieurs valeurs garde chacune d’elles ; un matériau, ses couches et leurs catégories ; un élément, la présence de ses jeux', async () => {
+  const data = await readIfcData(bytes(file(`#20=IFCWALL('0mur000000000000000001',$,'Mur',$,$,$,$,'1',.STANDARD.);
+#21=IFCWALL('0mur000000000000000002',$,'Mur 2',$,$,$,$,'2',.STANDARD.);
+#30=IFCRELDEFINESBYPROPERTIES('0rel000000000000000001',$,$,$,(#20),#31);
+#31=IFCPROPERTYSET('0set000000000000000001',$,'Jeu',$,(#32,#33));
+#32=IFCPROPERTYENUMERATEDVALUE('Etat',$,(IFCLABEL('NEW'),IFCLABEL('A, B')),$);
+#33=IFCPROPERTYLISTVALUE('Longueurs',$,(IFCLENGTHMEASURE(200.),IFCLENGTHMEASURE(300.)),$);
+#40=IFCRELASSOCIATESMATERIAL('0rel000000000000000002',$,$,$,(#20),#41);
+#41=IFCMATERIALLAYERSET((#42),'Paroi',$);
+#42=IFCMATERIALLAYER(#43,200.,$,'Porteur',$,'LoadBearing',$);
+#43=IFCMATERIAL('C25/30',$,'concrete');`)));
+  const read = (path: string) => {
+    const [column] = data.columns([path]);
+    return [...column.codes].map((code) => (code ? column.values[code - 1] : undefined));
+  };
+  assert.deepEqual(read('Jeu / Etat')[0], { value: 'NEW, A, B', items: [{ value: 'NEW' }, { value: 'A, B' }] });
+  assert.deepEqual(read('Jeu / Longueurs')[0]!.items, [{ value: 200, kind: 'length', si: 0.2 }, { value: 300, kind: 'length', si: 0.3 }]);
+  assert.equal(read('Matériaux')[0]!.value, 'C25/30');
+  assert.deepEqual(read('Matériaux')[0]!.items!.map(({ value }) => value).sort(), ['C25/30', 'LoadBearing', 'Paroi', 'Porteur', 'concrete']);
+  assert.deepEqual(read('Jeu / ').map((value) => value !== undefined), [true, false]);
+});
