@@ -178,7 +178,7 @@ Every tool of the rail belongs to a module. Three levels, from widest to narrowe
 
 Company type (architecture firm, engineering firm, contractor, trade, owner, industry) pre-fills the modules
 when the company is created. These presets are our judgement, not a finding of the research: they are data in
-one file, easy to correct, and the activity log will show which tools each profile really opens.
+one file and easy to correct. Which tools a person opens is not recorded.
 
 Modules that involve the server (AI, storage, Chantier) are also refused by the server when off.
 
@@ -237,6 +237,28 @@ current notice that files are sent to no server becomes: opening is local; savin
 When someone deletes their account, the date-stamping trigger puts back their identifier on their organisation, so
 the row points to an account that no longer exists. No name or e-mail remains. A small migration fixes the
 trigger and cleans such rows; it applies to the Supabase site too, when the owner chooses to run it.
+
+## Decisions taken while planning
+
+- **Public site.** Improvements that need no server (delivery check, design system, interface fixes, Excel export) go to
+  the public site too. Accounts and storage stay behind a build setting that is off there. Nothing goes to `main`, which
+  publishes the site, without the owner's go-ahead.
+- **Delivery check.** The list of required values comes from an IDS file, a typed list or a short starter list to edit. An
+  unknown name correspondence is reported as unknown, never as missing. On the Revit side the wording is "absent or
+  empty", because the reader cannot tell them apart.
+- **Companies.** A person can create one company. More need the server's administrator, so limits cannot be bypassed.
+  A personal space has 1 GB and no AI.
+- **Approval without e-mail.** The administrator vouches for the address, and sees what access is already waiting for it.
+- **Leaving.** Projects and files belong to the company and stay. Activity keeps the action; the name becomes "Compte
+  supprimé".
+- **Saved changes.** One shared set per version, written by editors, refused if someone saved in between. Observations are
+  never in it: they live in the database with their own access rules.
+- **AI.** The open project decides which company pays; without a project, the company chosen in the account. Visitors and
+  project guests from outside have none. "Off" for a company also closes personal keys while working in it.
+- **Addresses.** `localhost` and a public domain work out of the box. An office network needs a certificate: the server's
+  own (`DOMAIN` plus `HTTPS=interne`) or the company's. Over plain HTTP, browsers block functions the app needs.
+- **Landing page.** Indexable when `DOMAIN` is set; `INDEXATION=non` turns it off. The publisher's legal identity comes from
+  settings and is never invented.
 
 ## Order of work
 
