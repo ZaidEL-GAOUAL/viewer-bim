@@ -94,7 +94,7 @@ Le viewer les réunit avec celles du JSON :
   retiré et la valeur reste vide) ;
 - sans fichier JSON, ou pour un élément absent du JSON, seules les propriétés du GLB s'affichent.
 
-Les JSON complets exportés par le viewer (« JSON ↓ ») portent `"propertiesMode": "replace"`. Pour les identifiants
+Les JSON complets exportés par le viewer (« Toutes les propriétés ») portent `"propertiesMode": "replace"`. Pour les identifiants
 présents, leurs propriétés remplacent celles embarquées dans le modèle : une propriété supprimée
 ne réapparaît donc pas à la réouverture. Les éléments absents gardent leurs propriétés d’origine.
 Les anciens JSON et les fichiers complémentaires sans ce marqueur conservent la fusion décrite
@@ -111,13 +111,13 @@ champ : texte, nombre, booléen ou date selon la valeur en place. Une valeur mod
 pour la ranger dans une catégorie. Une saisie garde le type de la propriété : un nombre reste un
 nombre (« 12,5 » avec la virgule française est lu), un booléen un booléen (« oui », « non ») ; une
 valeur qui ne se convertit pas est refusée avec un message. Une propriété nouvelle prend le type
-que le texte a l'air d'avoir. Une valeur différente du fichier d'origine est marquée, « ↺ » y
+que le texte a l'air d'avoir. Une valeur différente du fichier d'origine est marquée, un bouton y
 revient, et la case « Modifiées seulement » ne montre qu'elles.
 
 Le fichier ouvert n'est jamais modifié. Les modifications vivent dans la page et se téléchargent
 de deux façons :
 
-- **« Modifications ↓ »** (le nombre d'éléments modifiés entre parenthèses) : un JSON de
+- **« Enregistrer mes modifications »** (le nombre d'éléments modifiés entre parenthèses) : un JSON de
   modifications, qui ne contient que ce qui diffère du fichier d'origine, en mode fusion (sans
   `propertiesMode`). Une propriété supprimée y vaut `null`. Chaque élément y porte aussi ses
   propriétés verrouillées (pour un `.rvt` : « Identifiant Revit »…), qui disent quel élément du
@@ -128,11 +128,11 @@ de deux façons :
   modifications. Un tel fichier peut n'avoir que des vues (`"elements": {}`). Les découpages en pièces (§ 2 nonies) et
   les zones (§ 2 decies) y sont aussi, entiers, dans `splits` et `zones`, comme les observations (§ 2 terdecies), dans
   `observations`.
-- **« JSON ↓ »** : toutes les propriétés, dans le format ci-dessus (propriétés du GLB, du JSON et
+- **« Toutes les propriétés »** : toutes les propriétés, dans le format ci-dessus (propriétés du GLB, du JSON et
   modifications réunies, `readOnly` compris, `"propertiesMode": "replace"`), pièces comprises, avec `splits`, `zones` et
   `observations`.
 
-« Annuler les modifications » revient au fichier d'origine.
+« Revenir au fichier d’origine » revient au fichier d'origine.
 
 ```json
 {
@@ -154,7 +154,7 @@ de deux façons :
   position et `readOnly` restent alors ceux du fichier, relus frais ;
 - chaque JSON en mode fusion déposé avec un `.rvt` ou un `.ifc`, et chaque JSON qui porte `source`
   déposé avec un glb, un glTF ou un USD, s'applique par-dessus la base, par ordre de nom de fichier.
-  Ses valeurs comptent comme des modifications : le prochain « Modifications ↓ » les garde, et
+  Ses valeurs comptent comme des modifications : le prochain « Enregistrer mes modifications » les garde, et
   « Annuler » y revient. Une valeur verrouillée par le fichier n'est pas remplacée ;
 - un JSON de modifications dont moins de la moitié des éléments se trouve dans le modèle est
   appliqué quand même, et le viewer le dit (« 12 éléments modifiés sur 40 introuvables dans ce
@@ -187,7 +187,7 @@ annulation et rétablissement) et par l’assistant, qui n’a que deux outils d
 `set_property` (une valeur fixe ou une formule par élément) et `plan_dates` (des dates de début
 et de fin, groupées et ordonnées). Ces écritures passent par la même étape annulable que les
 contrôles manuels, respectent `readOnly` et gardent le type de la propriété comme une saisie dans
-la fiche ; elles font partie des modifications que « Modifications ↓ » télécharge. Dans
+la fiche ; elles font partie des modifications que « Enregistrer mes modifications » télécharge. Dans
 l’onglet Assistant, une écriture sur plus de 200 éléments ou sur toute la maquette est d’abord
 montrée et n’a lieu qu’après « Appliquer » ; par `window.viewerBim`, `dryRun: true` donne le
 même aperçu sans rien écrire. L’assistant
@@ -243,13 +243,13 @@ Un bloc optionnel à la racine place la maquette sur la carte du viewer (option 
 Le convertisseur IFC le remplit depuis `IfcSite` (`RefLatitude`, `RefLongitude`, `RefElevation`,
 placement du site) et le nord vrai du contexte géométrique ; une `IfcMapConversion` (IFC4) est
 recopiée telle quelle sous `projected`, à titre indicatif. Sans ce bloc, la position se saisit
-dans la carte (ou d'un clic), et « JSON ↓ » l'enregistre. En USD, le même bloc est dans le
+dans la carte (ou d'un clic), et « Toutes les propriétés » l'enregistre. En USD, le même bloc est dans le
 `customLayerData` du calque (`dictionary georeference`).
 
 ## 2 quinquies. Phases (`phases`)
 
 Un bloc optionnel à la racine décrit les phases d'un projet (construction, démolition, rénovation) et ce que chaque
-filtre de phase fait des éléments. Le viewer en tire un sélecteur « Phase » et un sélecteur « Filtre de phase » (panneau
+filtre de phase fait des éléments. Le viewer en tire un sélecteur « Phase du projet » et un sélecteur « Éléments montrés » (panneau
 « Couleurs et filtres »). Il ne connaît aucun nom de propriété ni de phase : tout est dans le bloc.
 
 ```json
@@ -378,7 +378,7 @@ entre sa profondeur de vue (`range.bottom`) et son plan de coupe (`range.top`), 
   plan dans Revit). Avec `size`, c'est la fenêtre du recadrage du plan ; sans `size`, la
   maquette est cadrée. L'œil est remonté au-dessus de la maquette, sur son axe : l'image est la même, mais le plan proche
   ne passe plus dans le plan de coupe, qui garderait sinon sa coupe (le remplissage des murs coupés) hors du champ.
-- **Sans rotation.** Comme le bouton « 2D » : déplacement et zoom seulement. La rotation revient quand on ouvre une vue 3D,
+- **Sans rotation.** Comme le bouton « Vue 2D » : déplacement et zoom seulement. La rotation revient quand on ouvre une vue 3D,
   « Vue par défaut » ou qu'on quitte le mode 2D. Une vue 3D parallèle, elle, garde l'orbite.
 - **Boîte de coupe.** Celle du plan, calculée par le viewer : en x et z, le `sectionBox` du plan (avec sa `rotation`) s'il
   en a un, sinon la boîte du modèle agrandie de 1 m de chaque côté ; en y, de `range.bottom` moins 2 cm (de quoi garder
@@ -459,7 +459,7 @@ s'écrivent dans `views`, à la suite des vues du fichier, avec ces champs en pl
 | `sections` | Plans de coupe libres (trois au plus) : `point` et `normal` dans le repère du modèle (mètres, Y vers le haut, comme `sectionBox`), `normal` unitaire tournée vers la partie retirée (le côté d'où l'on regarde la coupe), `enabled` (vrai par défaut), `name` facultatif. |
 | `isolated` | Clés des éléments isolés : eux seuls sont affichés ; `hiddenElements` est alors ce que « Ne plus isoler » laisse masqué. |
 | `appearanceRules` | Les règles de présentation (§ 2 ter), dans leur ordre. Une liste illisible est ignorée en entier. |
-| `grouping` | Les propriétés de « Grouper par », dans l'ordre. Une propriété que le modèle n'a pas est ignorée. |
+| `grouping` | Les propriétés de « Rangé par », dans l'ordre. Une propriété que le modèle n'a pas est ignorée. |
 
 Une vue de l'utilisateur est **tout** ce qu'il voyait : à son ouverture, tout est d'abord réaffiché, puis la vue masque,
 isole, coupe (ses plans ; sans `sections`, aucun plan libre) et colore. Les éléments masqués par la phase ne sont pas
@@ -468,7 +468,7 @@ dont `range` et `sectionBox` sont la boîte du moment : elle se rouvre en 2D, sa
 (`"ceiling"`, sa caméra écrite vers le bas comme celle du fichier), une coupe ou une façade (`"section"`, `"elevation"`, avec
 leur `sectionBox`). Une clé qu'aucun élément ne
 porte (le fichier a changé depuis) est ignorée, et le viewer dit combien. Les vues de l'utilisateur ne comptent pas dans la
-règle « À l'ouverture » ci-dessus. Elles sont écrites par « JSON ↓ » et par « Modifications ↓ » ; à la relecture d'un
+règle « À l'ouverture » ci-dessus. Elles sont écrites par « Toutes les propriétés » et par « Enregistrer mes modifications » ; à la relecture d'un
 `.rvt` avec un JSON complet déposé, les vues du fichier sont relues fraîches et celles de l'utilisateur viennent du JSON.
 
 **Plans par niveau.** Avec une section `levels` (§ 2 octies), le menu propose « Plan du niveau … » pour chaque niveau
@@ -493,7 +493,7 @@ pas d'ouvrir le modèle). `source` et la valeur `null` qui retire une propriét�
 nature : un viewer qui ignore `source` lit le JSON de modifications comme un complément, et un viewer qui ignore le sens de `null`
 montre une valeur vide. Les champs `kind`, `type` et `range` des vues (plans d'étage et de plafond, coupes, façades) sont des
 ajouts de même nature : un viewer qui les ignore ouvre un plan comme une vue parallèle de dessus, une coupe comme une vue
-parallèle avec sa boîte (« Compatibilité des vues 2D », § 2 sexies). « JSON ↓ » les réécrit telles qu'elles ont été lues.
+parallèle avec sa boîte (« Compatibilité des vues 2D », § 2 sexies). « Toutes les propriétés » les réécrit telles qu'elles ont été lues.
 Les champs des vues de l'utilisateur (`origin`, `id`, `sections`, `isolated`, `appearanceRules`, `grouping`) le sont aussi :
 un viewer qui les ignore ouvre la vue comme une vue du fichier (sa caméra, sa boîte, ses masquages, sa phase). Les sections
 `splits` et `zones` aussi : un viewer qui les ignore montre les éléments entiers, et les propriétés écrites sur des pièces
@@ -522,7 +522,7 @@ placement (c'est elle qui place la géométrie), à défaut leur attribut `Eleva
 `.rvt` l'écrit depuis les niveaux du projet (`Level`) : leur altitude dans le repère de la géométrie et des plages de vue des
 plans (le point interne de Revit, non le point de base du projet), les copies de niveaux des définitions de groupes et des
 familles écartées, deux niveaux de même altitude (au millimètre) réunis sous leurs deux noms (« A / B »), deux de même nom
-réduits au plus bas (voir `docs/lecture-revit.md`, « Niveaux »). Une famille (`.rfa`) n'en écrit pas. « JSON ↓ » la réécrit
+réduits au plus bas (voir `docs/lecture-revit.md`, « Niveaux »). Une famille (`.rfa`) n'en écrit pas. « Toutes les propriétés » la réécrit
 telle qu'elle a été lue.
 
 ## 2 nonies. Découpage en pièces (`splits`)
@@ -560,7 +560,7 @@ propriétés et les dates écrites sur une pièce la retrouvent à la réouvertu
 maillage n'est pas valide). L'original n'est ni modifié ni retiré : il reste dans l'arbre, masqué tant qu'il a des pièces.
 Seuls les solides fermés se découpent ; un maillage ouvert ou non manifold est refusé, avec la raison.
 
-**Avec les fichiers.** « GLB ↓ » écrit les pièces à la place de leurs originaux (et le dit). Rouvert avec son JSON, ce GLB
+**Avec les fichiers.** « Maquette 3D » écrit les pièces à la place de leurs originaux (et le dit). Rouvert avec son JSON, ce GLB
 contient déjà les pièces : le découpage n'est pas refait. Un élément de `elements` que le modèle n'a pas est signalé.
 
 ## 2 decies. Zones (`zones`)
@@ -591,11 +591,11 @@ Rien ne change dans les fichiers ; c'est un comportement du viewer :
 - **Clés.** Chaque maquette garde les clés de son fichier. Une clé déjà prise par une maquette ouverte avant elle devient
   `<id>|<clé>` dans la session (`m2|2O2Fr$t4X7Zf8NOew3FLOH`), ce qui est le cas normal en comparant deux versions ; les
   maquettes déjà ouvertes ne changent jamais de clés.
-- **Exports.** « JSON ↓ » et « Modifications ↓ » écrivent un fichier par maquette (`<nom>.json`, `<nom>.modifications.json`),
+- **Exports.** « Toutes les propriétés » et « Enregistrer mes modifications » écrivent un fichier par maquette (`<nom>.json`, `<nom>.modifications.json`),
   chacun avec les clés de son fichier et sans `Modèle` : chaque JSON reste celui de son fichier. Les sections de la session
   (`views`, `splits`, `zones`, `georeference`, `phases`, `levels`, `clashTests`, `clashes`, `observations`) vont avec la
   première maquette.
-  « GLB ↓ » écrit la réunion des maquettes, sous les clés de la session, et le dit.
+  « Maquette 3D » écrit la réunion des maquettes, sous les clés de la session, et le dit.
 - **Limites.** Toutes les maquettes partagent le budget de triangles de l'appareil : un ajout qui le dépasserait est refusé,
   avec les chiffres. Un fichier Revit ajouté est lu avec ce qui reste du budget (dit avant la lecture) : au-delà, ses éléments
   sont dessinés par leur boîte, qui ne compte pas dans le budget, et le compte rendu le dit. Seule la dernière maquette ajoutée se retire. Le découpage en pièces ne porte que sur la première. En
@@ -654,24 +654,24 @@ l'utilisateur leur a donnés (carte « Conflits ») :
 Un élément que le lecteur Revit n'a dessiné que par sa boîte (forme non lue) est exclu des ensembles par défaut : la carte dit
 combien, et une case les inclut. Un nouveau calcul retrouve chaque conflit par ses deux éléments : il garde son commentaire, un conflit ignoré le reste, un
 conflit qui n'est plus trouvé devient `resolved`. Un conflit dont une maquette n'est pas ouverte est gardé tel quel. Le viewer
-ne connaît aucun nom de propriété : les ensembles, les exclusions et `sameValue` sont choisis par l'utilisateur. « JSON ↓ » et
-« Modifications ↓ » écrivent ces deux sections ; une section illisible, ou une entrée illisible, est ignorée.
+ne connaît aucun nom de propriété : les ensembles, les exclusions et `sameValue` sont choisis par l'utilisateur. « Toutes les propriétés » et
+« Enregistrer mes modifications » écrivent ces deux sections ; une section illisible, ou une entrée illisible, est ignorée.
 
 ## 2 terdecies. Observations (`observations`)
 
-Un objet optionnel à la racine garde le suivi de chantier (carte « Observations », menu « Chantier ») : les réglages (les
+Un objet optionnel à la racine garde le suivi de chantier (outil « Observations ») : les réglages (les
 propriétés lues comme niveau, local et zone), les listes du projet (types, statuts et transitions permises, lots, priorités,
 phases, entreprises) et les observations elles-mêmes, **sans leurs photos ni leurs images**, qui voyagent dans le fichier
 `.bcf` exporté à côté. Elles y ajoutent ce que le BCF n'a pas : le repère posé sur un plan, le point 3D (repère d'origine,
 Z vers le haut), l'emplacement, les éléments par maquette et clé, le numéro. Le format, la correspondance avec le BCF et la
-fusion par GUID sont décrits dans `docs/contrat-observations.md`. « JSON ↓ » et « Modifications ↓ » écrivent la section ; un
+fusion par GUID sont décrits dans `docs/contrat-observations.md`. « Toutes les propriétés » et « Enregistrer mes modifications » écrivent la section ; un
 JSON déposé sur le modèle ouvert ajoute ses observations à celles de la session ; une section illisible est ignorée, une
 observation illisible écartée.
 
 ## 3. Groupes et sous-groupes
 
 L'arborescence n'est pas écrite dans le fichier. Elle est calculée dans le viewer à partir des
-propriétés choisies dans « Grouper par », dans l'ordre : `Niveau` puis `Catégorie` donne un groupe
+propriétés choisies dans « Rangé par », dans l'ordre : `Niveau` puis `Catégorie` donne un groupe
 par niveau, avec un sous-groupe par catégorie à l'intérieur.
 
 Pour offrir une hiérarchie à l'utilisateur (site, bâtiment, étage, local, lot, zone, phase…), le
@@ -682,10 +682,10 @@ structure spatiale d'un IFC devient :
 "properties": { "Site": "Campus", "Bâtiment": "A", "Étage": "R+1", "Local": "Bureau 104" }
 ```
 
-**Regroupement proposé** (`grouping`, facultatif, à la racine). La source peut proposer le « Grouper par » de l'ouverture :
+**Regroupement proposé** (`grouping`, facultatif, à la racine). La source peut proposer le « Rangé par » de l'ouverture :
 `"grouping": ["Catégorie"]`, des chemins de propriétés dans l'ordre. Ceux que le modèle n'a pas sont ignorés ; sans eux (ou
 sans la section), le viewer choisit d'après les valeurs. La lecture d'un `.rvt` propose `["Catégorie"]` (la catégorie Revit,
-plus parlante que la « Classe IFC » qui l'emporterait sinon) ; « JSON ↓ » la réécrit, un JSON complet déposé avec le fichier
+plus parlante que la « Classe IFC » qui l'emporterait sinon) ; « Toutes les propriétés » la réécrit, un JSON complet déposé avec le fichier
 garde celle du fichier. Un viewer qui l'ignore choisit lui-même, comme avant.
 
 ## 4. Évolutions prévues par le format
@@ -717,7 +717,7 @@ def Xform "E_2O2Fr_t4X7Zf8NOew3FLOH" (
 
 Un JSON déposé avec le fichier reste prioritaire sur ces métadonnées embarquées. La liste
 `readOnly` se place dans le `customLayerData` du calque (`string[] readOnly = [...]`). Après des
-modifications dans le viewer, « USD ↓ » réécrit le paquet issu de la conversion avec les
+modifications dans le viewer, « Maquette 3D » en USD réécrit le paquet issu de la conversion avec les
 métadonnées courantes.
 
 ## 6. Le convertisseur IFC fourni

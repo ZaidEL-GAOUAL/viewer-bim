@@ -6,7 +6,7 @@ complètent :
 
 - **le fichier `.bcf`** (BCF 3.0, buildingSMART) : les observations elles-mêmes, avec leurs photos et les images de leurs
   points de vue. Il se lit dans les autres outils BIM (Solibri, BIMcollab, Revizto, Dalux…) ;
-- **la section `observations` du JSON de métadonnées** (`JSON ↓` et `Modifications ↓`, voir `contrat-metadonnees.md`) : ce
+- **la section `observations` du JSON de métadonnées** (« Toutes les propriétés » et « Enregistrer mes modifications », voir `contrat-metadonnees.md`) : ce
   que le BCF n'a pas (repère sur un plan, point 3D, emplacement, éléments par maquette, numéro), les listes du projet et les
   réglages, et une copie des observations **sans photos ni images**.
 

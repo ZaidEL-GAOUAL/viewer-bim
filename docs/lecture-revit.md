@@ -53,7 +53,7 @@ Points de conception.
   du module ne tient jamais ni le fichier, ni tous les maillages, ni tous les tableaux (§ 7). Les libellés des fiches
   et le JSON de métadonnées, lus après la géométrie, viennent avec la fin.
 - **Pas de GLB.** Les tableaux sortent du worker par transfert. `buildModel` les lit tels quels
-  (`RawModel`, `kind: 'raw'`). Un GLB n'est écrit que pour « GLB ↓ » ou « USD ↓ », à partir du
+  (`RawModel`, `kind: 'raw'`). Un GLB n'est écrit que pour « Maquette 3D », à partir du
   modèle affiché (`writeGlb`), puisqu'un `.rvt` n'a pas de GLB d'origine.
 - **Chaque enregistrement se décode une fois.** Décoder un graphe d'objets de rvt-rs coûte à peu près
   8 µs par objet et fait l'essentiel de la lecture ; la géométrie et les propriétés partagent donc
@@ -154,7 +154,7 @@ Pour chaque élément, dans cet ordre, jamais une boîte en silence.
    après ses symboles), ces deux derniers comptés ensemble.
 
 Pour retrouver les éléments des sources 2 et 3, ou les formes partielles : dans le panneau de
-gauche, « Grouper par », puis « Source de la géométrie ». Les règles de couleur peuvent aussi
+gauche, « Rangé par », puis « Source de la géométrie ». Les règles de couleur peuvent aussi
 s'appuyer sur cette propriété.
 
 Ce que le lecteur retient des graphiques enregistrés est ce qu'une vue 3D ombrée de Revit dessine (`revit/src/geometry/faces/select.rs`,
