@@ -243,3 +243,8 @@ a.ch-item:focus-visible { border-radius: 14px; outline-offset: -3px; }
   }
   .ch-fold > summary > svg { transition: rotate var(--in); }
 }
+/* Par-dessus la page, elle entre d'un bloc : en fondu, les deux textes se mêleraient. */
+@media (max-width: 1080px) and (prefers-reduced-motion: no-preference) {
+  .ch-sheet[hidden] { opacity: 1; translate: 100% 0; }
+  @starting-style { .ch-sheet:not([hidden]) { opacity: 1; translate: 100% 0; } }
+}
