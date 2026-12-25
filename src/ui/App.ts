@@ -13,6 +13,7 @@ import type { ElementAppearance } from '../data/appearanceRules.ts';
 import { addModelFiles } from './addModel.ts';
 import { ClashPanel } from './ClashPanel.ts';
 import { ComparePanel } from './ComparePanel.ts';
+import { DeliveryPanel } from './DeliveryPanel.ts';
 import { ModelsPanel } from './ModelsPanel.ts';
 import { ObservationsPanel } from './ObservationsPanel.ts';
 import { Sketch } from '../engine/sketch.ts';
@@ -241,6 +242,8 @@ export class App {
   fileName = '';
   /** D'où vient le modèle ouvert (ce qui l'a produit, ses métadonnées) : dit par la comparaison, repris par une maquette ajoutée. */
   sourceOrigin: SourceOrigin | null = null;
+  /** Les fichiers choisis par l'utilisateur, par nom de maquette : le contrôle avant livraison en relit les données et en donne l'empreinte. */
+  readonly sourceFiles = new Map<string, File>();
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -274,7 +277,7 @@ export class App {
     const selectTool = iconButton('select', 'Sélection', () => this.setTool('select'), 'Sélection — cliquer un élément pour afficher ses propriétés');
     this.selectButton = selectTool;
     const quantitiesPanel = new QuantitiesPanel(this), requirementsPanel = new RequirementsPanel(this), splitPanel = new SplitPanel(this), zonesPanel = new ZonesPanel(this);
-    const modelsPanel = new ModelsPanel(this), comparePanel = new ComparePanel(this), clashPanel = new ClashPanel(this);
+    const deliveryPanel = new DeliveryPanel(this), modelsPanel = new ModelsPanel(this), comparePanel = new ComparePanel(this), clashPanel = new ClashPanel(this);
     const observationsPanel = new ObservationsPanel(this);
     const project = projectCard(this, () => { if (observationsPanel.el.hidden) observationsPanel.toggle(true); });
     const study = studyCard(this);
@@ -532,7 +535,7 @@ export class App {
         { module: 'carte', label: 'Carte', summary: 'Poser la maquette sur le globe, un plan ou une photo aérienne ; cliquer de nouveau pour quitter', open: () => void this.mapPanel.toggle(), active: () => this.mapOpen },
       ], footer: [this.mapPanel.el] },
       { id: 'mesurer', module: 'consulter', label: 'Mesurer', icon: 'distance', intro: 'Mesurer dans la vue, ou calculer les quantités qui manquent.', tools: [...measures, card(quantitiesPanel, 'quantites')] },
-      { id: 'controler', label: 'Contrôler', icon: 'check', intro: 'Réunir des maquettes, comparer deux versions, chercher les conflits, vérifier les propriétés.', tools: [card(modelsPanel, 'maquettes'), card(comparePanel, 'comparaison'), card(clashPanel, 'conflits'), card(requirementsPanel, 'exigences')] },
+      { id: 'controler', label: 'Contrôler', icon: 'check', intro: 'Vérifier un IFC avant de l’envoyer, réunir des maquettes, comparer deux versions, chercher les conflits.', tools: [card(deliveryPanel, 'livraison'), card(modelsPanel, 'maquettes'), card(comparePanel, 'comparaison'), card(clashPanel, 'conflits'), card(requirementsPanel, 'exigences')] },
       { id: 'planifier', module: 'planning', label: 'Planifier', icon: 'calendar', intro: 'Préparer le phasage : découper, ranger par zones, dérouler le planning.', tools: [
         { label: 'Planning 4D', summary: 'Dérouler le chantier dans le temps, en bas de l’écran', open: () => this.planning.show() },
         card(splitPanel), card(zonesPanel),
@@ -1205,6 +1208,7 @@ export class App {
         if (candidates.length === 0 && !this.model && this.metadata) candidates.push(this.metadata);
         const installed = await this.installModel(ticket, loaded.source, null, candidates, modelFile.file.name, 'parser' in loaded.source ? producerOf('glb', generatorOf(loaded.source.parser.json)) : producerOf('usd'));
         if (!installed) return;
+        this.sourceFiles.set(modelFile.file.name, modelFile.file);
         if (extensionOf(modelFile.file.name) === 'glb') this.originalGlb = modelFile.file;
         if (extensionOf(modelFile.file.name) === 'usdz') {
           this.setQuickLook(modelFile.file.slice(0, modelFile.file.size, 'model/vnd.usdz+zip'));
@@ -1350,6 +1354,7 @@ export class App {
     }
     if (!(await this.installModel(ticket, source, metadata, dropped, `${base}.${produced.extension}`, producerOf('ifc', generatorOf(parseGlb(result.glb).json))))) return;
 
+    this.sourceFiles.set(file.name, file);
     this.originalGlb = result.glb;
     this.conversion = { name: base, source: file.name };
     this.modelDownload.textContent = `${produced.extension === 'usdz' ? 'USD' : 'GLB'} ↓`;
@@ -1456,6 +1461,7 @@ export class App {
     } finally {
       if (this.revitReading === reading) this.revitReading = null;
     }
+    this.sourceFiles.set(this.sourceName, file);
     const { report } = result;
     const { text, warning } = describeRevitReport(report);
     this.conversionTitle.textContent = 'Fichier Revit lu';
@@ -1761,6 +1767,7 @@ export class App {
     this.georeference = null;
     this.fileName = '';
     this.sourceOrigin = null;
+    this.sourceFiles.clear();
     return previous;
   }
 

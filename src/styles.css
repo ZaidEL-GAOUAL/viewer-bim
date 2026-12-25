@@ -1215,6 +1215,32 @@ body {
 .clash-row select { height: var(--control-s); }
 .clash-row input { grid-column: 1 / 3; height: var(--control-s); min-width: 0; }
 
+/* Contrôle avant livraison : les fichiers choisis, le bilan, une section par question. */
+.delivery-file { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
+.delivery-file.delivery-none { color: var(--muted); }
+.delivery-card .tool-field { align-items: start; }
+.delivery-card .tool-field > .field-label { line-height: var(--control); }
+.delivery-card .tool-field .tool-row { min-height: var(--control); }
+.delivery-card .tool-row select { flex: 1 1 120px; min-width: 0; }
+.delivery-card details .hint { padding: var(--space-1) 0; }
+.delivery-card .tool-text { width: 100%; }
+.delivery-counts, .delivery-pairs { display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-1) 0 var(--space-2); padding: 0; list-style: none; }
+.delivery-counts li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.delivery-counts strong { font-variant-numeric: tabular-nums; }
+.delivery-pairs li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--size-s); overflow-wrap: anywhere; }
+.delivery-question { margin-top: var(--space-3); padding-top: var(--space-2); border-top: 1px solid var(--border); }
+.delivery-question > summary { font-weight: 600; }
+.delivery-question > summary .count { margin-left: var(--space-2); }
+.delivery-question > .field-label { margin: var(--space-2) 0; }
+.delivery-group { padding: var(--space-1) 0; border-bottom: 1px solid var(--border); }
+.delivery-group > summary .dimensions-name { white-space: normal; }
+.delivery-group > summary .dimensions-values { display: block; padding-left: var(--space-4); }
+.delivery-body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) 0 var(--space-1) var(--space-4); }
+.delivery-check { padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.delivery-check p { margin: 0; white-space: normal; }
+.delivery-check.attention > .dimensions-name { color: var(--danger); }
+div.dimensions-row:hover { background: transparent; }
+
 /* Impression : le cadre de la feuille, dessiné sur la vue 3D (la zone hors cadre est grisée). */
 .print-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .print-frame { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.28); box-sizing: border-box; }

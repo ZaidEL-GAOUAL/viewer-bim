@@ -1,0 +1,25 @@
+{
+  "name": "Liste de départ",
+  "lines": [
+    "# Tous les éléments",
+    "* -> Classe IFC ; Nom ; Type ; Niveau",
+    "",
+    "# Murs",
+    "Classe IFC = IfcWall -> Matériaux ; Pset_WallCommon / IsExternal ; Pset_WallCommon / LoadBearing ; Pset_WallCommon / FireRating",
+    "",
+    "# Dalles",
+    "Classe IFC = IfcSlab -> Matériaux ; Pset_SlabCommon / IsExternal ; Pset_SlabCommon / LoadBearing ; Pset_SlabCommon / FireRating",
+    "",
+    "# Portes",
+    "Classe IFC = IfcDoor -> Pset_DoorCommon / IsExternal ; Pset_DoorCommon / FireRating",
+    "",
+    "# Fenêtres",
+    "Classe IFC = IfcWindow -> Pset_WindowCommon / IsExternal",
+    "",
+    "# Poteaux",
+    "Classe IFC = IfcColumn -> Pset_ColumnCommon / LoadBearing ; Pset_ColumnCommon / FireRating",
+    "",
+    "# Poutres",
+    "Classe IFC = IfcBeam -> Pset_BeamCommon / LoadBearing ; Pset_BeamCommon / FireRating"
+  ]
+}

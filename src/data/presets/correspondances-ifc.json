@@ -1,0 +1,38 @@
+{
+  "deducedClass": { "property": "Paramètres IFC / Origine de la classe IFC", "prefix": "Déduite" },
+  "entries": [
+    { "ifc": ["Classe IFC"], "compare": "presence", "revit": [{ "name": "Classe IFC" }] },
+    { "ifc": ["Nom"], "compare": "presence", "revit": [{ "name": "#nom" }] },
+    { "ifc": ["Type", "Type d'objet"], "compare": "type", "revit": [{ "name": "Type" }] },
+    { "ifc": ["Niveau"], "compare": "presence", "revit": [{ "name": "Niveau" }, { "name": "Level" }] },
+    { "ifc": ["Repère"], "compare": "presence", "revit": [{ "name": "Identifiant Revit" }] },
+    { "ifc": ["Matériaux"], "compare": "overlap", "revit": [{ "name": "Matériaux" }, { "name": "Matériau" }, { "name": "Material" }, { "name": "Matériau structurel" }, { "name": "Structural Material" }] },
+    { "ifc": ["Type prédéfini"], "revit": [{ "name": "Type IFC prédéfini" }, { "name": "Type IFC prédéfini du type" }, { "name": "IFC Predefined Type" }, { "name": "Type IFC Predefined Type" }] },
+    {
+      "ifc": ["Pset_WallCommon / IsExternal", "Pset_CurtainWallCommon / IsExternal", "Pset_SlabCommon / IsExternal", "Pset_DoorCommon / IsExternal"],
+      "revit": [
+        { "name": "Fonction", "values": { "Extérieur": true, "Intérieur": false } },
+        { "name": "Function", "values": { "Exterior": true, "Interior": false } }
+      ]
+    },
+    { "ifc": ["Pset_*Common / IsExternal"], "revit": [{ "name": "IsExternal" }] },
+    {
+      "ifc": ["Pset_*Common / LoadBearing"],
+      "revit": [
+        { "name": "Structurel" },
+        { "name": "Structural" },
+        { "name": "Usage structurel", "values": { "Porteur": true, "Non porteur": false } },
+        { "name": "Structural Usage", "values": { "Bearing": true, "Non-bearing": false } }
+      ]
+    },
+    { "ifc": ["Pset_*Common / FireRating"], "revit": [{ "name": "Résistance au feu" }, { "name": "Fire Rating" }] },
+    { "ifc": ["Pset_*Common / ThermalTransmittance"], "revit": [{ "name": "Coefficient de transfert thermique" }, { "name": "Heat Transfer Coefficient (U)" }] },
+    { "ifc": ["Pset_ManufacturerTypeInformation / Manufacturer"], "revit": [{ "name": "Fabricant" }, { "name": "Manufacturer" }] },
+    { "ifc": ["Pset_ManufacturerTypeInformation / ModelLabel"], "revit": [{ "name": "Modèle" }, { "name": "Model" }] },
+    { "ifc": ["Qto_* / Length"], "compare": "presence", "revit": [{ "name": "Longueur" }, { "name": "Length" }] },
+    { "ifc": ["Qto_* / Height"], "compare": "presence", "revit": [{ "name": "Hauteur" }, { "name": "Height" }, { "name": "Hauteur non contrainte" }, { "name": "Unconnected Height" }, { "name": "Hauteur calculée" }] },
+    { "ifc": ["Qto_* / Width"], "compare": "presence", "revit": [{ "name": "Épaisseur" }, { "name": "Thickness" }, { "name": "Largeur" }, { "name": "Width" }] },
+    { "ifc": ["Qto_* / *Area"], "compare": "presence", "revit": [{ "name": "Surface" }, { "name": "Area" }] },
+    { "ifc": ["Qto_* / *Volume"], "compare": "presence", "revit": [{ "name": "Volume" }] }
+  ]
+}

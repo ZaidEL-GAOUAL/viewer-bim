@@ -8,7 +8,7 @@ export const MODULES = [
   { id: 'consulter', label: 'Consulter', summary: 'Ouvrir, chercher, sélectionner, mesurer, couper', required: true, server: false },
   { id: 'couleurs', label: 'Couleurs et filtres', summary: 'Colorer et filtrer par propriété', required: false, server: false },
   { id: 'carte', label: 'Carte', summary: 'Poser la maquette sur le globe', required: false, server: false },
-  { id: 'livraison', label: 'Contrôle de livraison', summary: 'Ce qui manque entre un fichier Revit et son export IFC', required: false, server: false },
+  { id: 'livraison', label: 'Contrôle avant livraison', summary: 'Ce qui manque entre un fichier Revit et son export IFC', required: false, server: false },
   { id: 'exigences', label: 'Propriétés requises', summary: 'Vérifier une liste ou un fichier IDS', required: false, server: false },
   { id: 'maquettes', label: 'Plusieurs maquettes', summary: 'Réunir plusieurs maquettes dans la même vue', required: false, server: false },
   { id: 'comparaison', label: 'Comparaison', summary: 'Comparer deux versions', required: false, server: false },

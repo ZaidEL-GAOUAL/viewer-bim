@@ -1,0 +1,597 @@
+import type { ElementAppearance } from '../data/appearanceRules.ts';
+import { checkDeliveryJob, exportSide, neededPaths, storeSide, type DeliveryFinding, type DeliveryResult, type DeliverySide, type GeneralCheck } from '../data/delivery.ts';
+import { CHECK_LEVELS, QUESTIONS, STATUS_LABELS, deliveryLayer, deliveryQuestions, deliverySheets, deliverySummary, groupCount, oncePerElement, parseTitledList, type DeliveryFacts, type DeliveryQuestion, type FindingGroup } from '../data/deliveryGroups.ts';
+import { sourceIndexOf, sourceKey } from '../data/federation.ts';
+import { PATH_SEP } from '../data/metadata.ts';
+import { addObservations, locate, observationFromFailures } from '../data/observations.ts';
+import starter from '../data/presets/controles-livraison.json' with { type: 'json' };
+import ifcPreset from '../data/presets/quantites-ifc.json' with { type: 'json' };
+import { mergePairs, pairsToJson, parseMappingFile, parsePairs, type NamePair } from '../data/propertyNames.ts';
+import { parseIds, type RequirementRule } from '../data/requirements.ts';
+import { sha256Of } from '../data/sha256.ts';
+import { integer, megabytes, plural } from '../data/text.ts';
+import { XLSX_TYPE, writeXlsx } from '../data/xlsx.ts';
+import { capturePng } from '../engine/capture.ts';
+import { withoutExtension } from '../engine/fileKinds.ts';
+import { runSliced } from '../engine/sliced.ts';
+import { CLASSIFICATION } from '../ifc/ifcData.ts';
+import { IfcDataFile } from '../ifc/ifcDataClient.ts';
+import { kindOf } from './addModel.ts';
+import type { App } from './App.ts';
+import { APP_VERSION, deliveryPdf } from './deliveryReport.ts';
+import { button, clear, download, h, stored } from './dom.ts';
+import { elementRef, elementsPoint, openFiles } from './elementRefs.ts';
+import { authorName } from './ObservationsPanel.ts';
+
+/** Lignes montrées par groupe ; le fichier Excel les a toutes. */
+const MAX_ROWS = 100;
+const LIST_KEY = 'viewer-bim.livraison.liste', PAIRS_KEY = 'viewer-bim.livraison.correspondances';
+const STARTER = starter.lines.join('\n');
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** La date qu'un IFC dit de lui-même, telle qu'elle est écrite, sans la changer de fuseau : « 2026-12-20T10:00:00 » → « 20/12/2026 10:00 ». */
+const dateOf = (iso: string): string => iso.replace(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2}).*$/, '$3/$2/$1 $4');
+
+/** Une maquette de la scène : son rang dans `Model.sources` (0 quand il n'y en a qu'une). */
+interface Subject { index: number; name: string; ifc: boolean; reference: boolean }
+
+interface Shown {
+  result: DeliveryResult;
+  questions: DeliveryQuestion[];
+  subject: Subject | null;
+  data: IfcDataFile | null;
+  /** `App.revision` du contrôle : les éléments sont désignés par leur numéro. */
+  revision: number;
+  /** Le numéro, dans la vue, d'un élément de l'IFC : seulement quand cet IFC est affiché. */
+  inView: Map<number, number>;
+  /** Le numéro, dans la vue, de l'élément de la maquette qui a le même identifiant qu'un élément de l'IFC. */
+  twins: Map<number, number>;
+  requirements: string;
+  rules: RequirementRule[];
+  notes: string[];
+}
+
+/**
+ * Carte « Contrôle avant livraison » : la maquette ouverte et l'IFC qui en sort, comparés sur les valeurs demandées (un IDS, une
+ * liste tapée, ou la liste de départ). Le résultat est rangé par question : ce qui manque dans la maquette, ce qui n'est pas arrivé
+ * dans l'IFC, ce qui n'a pas pu être vérifié, et l'état général de l'IFC. L'IFC est lu par `ifc/ifcDataWorker.ts`, sans sa
+ * géométrie : jusqu'à 1 Go, et sans l'afficher. Rien ne quitte l'appareil.
+ */
+export class DeliveryPanel {
+  readonly label = 'Contrôle avant livraison';
+  readonly summary = 'Ce qui manque dans la maquette, ce qui s’est perdu à l’export IFC, et un rapport à joindre';
+  readonly el: HTMLElement;
+  private readonly app: App;
+  private readonly source = h('select', { attrs: { 'aria-label': 'Maquette à contrôler' } });
+  private readonly sourceName = h('span', { class: 'delivery-file' });
+  private readonly ifcName = h('span', { class: 'delivery-file' });
+  private readonly idsName = h('span', { class: 'delivery-file' });
+  private readonly dropIds: HTMLButtonElement;
+  private readonly list = h('textarea', { class: 'tool-text', attrs: { rows: '10', spellcheck: 'false', 'aria-label': 'Valeurs demandées, une règle par ligne' } });
+  private readonly resetList: HTMLButtonElement;
+  private readonly pairList = h('ul', { class: 'delivery-pairs' });
+  private readonly paths = h('datalist', { attrs: { id: 'delivery-paths' } });
+  private readonly status = h('p', { class: 'hint', attrs: { role: 'status' } });
+  private readonly results = h('div', { class: 'requirement-results' });
+  private readonly run: HTMLButtonElement;
+  private readonly stop: HTMLButtonElement;
+  private chosen: File | null = null;
+  private data: IfcDataFile | null = null;
+  private ids: { name: string; rules: RequirementRule[]; unsupported: string[] } | null = null;
+  private pairs: NamePair[] = [];
+  private controller: AbortController | null = null;
+  private shown: Shown | null = null;
+  private coloured = true;
+
+  constructor(app: App) {
+    this.app = app;
+    this.list.value = stored.get(LIST_KEY) ?? STARTER;
+    try {
+      this.pairs = parsePairs(stored.get(PAIRS_KEY) ?? '{"pairs":[]}');
+    } catch {
+      // Correspondances illisibles : on repart sans.
+    }
+    const picker = (accept: string, use: (file: File) => void) => {
+      const input = h('input', { attrs: { type: 'file', accept, hidden: '' } });
+      input.addEventListener('change', () => {
+        const [file] = input.files ?? [];
+        input.value = '';
+        if (file) use(file);
+      });
+      return input;
+    };
+    const ifcInput = picker('.ifc', (file) => {
+      this.chosen = file;
+      this.outdated();
+      this.syncFiles();
+    });
+    const idsInput = picker('.ids,.xml', (file) => void this.openIds(file));
+    const pairsInput = picker('.json,.txt', (file) => void this.importPairs(file));
+    this.source.addEventListener('change', () => this.outdated());
+    this.dropIds = button('×', () => { this.ids = null; this.outdated(); this.syncFiles(); }, { class: 'close-button', title: 'Ne plus utiliser cet IDS', attrs: { 'aria-label': 'Ne plus utiliser cet IDS' } });
+    this.resetList = button('Revenir à la liste de départ', () => { this.list.value = STARTER; this.keepList(); });
+    this.list.addEventListener('input', () => this.keepList());
+    this.run = button('Contrôler', () => void this.check(), { class: 'primary' });
+    this.stop = button('Arrêter', () => this.controller?.abort(), { attrs: { hidden: '' } });
+    const field = (label: string, ...children: (Node | null)[]) => h('div', { class: 'tool-field' }, h('span', { class: 'field-label', text: label }), h('div', { class: 'tool-row' }, ...children));
+    this.el = h('section', { class: 'card tool-card delivery-card', attrs: { hidden: '', 'aria-label': this.label } },
+      h('div', { class: 'card-head' }, h('h2', { class: 'card-title', text: this.label }),
+        button('×', () => this.toggle(false), { class: 'close-button', title: 'Fermer', attrs: { 'aria-label': 'Fermer le contrôle avant livraison' } })),
+      h('p', { class: 'hint', text: 'Choisissez l’IFC à envoyer : le contrôle dit, valeur par valeur, ce qui manque dans la maquette et ce qui s’est perdu à l’export. Tout reste sur cet appareil, rien n’est envoyé.' }),
+      field('Maquette', this.sourceName, this.source),
+      field('IFC', this.ifcName, button('Choisir l’IFC…', () => ifcInput.click(), { title: 'Le fichier .ifc que vous allez envoyer (jusqu’à 1 Go) ; il n’est pas affiché, seulement lu' }), ifcInput),
+      field('Demandé', this.idsName, this.dropIds, button('Ouvrir un IDS…', () => idsInput.click(), { title: 'Le cahier des charges du projet, au format IDS 1.0 (buildingSMART)' }), idsInput),
+      h('details', {}, h('summary', { text: 'Voir ou modifier la liste' }),
+        h('p', { class: 'hint', text: 'La liste livrée est un point de départ : remplacez-la par le cahier des charges de votre projet. Une règle par ligne : « éléments -> propriétés » ; « # » donne un titre. Elle est gardée dans ce navigateur.' }),
+        this.list, this.resetList),
+      h('details', {}, h('summary', { text: 'Correspondances entre Revit et l’IFC' }),
+        h('p', { class: 'hint', text: 'Où lire dans la maquette une propriété de l’IFC, quand le viewer ne le sait pas. Le fichier de correspondance que Revit utilise à l’export (.txt) se lit aussi.' }),
+        this.pairList, h('div', { class: 'tool-row' }, button('Importer…', () => pairsInput.click()), button('Enregistrer', () => download(new Blob([pairsToJson(this.pairs)], { type: 'application/json' }), 'correspondances-ifc.json'), { title: 'Un fichier à partager avec vos collègues' }), pairsInput)),
+      h('div', { class: 'dimensions-actions' }, this.stop, this.run),
+      this.status, this.results, this.paths,
+    );
+    this.keepList();
+    this.showPairs();
+    app.on('model', () => {
+      this.controller?.abort();
+      this.shown = null;
+      this.say('');
+      clear(this.results);
+      this.syncFiles();
+    });
+    app.on('metadata', () => {
+      this.syncFiles();
+      if (this.shown && this.shown.revision !== app.revision) this.outdated('La maquette a changé : relancez le contrôle.');
+    });
+  }
+
+  toggle(open = this.el.hidden): boolean {
+    this.el.hidden = !open;
+    if (open) this.syncFiles();
+    // Des couleurs sans leur légende n'aident personne : elles partent avec la carte et reviennent avec elle.
+    if (this.shown) this.app.setTransient(open && this.coloured ? this.layer() : null);
+    return open;
+  }
+
+  // --- Ce qui est contrôlé -------------------------------------------------------------------------------------------------------
+
+  /** Les maquettes de la scène. */
+  private subjects(): Subject[] {
+    const { model, sourceName } = this.app;
+    if (!model) return [];
+    if (model.sources.length === 0) return [{ index: 0, name: sourceName, ifc: kindOf(sourceName) === 'ifc', reference: false }];
+    return model.sources.map(({ name, kind, role }, index) => ({ index, name, ifc: kind === 'ifc', reference: role === 'reference' }));
+  }
+
+  /** L'IFC à lire : celui qu'on a choisi, à défaut celui qui est affiché. */
+  private get ifcFile(): File | null {
+    if (this.chosen) return this.chosen;
+    const shown = this.subjects().find((subject) => subject.ifc && !subject.reference);
+    return (shown && this.app.sourceFiles.get(shown.name)) ?? null;
+  }
+
+  private syncFiles(): void {
+    const models = this.subjects().filter((subject) => !subject.ifc);
+    const before = this.source.value;
+    clear(this.source);
+    for (const { index, name } of models) this.source.append(h('option', { text: name, attrs: { value: String(index) } }));
+    const preferred = models.find(({ index }) => String(index) === before) ?? models.find((subject) => !subject.reference && kindOf(subject.name) === 'revit') ?? models[0];
+    if (preferred) this.source.value = String(preferred.index);
+    this.source.hidden = models.length < 2;
+    this.sourceName.hidden = !this.source.hidden;
+    this.sourceName.textContent = models[0]?.name ?? 'Aucune maquette Revit ouverte : l’IFC sera contrôlé seul';
+    this.sourceName.classList.toggle('delivery-none', models.length === 0);
+    const file = this.ifcFile;
+    this.ifcName.textContent = file ? `${file.name} (${file.size < 1e6 ? 'moins de 1' : megabytes(file.size)} Mo)` : 'Aucun fichier choisi';
+    this.ifcName.classList.toggle('delivery-none', !file);
+    this.idsName.textContent = this.requirementsName();
+    this.dropIds.hidden = !this.ids;
+    this.run.disabled = !file && models.length === 0;
+    this.run.title = this.run.disabled ? 'Ouvrez une maquette ou choisissez un IFC' : '';
+  }
+
+  private requirementsName(): string {
+    if (this.ids) return this.ids.name;
+    return this.list.value.trim() === STARTER.trim() ? 'Liste de départ' : 'Votre liste';
+  }
+
+  private keepList(): void {
+    const own = this.list.value.trim() !== STARTER.trim();
+    stored.set(LIST_KEY, own ? this.list.value : null);
+    this.resetList.hidden = !own;
+    this.idsName.textContent = this.requirementsName();
+  }
+
+  private async openIds(file: File): Promise<void> {
+    try {
+      const { title, rules, unsupported } = parseIds(await file.text(), {
+        classProperty: ifcPreset.classProperty, predefinedTypeProperty: ifcPreset.predefinedTypeProperty,
+        attributes: { ...ifcPreset.attributes, Name: 'Nom' }, materialProperty: 'Matériaux', classificationProperty: CLASSIFICATION,
+      });
+      this.ids = { name: title || file.name, rules, unsupported };
+      this.outdated();
+      this.say(rules.length === 0 ? 'Cet IDS ne contient aucune règle que le viewer sache vérifier.' : `IDS lu : ${plural(rules.length, 'règle')}${unsupported.length > 0 ? `, ${plural(unsupported.length, 'point')} non pris en charge` : ''}.`, rules.length === 0);
+    } catch (error) {
+      this.say(`« ${file.name} » : ${errorText(error)}`, true);
+    }
+    this.syncFiles();
+  }
+
+  private say(text: string, warning = false): void {
+    this.status.textContent = text;
+    this.status.hidden = !text;
+    this.status.classList.toggle('warning', warning);
+  }
+
+  /** Le résultat affiché ne correspond plus à ce qui est choisi. */
+  private outdated(text = this.shown ? 'Le choix a changé : relancez le contrôle.' : ''): void {
+    if (this.shown) this.app.setTransient(null);
+    this.shown = null;
+    clear(this.results);
+    this.say(text);
+  }
+
+  // --- Correspondances -----------------------------------------------------------------------------------------------------------
+
+  private setPairs(pairs: NamePair[]): void {
+    this.pairs = pairs;
+    stored.set(PAIRS_KEY, pairs.length > 0 ? pairsToJson(pairs) : null);
+    this.showPairs();
+  }
+
+  private showPairs(): void {
+    clear(this.pairList);
+    for (const pair of this.pairs) {
+      this.pairList.append(h('li', {}, h('span', { text: `${pair.required} ← ${pair.source}` }),
+        button('×', () => { this.setPairs(this.pairs.filter((other) => other !== pair)); this.outdated(); }, { class: 'close-button', title: 'Retirer cette correspondance', attrs: { 'aria-label': `Retirer la correspondance de ${pair.required}` } })));
+    }
+    this.pairList.hidden = this.pairs.length === 0;
+  }
+
+  private async importPairs(file: File): Promise<void> {
+    try {
+      const added = /\.json$/i.test(file.name) ? parsePairs(await file.text()) : parseMappingFile(new Uint8Array(await file.arrayBuffer()));
+      if (added.length === 0) throw new Error('aucune correspondance trouvée.');
+      this.setPairs(mergePairs(this.pairs, added));
+      this.outdated();
+      this.say(`${plural(added.length, 'correspondance lue', 'correspondances lues')} dans « ${file.name} ».`);
+    } catch (error) {
+      this.say(`« ${file.name} » : ${errorText(error)}`, true);
+    }
+  }
+
+  // --- Contrôle ------------------------------------------------------------------------------------------------------------------
+
+  /** La maquette choisie, vue par le contrôle : ses éléments du fichier, sans les pièces des découpages ni les autres maquettes. */
+  private sideOf(subject: Subject): DeliverySide {
+    const { app } = this;
+    const model = app.model!, source = model.sources[subject.index], main = subject.index === 0;
+    return storeSide({
+      name: subject.name, paths: app.store.paths,
+      keys: source ? model.keys.map((key) => sourceKey(key, source)) : [...model.keys],
+      label: (i) => app.elementLabel(i), props: (i) => app.store.propsOf(i),
+      ignored: (i) => model.parents[i] >= 0 || (source !== undefined && sourceIndexOf(model, i) !== subject.index),
+      // Ce que le fichier dit, pas une position corrigée ensuite sur la carte. Une maquette ajoutée ne garde ni l'un ni l'autre.
+      levels: main ? app.levels : [], georeference: (main && app.metadata?.georeference) || null,
+    });
+  }
+
+  private async check(alone = false): Promise<void> {
+    const { app } = this;
+    this.controller?.abort();
+    const controller = (this.controller = new AbortController()), { signal } = controller;
+    this.outdated('');
+    const file = this.ifcFile, model = app.model, revision = app.revision;
+    const subjects = this.subjects();
+    const subject = alone ? null : subjects.find((item) => !item.ifc && String(item.index) === this.source.value) ?? null;
+    if (!file && !subject) return;
+    this.stop.hidden = false;
+    this.run.disabled = true;
+    try {
+      const rules = this.ids ? this.ids.rules : parseTitledList(this.list.value);
+      if (rules.length === 0) throw new Error(this.ids ? 'Cet IDS ne contient aucune règle que le viewer sache vérifier.' : 'La liste des valeurs demandées est vide.');
+      if (file && this.data?.file !== file) {
+        this.data?.close();
+        this.data = null;
+        this.say('Lecture de l’IFC…');
+        this.data = await IfcDataFile.open(file, (progress) => this.say(`Lecture de l’IFC… ${Math.round(progress * 100)} %`), signal);
+      }
+      const data = file ? this.data : null;
+      this.say('Contrôle…');
+      const source = subject && this.sideOf(subject);
+      const paths = data?.summary.paths.map(({ path }) => path) ?? [];
+      const exported = data && exportSide({ name: data.file.name, ...data.summary, keys: data.keys, labels: data.labels, paths }, await data.load(neededPaths(rules, this.pairs, source, paths)));
+      const result = await runSliced(checkDeliveryJob({ source, export: exported, rules, pairs: this.pairs }, 5000), (progress) => this.say(`Contrôle… ${Math.round(progress * 100)} %`), signal);
+      if (signal.aborted || model !== app.model || revision !== app.revision) return;
+      this.say('');
+      if (source && data && result.matched === 0) {
+        this.results.append(h('p', { class: 'hint warning', text: `Aucun élément commun : « ${data.file.name} » n’a pas les identifiants de « ${source.name} ». L’IFC vient sans doute d’une autre maquette, ou ses identifiants ont été refaits à l’export.` }),
+          h('div', { class: 'tool-row' }, button('Contrôler l’IFC seul', () => void this.check(true))));
+        return;
+      }
+      // L'IFC contrôlé est-il aussi à l'écran ? Ses éléments se cliquent alors dans la vue.
+      const inView = new Map<number, number>();
+      const opened = data && subjects.find((item) => item.ifc && app.sourceFiles.get(item.name) === data.file);
+      if (opened && model) {
+        const shownSource = model.sources[opened.index];
+        const byKey = new Map<string, number>();
+        for (let i = 0; i < model.count; i++) if (model.parents[i] < 0 && (!shownSource || sourceIndexOf(model, i) === opened.index)) byKey.set(sourceKey(model.keys[i], shownSource), i);
+        data.keys.forEach((key, i) => {
+          const element = byKey.get(key);
+          if (element !== undefined) inView.set(i, element);
+        });
+      }
+      const twins = new Map<number, number>();
+      if (source && data) {
+        const byKey = new Map(source.keys.flatMap((key, i) => (source.ignored?.(i) ? [] : [[key, i] as const])));
+        data.keys.forEach((key, i) => {
+          const element = byKey.get(key);
+          if (element !== undefined) twins.set(i, element);
+        });
+      }
+      this.shown = { result, questions: deliveryQuestions(result, !subject), subject, data, revision, inView, twins, rules, requirements: this.requirementsName(), notes: this.notesOf(subject, data) };
+      this.render();
+      if (this.coloured && !this.el.hidden) app.setTransient(this.layer());
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        if (this.controller === controller) this.say('Contrôle arrêté.');
+      } else this.say(errorText(error), true);
+    } finally {
+      if (this.controller === controller) {
+        this.stop.hidden = true;
+        this.controller = null;
+        this.syncFiles();
+      }
+    }
+  }
+
+  /** Ce qu'il faut savoir pour lire le résultat : montré dans la carte et repris dans le rapport. */
+  private notesOf(subject: Subject | null, data: IfcDataFile | null): string[] {
+    const notes: string[] = [];
+    if (!this.ids && this.list.value.trim() === STARTER.trim()) notes.push('Les valeurs demandées sont celles de la liste de départ du viewer, pas celles d’un cahier des charges.');
+    for (const text of this.ids?.unsupported ?? []) notes.push(`IDS, point non vérifié : ${text}.`);
+    if (data?.summary.truncated) notes.push('L’IFC s’arrête avant sa fin : le fichier est incomplet, seul ce qui a pu être lu est contrôlé.');
+    if (subject) {
+      if (kindOf(subject.name) === 'revit') notes.push('Le viewer lit les éléments de la maquette qui ont une forme 3D. Il ne distingue pas un paramètre vide d’un paramètre inexistant : les deux sont dits « absent ou vide ».');
+      if (this.app.edits > 0) notes.push('Des propriétés ont été modifiées dans le viewer : ce sont ces valeurs qui sont comparées, pas celles du fichier d’origine.');
+    }
+    if (subject && !data) notes.push('Aucun IFC choisi : seule la maquette est contrôlée.');
+    if (!subject && data) notes.push('Aucune maquette comparée : le contrôle dit ce qui manque dans l’IFC, pas d’où cela vient.');
+    return notes;
+  }
+
+  // --- Dans la vue ---------------------------------------------------------------------------------------------------------------
+
+  /** Le numéro, dans la vue, de l'élément d'un constat ; rien s'il n'y est pas. */
+  private readonly elementOf = (finding: DeliveryFinding): number | undefined => (finding.source >= 0 ? finding.source : this.shown?.inView.get(finding.export));
+
+  private layer(): Map<number, ElementAppearance> | null {
+    const { shown } = this, { model } = this.app;
+    if (!shown || !model || (!shown.subject && shown.inView.size === 0)) return null;
+    const own = shown.subject ? Array.from({ length: model.count }, (_, i) => i).filter((i) => model.parents[i] < 0 && (model.sources.length === 0 || sourceIndexOf(model, i) === shown.subject!.index)) : [...shown.inView.values()];
+    const layer = deliveryLayer(shown.questions, own, this.elementOf);
+    // L'IFC affiché par-dessus la maquette la cacherait.
+    if (shown.subject) for (const i of shown.inView.values()) layer.set(i, { opacity: 0 });
+    // Un élément découpé est montré par ses pièces.
+    model.parents.forEach((parent, i) => {
+      const look = parent >= 0 ? layer.get(parent) : undefined;
+      if (look) layer.set(i, look);
+    });
+    return layer;
+  }
+
+  private focus(elements: readonly number[]): void {
+    this.app.select(elements, 'panel');
+    this.app.fitTo([...elements]);
+  }
+
+  // --- Résultat ------------------------------------------------------------------------------------------------------------------
+
+  private render(): void {
+    const { app, results } = this, { result, questions, notes } = this.shown!;
+    clear(results);
+    clear(this.paths);
+    for (const path of app.store.paths) this.paths.append(h('option', { attrs: { value: path } }));
+    const { checked, sentence } = deliverySummary(result, questions);
+    results.append(h('p', { class: 'dimensions-title', text: sentence }));
+    const line = (color: string, label: string, count: number) => h('li', {}, h('span', { class: 'compare-swatch', attrs: { style: `background:${color}` } }), h('span', { text: label }), h('strong', { text: integer.format(count) }));
+    if (checked > 0) results.append(h('ul', { class: 'delivery-counts' }, ...questions.map(({ id, count }) => line(QUESTIONS[id].color, QUESTIONS[id].action, count)), line('#c9ccd1', 'Conforme', result.counts.ok)));
+    const failing = questions.filter(({ id }) => id !== 'unknown').flatMap(({ groups }) => groups).flatMap(({ findings }) => findings);
+    const inView = new Set(failing.map(this.elementOf).filter((i) => i !== undefined));
+    const colours = button('Couleurs', () => {
+      this.coloured = !this.coloured;
+      colours.setAttribute('aria-pressed', String(this.coloured));
+      app.setTransient(this.coloured ? this.layer() : null);
+    }, { title: 'Colorer la vue selon le résultat ; un élément qui a plusieurs constats prend la première couleur de la liste', attrs: { 'aria-pressed': String(this.coloured) } });
+    results.append(h('div', { class: 'tool-row delivery-actions' },
+      button('Rapport PDF', () => void this.report(), { class: 'primary', title: 'Un rapport daté à joindre à l’envoi, avec la vue telle qu’elle est à l’écran' }),
+      button('Excel', () => void this.excel(), { title: 'Une ligne par constat, à filtrer' }),
+      this.layer() ? colours : null,
+      inView.size > 0 ? button(`Créer des observations (${integer.format(inView.size)})`, () => this.observations(), { title: 'Une observation par élément, avec la liste de ses valeurs à reprendre (suivi de chantier, .bcf)' }) : null));
+    if (notes.length > 0) results.append(h('details', { class: 'hint' }, h('summary', { text: `À savoir (${notes.length})` }), h('ul', {}, ...notes.map((text) => h('li', { text })))));
+    const empty = result.rules.filter((rule) => rule.elements === 0);
+    if (empty.length > 0) results.append(h('p', { class: 'hint', text: `Aucun élément concerné par : ${empty.map((rule) => rule.name).join(', ')}.` }));
+    questions.forEach((question, i) => results.append(this.question(question, i < 2 && question.id !== 'unknown')));
+    if (result.general.length > 0) {
+      const alerts = result.general.filter((check) => check.level === 'attention').length;
+      results.append(h('details', { class: 'delivery-question', attrs: alerts > 0 || questions.length === 0 ? { open: '' } : {} },
+        h('summary', {}, h('span', { text: 'L’IFC est-il en ordre ?' }), h('span', { class: 'count', text: alerts > 0 ? plural(alerts, 'point à regarder', 'points à regarder') : 'rien à signaler' })),
+        ...result.general.map((check) => this.general(check))));
+    }
+  }
+
+  private question({ id, groups, count }: DeliveryQuestion, open: boolean): HTMLElement {
+    const { title, action, color } = QUESTIONS[id];
+    return h('details', { class: 'delivery-question', attrs: open ? { open: '' } : {} },
+      h('summary', {}, h('span', { text: title }), h('span', { class: 'count', text: integer.format(count) })),
+      h('p', { class: 'field-label' }, h('span', { class: 'compare-swatch', attrs: { style: `background:${color}` } }), id === 'unknown' ? 'Ni bon ni mauvais : à vérifier autrement, ou à préciser ici.' : `${action}.`),
+      ...groups.map((group) => this.group(group)));
+  }
+
+  private group(group: FindingGroup): HTMLElement {
+    const { result, subject } = this.shown!;
+    const [first] = group.findings, { sourceName } = result.detail(first);
+    // Le nom que la personne connaît : celui de Revit s'il y en a un, celui de l'IFC sinon.
+    const short = (path: string) => path.split(' ou ')[0].split(PATH_SEP).at(-1)!.replace(/ \(type\)$/, '');
+    const name = group.property ? short(subject && sourceName ? sourceName : group.property) : '';
+    const reason = first.reason === 'no-match' || first.reason === 'no-match-present' ? (first.reason === 'no-match' ? 'Correspondance inconnue, absent de l’IFC' : 'Correspondance inconnue, présent dans l’IFC') : result.detail(first).note && group.status === 'unknown' ? result.detail(first).note : STATUS_LABELS[group.status];
+    const body = h('div', { class: 'delivery-body' });
+    const el = h('details', { class: 'delivery-group' },
+      h('summary', {}, h('span', { class: 'dimensions-name', text: group.property ? `${group.rule} : ${name}` : STATUS_LABELS[group.status] }),
+        h('span', { class: 'dimensions-values', text: `${group.property ? `${reason} · ` : ''}${groupCount(group)}` })), body);
+    // Des milliers d'éléments : leurs lignes ne sont écrites qu'à l'ouverture du groupe.
+    el.addEventListener('toggle', () => { if (el.open && !body.firstChild) this.fill(body, group); });
+    return el;
+  }
+
+  private fill(body: HTMLElement, group: FindingGroup): void {
+    const { app } = this, { result } = this.shown!;
+    const findings = oncePerElement(group.findings);
+    if (group.property) body.append(h('p', { class: 'hint', text: `Propriété demandée : ${group.property} (${group.required}).${group.status === 'missing-source' ? ` Cherché dans la maquette sous : ${result.detail(group.findings[0]).sourceName}.` : ''}` }));
+    const reason = group.findings[0].reason;
+    if (this.shown!.subject && (reason === 'no-match' || reason === 'no-match-present')) body.append(this.chooser(group.property));
+    const elements = findings.map(this.elementOf).filter((i) => i !== undefined);
+    const marks = [...new Set(findings.map((finding) => result.placeOf(finding).mark).filter(Boolean))];
+    body.append(h('div', { class: 'tool-row' },
+      elements.length > 0 ? button(`Sélectionner (${integer.format(elements.length)})`, () => this.focus(elements)) : null,
+      marks.length > 0 ? button('Copier les numéros Revit', () => void navigator.clipboard.writeText(marks.join(';')).then(() => app.toast(`${plural(marks.length, 'numéro copié', 'numéros copiés')} : dans Revit, « Sélectionner par ID ».`), () => app.toast('Le navigateur refuse la copie.', true)), { title: 'Pour « Sélectionner par ID » dans Revit' }) : null));
+    const rows = h('ol', { class: 'dimensions-list' });
+    for (const finding of findings.slice(0, MAX_ROWS)) {
+      const detail = result.detail(finding), { mark, className, level } = result.placeOf(finding), element = this.elementOf(finding);
+      const values = group.property
+        ? [detail.sourceValue && `Maquette : ${detail.sourceValue}`, detail.exportValue && `IFC : ${detail.exportValue}`, group.status === 'unknown' ? '' : detail.note]
+        : [className, level];
+      const content = [h('span', { class: 'dimensions-name', text: result.labelOf(finding) || result.keyOf(finding) }), h('span', { class: 'dimensions-values', text: [...values, mark && `n° ${mark}`].filter(Boolean).join(' · ') })];
+      if (element === undefined) rows.append(h('li', {}, h('div', { class: 'dimensions-row', title: `Identifiant IFC ${result.keyOf(finding)}` }, ...content)));
+      else {
+        const row = h('button', { class: 'dimensions-row', attrs: { type: 'button' } }, ...content);
+        row.addEventListener('click', () => this.focus([element]));
+        rows.append(h('li', {}, row));
+      }
+    }
+    body.append(rows);
+    if (findings.length > MAX_ROWS) body.append(h('p', { class: 'hint', text: `… et ${integer.format(findings.length - MAX_ROWS)} autres, dans le fichier Excel.` }));
+  }
+
+  /** « Où est cette valeur dans la maquette ? » : le choix est gardé, et le contrôle relancé. */
+  private chooser(property: string): HTMLElement {
+    const input = h('input', { attrs: { type: 'text', list: this.paths.id, placeholder: 'Paramètre de la maquette', 'aria-label': `Paramètre de la maquette qui correspond à ${property}` } });
+    return h('div', { class: 'tool-row' }, input, button('Utiliser', () => {
+      const chosen = input.value.trim();
+      if (!this.app.store.paths.includes(chosen)) {
+        this.app.toast('Choisissez un paramètre de la liste.', true);
+        return;
+      }
+      this.setPairs(mergePairs(this.pairs, [{ required: property, source: chosen }]));
+      void this.check();
+    }, { title: 'Garder cette correspondance et relancer le contrôle' }));
+  }
+
+  private general(check: GeneralCheck): HTMLElement {
+    const { inView, twins } = this.shown!;
+    const elements = check.source.length > 0 ? check.source : check.export.map((i) => twins.get(i) ?? inView.get(i)).filter((i) => i !== undefined);
+    return h('div', { class: `delivery-check ${check.level}` },
+      h('p', { class: 'dimensions-name', text: `${check.title} : ${CHECK_LEVELS[check.level].toLowerCase()}` }),
+      h('p', { class: 'dimensions-values', text: check.text }),
+      check.lines.length > 0 ? h('details', { class: 'dimensions-values' }, h('summary', { text: 'Détail' }), h('ul', {}, ...check.lines.slice(0, MAX_ROWS).map((text) => h('li', { text })))) : null,
+      elements.length > 0 && check.level !== 'ok' ? h('div', { class: 'tool-row' }, button(`Sélectionner (${integer.format(elements.length)})`, () => this.focus(elements))) : null);
+  }
+
+  // --- Sorties -------------------------------------------------------------------------------------------------------------------
+
+  private get baseName(): string {
+    const { data, subject } = this.shown!;
+    return `${withoutExtension(data?.file.name ?? subject!.name)} - contrôle avant livraison`;
+  }
+
+  /** Les fichiers, avec leur taille et leur empreinte SHA-256 : le rapport parle de ces fichiers-là et d'aucun autre. */
+  private async facts(shown: Shown): Promise<DeliveryFacts> {
+    const { app } = this, { data, subject, result } = shown;
+    const facts: [string, string][] = [['Date du contrôle', new Date().toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' })], ['Outil', `Viewer BIM ${APP_VERSION}`]];
+    const size = (file: File) => `${integer.format(file.size)} octets`;
+    if (subject) {
+      const file = app.sourceFiles.get(subject.name);
+      facts.push(['Maquette', subject.name]);
+      if (file) facts.push(['Taille de la maquette', size(file)], ['SHA-256 de la maquette', await sha256Of(file, (progress) => app.busy(`Empreinte de la maquette… ${Math.round(progress * 100)} %`), 1 << 20)]);
+    }
+    if (data) {
+      app.busy('Empreinte de l’IFC…');
+      const { application, schema, written } = data.summary;
+      facts.push(['IFC', data.file.name], ['Taille de l’IFC', size(data.file)], ['SHA-256 de l’IFC', await data.sha256()], ['Schéma de l’IFC', schema], ['IFC écrit par', application || 'non précisé'], ['IFC écrit le', written ? dateOf(written) : 'non précisé']);
+    }
+    facts.push(['Valeurs demandées', `${shown.requirements} (${plural(shown.rules.length, 'règle')})`]);
+    if (subject && data) facts.push(['Éléments communs', integer.format(result.matched)]);
+    return facts;
+  }
+
+  /** Une sortie à la fois, avec son avancement ; le résultat est celui du moment où elle a commencé. */
+  private async output(what: string, make: (shown: Shown) => Promise<Blob>, extension: string): Promise<void> {
+    const { app, shown } = this;
+    if (!shown) return;
+    const name = `${this.baseName}.${extension}`;
+    app.busy(`${what}…`);
+    try {
+      download(await make(shown), name);
+    } catch (error) {
+      app.toast(`${what} impossible : ${errorText(error)}`, true);
+    } finally {
+      app.busy(null);
+    }
+  }
+
+  private report(): Promise<void> {
+    return this.output('Rapport', async (shown) => {
+      const { app } = this;
+      let image: Blob | null = null;
+      const layer = this.layer();
+      if (layer) {
+        // La vue de l'écran, avec les couleurs du contrôle même si elles sont éteintes.
+        if (!this.coloured) app.setTransient(layer);
+        try {
+          image = await capturePng(app.viewer, 1600, 900, { background: '#ffffff' });
+        } finally {
+          if (!this.coloured) app.setTransient(null);
+        }
+      }
+      const facts = await this.facts(shown);
+      return deliveryPdf({ result: shown.result, questions: shown.questions, facts, notes: shown.notes, rules: shown.rules, image, author: authorName() }, (text) => app.busy(text));
+    }, 'pdf');
+  }
+
+  private excel(): Promise<void> {
+    return this.output('Fichier Excel', async (shown) => new Blob([await writeXlsx(deliverySheets(shown.result, !shown.subject, await this.facts(shown), shown.notes))], { type: XLSX_TYPE }), 'xlsx');
+  }
+
+  /** Une observation par élément, avec ses valeurs à reprendre et ce qu'il y a à faire. */
+  private observations(): void {
+    const { app } = this, { result, questions } = this.shown!;
+    const byElement = new Map<number, string[]>();
+    for (const { id, groups } of questions) {
+      if (id === 'unknown') continue;
+      for (const finding of groups.flatMap((group) => group.findings)) {
+        const element = this.elementOf(finding);
+        if (element === undefined) continue;
+        const { property, sourceValue, exportValue } = result.detail(finding);
+        const lines = byElement.get(element) ?? [];
+        // Un élément absent de l'IFC : une ligne suffit.
+        const text = finding.status === 'not-exported' ? `${QUESTIONS[id].action} : élément absent de l’IFC` : `${QUESTIONS[id].action} : ${property} (${[sourceValue && `maquette : ${sourceValue}`, exportValue && `IFC : ${exportValue}`].filter(Boolean).join(', ')})`;
+        if (!lines.includes(text)) lines.push(text);
+        byElement.set(element, lines);
+      }
+    }
+    if (byElement.size > 200 && !window.confirm(`Créer ${integer.format(byElement.size)} observations ?`)) return;
+    const author = authorName() || 'Viewer BIM', now = new Date();
+    const { lists, settings } = app.observations;
+    const list = [...byElement].map(([element, lines]) => {
+      const ref = elementRef(app, element), label = app.elementLabel(element) || ref.key;
+      return {
+        files: openFiles(app),
+        ...observationFromFailures(ref, label, lines, elementsPoint(app, [element]), author, now, lists),
+        title: `${label} : à reprendre avant livraison`, origin: `livraison:${ref.model}:${ref.key}`, location: locate(app.store.propsOf(element), settings),
+      };
+    });
+    const { book, added } = addObservations(app.observations, list);
+    app.setObservations(book);
+    app.toast(added > 0 ? `${plural(added, 'observation créée', 'observations créées')} : groupe « Chantier », outil « Observations ».` : 'Ces éléments ont déjà leurs observations.');
+  }
+}

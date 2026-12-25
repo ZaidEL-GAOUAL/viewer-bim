@@ -75,6 +75,13 @@ test('an IDS with entity and property facets parses to the expected rules; unsup
   assert.deepEqual(failures.map((failure) => failure.element), [1, 2]);
 });
 
+test('material and classification facets become requirements only for a caller that can check them', () => {
+  const { rules, unsupported } = parseIds(IDS, { ...mapping, materialProperty: 'Matériaux', classificationProperty: 'Classification' });
+  assert.deepEqual(rules[0].requirements.at(-1), { property: 'Matériaux', cardinality: 'required' });
+  assert.ok(rules.some((rule) => rule.name === 'Classées' && rule.applies[0].property === 'Classification / Uniclass'));
+  assert.equal(unsupported.some((line) => /« material »|« classification »/.test(line)), false);
+});
+
 test('malformed XML is refused, not half read', () => {
   assert.throws(() => parseIds('<ids:ids><ids:specifications></ids:ids>', mapping), /mal formé/);
   assert.throws(() => parseIds('<other/>', mapping), /pas un IDS/);

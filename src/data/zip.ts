@@ -1,5 +1,5 @@
-// Archives zip, sans dépendance : écriture sans compression (« stored », ce que le BCF permet et que tous les outils lisent),
-// lecture des entrées stockées et compressées (deflate). Noms en UTF-8, CRC-32 vérifié à la lecture. Les entrées se lisent
+// Archives zip, sans dépendance : écriture sans compression par défaut (« stored », ce que le BCF permet et que tous les outils
+// lisent), ou compressée sur demande (`deflate`, pour un classeur Excel) ; lecture des entrées stockées et compressées (deflate). Noms en UTF-8, CRC-32 vérifié à la lecture. Les entrées se lisent
 // une à une, à la demande : une archive pleine de photos n'est jamais en mémoire d'un seul bloc. Pas de zip64 ni de
 // chiffrement : une telle archive est refusée avec un message.
 
@@ -35,8 +35,21 @@ function dosTime(date: Date): { time: number; day: number } {
   };
 }
 
-/** Une archive sans compression. Une entrée `Blob` est lue pour son CRC, puis reprise telle quelle (pas de copie gardée). */
-export async function writeZip(entries: Iterable<ZipInput>, date = new Date()): Promise<Blob> {
+/** Les octets compressés (deflate brut) par le navigateur, ou null s'il ne sait pas le faire : l'entrée reste alors telle quelle. */
+async function deflateRaw(data: Uint8Array): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (typeof CompressionStream === 'undefined') return null;
+  try {
+    return new Uint8Array(await new Response(new Blob([data.slice()]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Une archive, sans compression sauf `deflate`. Une entrée `Blob` est lue pour son CRC, puis reprise telle quelle (pas de copie
+ * gardée).
+ */
+export async function writeZip(entries: Iterable<ZipInput>, date = new Date(), options: { deflate?: boolean } = {}): Promise<Blob> {
   const encoder = new TextEncoder();
   const { time, day } = dosTime(date);
   const parts: BlobPart[] = [], central: Uint8Array<ArrayBuffer>[] = [];
@@ -45,32 +58,37 @@ export async function writeZip(entries: Iterable<ZipInput>, date = new Date()): 
     const name = encoder.encode(entry.name);
     const bytes = entry.data instanceof Blob ? new Uint8Array(await entry.data.arrayBuffer()) : entry.data;
     const crc = crc32(bytes), size = bytes.length;
-    if (size > LIMIT || offset + 30 + name.length + size > LIMIT) throw new Error('Archive trop grande (plus de 4 Go).');
+    const deflated = options.deflate ? await deflateRaw(bytes) : null;
+    const packed = deflated && deflated.length < size ? deflated : null;
+    const stored = packed ? packed.length : size, method = packed ? 8 : 0;
+    if (size > LIMIT || offset + 30 + name.length + stored > LIMIT) throw new Error('Archive trop grande (plus de 4 Go).');
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
     local.setUint16(4, 20, true);
     local.setUint16(6, UTF8_NAMES, true);
+    local.setUint16(8, method, true);
     local.setUint16(10, time, true);
     local.setUint16(12, day, true);
     local.setUint32(14, crc, true);
-    local.setUint32(18, size, true);
+    local.setUint32(18, stored, true);
     local.setUint32(22, size, true);
     local.setUint16(26, name.length, true);
-    parts.push(local.buffer, name, entry.data instanceof Blob ? entry.data : bytes.slice());
+    parts.push(local.buffer, name, packed ?? (entry.data instanceof Blob ? entry.data : bytes.slice()));
     const record = new DataView(new ArrayBuffer(46));
     record.setUint32(0, 0x02014b50, true);
     record.setUint16(4, 20, true);
     record.setUint16(6, 20, true);
     record.setUint16(8, UTF8_NAMES, true);
+    record.setUint16(10, method, true);
     record.setUint16(12, time, true);
     record.setUint16(14, day, true);
     record.setUint32(16, crc, true);
-    record.setUint32(20, size, true);
+    record.setUint32(20, stored, true);
     record.setUint32(24, size, true);
     record.setUint16(28, name.length, true);
     record.setUint32(42, offset, true);
     central.push(new Uint8Array(record.buffer), name);
-    offset += 30 + name.length + size;
+    offset += 30 + name.length + stored;
     count++;
   }
   if (count > 0xffff) throw new Error('Archive trop grande (plus de 65 535 fichiers).');
