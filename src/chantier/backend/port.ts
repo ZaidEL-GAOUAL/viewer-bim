@@ -56,6 +56,8 @@ export interface BackendPort {
   upload(path: string, blob: Blob): Promise<void>;
   download(path: string): Promise<Blob>;
   remove(paths: readonly string[]): Promise<void>;
+  /** L'organisation des nouveaux projets, quand le serveur la connaît ; sinon, celle que la personne a créée. */
+  homeOrganisation?(): Promise<string | null>;
   /** Supprime le compte connecté et ses données personnelles (voir `delete_my_account` dans la migration). */
   deleteAccount(): Promise<void>;
 }

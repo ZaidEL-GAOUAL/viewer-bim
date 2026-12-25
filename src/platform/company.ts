@@ -230,7 +230,7 @@ async function settings(screen: Screen, ref: CompanyRef): Promise<HTMLElement[]>
         return { modulesOff: off };
       })))),
     section('Règles', null, h('div', { class: 'cp-modules' },
-      toggle('Assistant IA', 'Désactivé, personne ne peut l’utiliser en travaillant pour l’entreprise, même avec une clé personnelle.', company.aiEnabled && !off.includes('assistant'), (on) => {
+      toggle('Assistant IA', `Désactivé, personne ne peut l’utiliser en travaillant pour l’entreprise, même avec une clé personnelle.${screen.instance.ai.available ? '' : ' Ce serveur n’a pas d’assistant : activé, chacun utilise sa propre clé.'}`, company.aiEnabled && !off.includes('assistant'), (on) => {
         off = off.filter((id) => id !== 'assistant');
         return { aiEnabled: on, modulesOff: off };
       }),

@@ -442,6 +442,16 @@ export class ChantierStore {
     }
   }
 
+  /** Le compte est celui de toute l'application : ouvert ou fermé dans un autre onglet, il l'est aussi ici. */
+  async rejoin(): Promise<void> {
+    const account = await this.backend?.account() ?? null;
+    if (account?.userId === this.account?.userId) return;
+    if (account) await this.adopt(account);
+    else this.account = null;
+    this.setState({ phase: 'idle' });
+    await this.sync();
+  }
+
   /** Se déconnecter : les données restent sur l'appareil (et partiront à la prochaine connexion de ce compte). */
   async signOut(): Promise<void> {
     await this.backend?.signOut();
@@ -520,6 +530,8 @@ export class ChantierStore {
 
   /** L'organisation où créer les projets de ce compte : la sienne (créée à l'inscription), sinon une nouvelle. */
   private async organisationId(backend: BackendPort): Promise<string> {
+    const home = await backend.homeOrganisation?.();
+    if (home) return home;
     const userId = this.account!.userId;
     const mine = (rows: Row[]) => rows.find((row) => row.created_by === userId)?.id;
     const local = mine(await this.rows('organisations'));

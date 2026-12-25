@@ -22,6 +22,11 @@ void (async () => {
   const page = new ChantierPage(document.getElementById('app')!, store, {
     demo: demo ? { get offline() { return demo.offline; }, setOffline: (offline) => { demo.offline = offline; } } : undefined,
   });
+  // Une installation avec serveur : le compte est celui de toute l'application.
+  if (import.meta.env.VITE_PLATFORM === '1') {
+    const { connectAccount } = await import('../platform/header.ts');
+    connectAccount(page.header, { onSignOut: () => page.signOut(), onAccount: () => void store.rejoin().catch((error: unknown) => page.toast(error instanceof Error ? error.message : String(error), true)) });
+  }
   // Demander un stockage durable (sinon le navigateur peut effacer un site peu utilisé, surtout sur iPhone).
   void navigator.storage?.persist?.().catch(() => false);
   // La coquille de la page en cache pour démarrer hors ligne : en production seulement, et seulement pour cette page.

@@ -37,10 +37,11 @@ let me: Me | null = null;
 let received: { kind: string; token: string } | null = null;
 let asked = 0;
 
-let toastTimer = 0;
+let toastTimer = 0, saidAt = 0;
 const say = (message: string) => {
   toast.textContent = message;
   toast.classList.add('shown');
+  saidAt = performance.now();
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => toast.classList.remove('shown'), 6000);
 };
@@ -165,7 +166,11 @@ async function start(): Promise<void> {
     return;
   }
   if (me) followTrade(me);
-  window.addEventListener('hashchange', () => void show());
+  window.addEventListener('hashchange', () => {
+    // Un message de l'écran d'avant n'a plus rien à dire ici ; celui de l'action qui vient d'y mener est gardé.
+    if (performance.now() - saidAt > 1000) toast.classList.remove('shown');
+    void show();
+  });
   await show();
 }
 void start();

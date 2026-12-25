@@ -10,7 +10,7 @@ revit/target/
 revit/samples/
 .wrangler
 
-# Étude de marché : elle nomme des personnes et le dépôt est public, elle ne s'enregistre jamais ici.
+# Documents de travail : ce dépôt est public, ils ne s'y enregistrent jamais.
 docs/bim-research/
 docs/bim-france-market.md
 docs/bim-competitors.md

@@ -16,6 +16,9 @@ if (import.meta.env.DEV) (window as unknown as { app: App }).app = app;
 
 // Les outils du chat IA, offerts à tout agent qui pilote cette page : window.viewerBim, et WebMCP
 // quand le navigateur le propose.
+// Une installation avec serveur : les projets et le compte. Le site public ne charge pas ce module.
+if (import.meta.env.VITE_PLATFORM === '1') void import('./platform/viewer.ts').then(({ connectViewer }) => connectViewer(app));
+
 const api = createViewerApi(() => (app.model ? toolContext(app) : null));
 Object.defineProperty(window, 'viewerBim', { value: api, configurable: true });
 registerWebMcp(api, (document as { modelContext?: unknown }).modelContext ?? (navigator as { modelContext?: unknown }).modelContext);

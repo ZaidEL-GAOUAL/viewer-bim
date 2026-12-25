@@ -13,5 +13,8 @@ applyTheme();
 
 const page = new SitePage(document.getElementById('app')!);
 
+// Une installation avec serveur : le compte et les outils que l'entreprise permet.
+if (import.meta.env.VITE_PLATFORM === '1') void import('../platform/header.ts').then(({ connectAccount }) => connectAccount(page.header));
+
 // Accès depuis la console du navigateur pendant le développement.
 if (import.meta.env.DEV) (window as unknown as { site: SitePage }).site = page;

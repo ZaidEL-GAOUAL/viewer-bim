@@ -3,6 +3,7 @@
 
 import { PlatformError, api, apiBlob, seg } from '../../platform/api.ts';
 import type { Me } from '../../platform/contract.ts';
+import { chosenCompany, signOut } from '../../platform/session.ts';
 import { BackendError, type Account, type BackendPort, type Row } from './port.ts';
 
 const PAGE = 1000;
@@ -66,7 +67,7 @@ export function platformBackend(): BackendPort {
     }),
     async signOut() {
       remember(null);
-      await api('POST', '/auth/logout', {}).catch(() => undefined);
+      await signOut().catch(() => undefined);
     },
     pull: (table, filter) => guard(async () => {
       const rows: Row[] = [];
@@ -81,6 +82,8 @@ export function platformBackend(): BackendPort {
     upload: (path, blob) => guard(async () => { await apiBlob('PUT', objectPath(path), blob); }),
     download: (path) => guard(async () => (await apiBlob('GET', objectPath(path)))!),
     remove: (paths) => guard(async () => { if (paths.length > 0) await api('POST', '/chantier/objects/remove', { paths }); }),
+    // L'entreprise où l'on travaille, comme pour les projets créés dans « Projets ».
+    homeOrganisation: () => guard(async () => chosenCompany(await api<Me>('GET', '/me'))?.id ?? null),
     // La suppression demande le mot de passe : elle se fait dans « Mon compte ».
     async deleteAccount() {
       throw new BackendError('refused', 'Supprimez votre compte depuis « Mon compte », en haut de la page.');

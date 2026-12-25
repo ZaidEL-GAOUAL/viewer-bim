@@ -18,8 +18,8 @@ import { ModelsPanel } from './ModelsPanel.ts';
 import { ObservationsPanel } from './ObservationsPanel.ts';
 import { Sketch } from '../engine/sketch.ts';
 import { Shell, type MenuCard, type ShellTool } from './Shell.ts';
-import { applyTheme, pageHeader } from './header.ts';
-import { menu, type MenuItem } from './kit.ts';
+import { applyTheme, pageHeader, type HeaderAction, type PageHeader } from './header.ts';
+import { menu, type MenuEntry, type MenuItem } from './kit.ts';
 import { currentModules, keepModule, onModulesChange } from './modules.ts';
 import type { ModuleId } from '../platform/modules.ts';
 import { QuantitiesPanel } from './QuantitiesPanel.ts';
@@ -244,6 +244,14 @@ export class App {
   sourceOrigin: SourceOrigin | null = null;
   /** Les fichiers choisis par l'utilisateur, par nom de maquette : le contrôle avant livraison en relit les données et en donne l'empreinte. */
   readonly sourceFiles = new Map<string, File>();
+  /** Les métadonnées viennent d'un JSON complet ouvert avec le fichier : sans lui, le fichier seul ne les rend pas. */
+  private metadataBeside = false;
+  /** L'en-tête, ses boutons et son menu « Plus » : une installation avec serveur y ajoute les projets (platform/viewer.ts). */
+  readonly header: PageHeader;
+  readonly headerActions: readonly HeaderAction[];
+  readonly headerMore: MenuEntry[];
+  /** Le projet d'où vient la maquette en cours d'ouverture : ses observations sont celles du projet (chantier/viewerLink.ts). */
+  openingProject: string | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -391,21 +399,23 @@ export class App {
     const openButton = button('Ouvrir…', () => fileInput.click(), { class: 'primary', title: 'Ouvrir un .ifc, un fichier Revit (.rvt, .rfa, gabarits .rte et .rft), ou un .glb ou .gltf avec son .json de métadonnées' });
     watchPreloadIntent({ page: window, openControl: openButton, preload: preloadIfc, storage: stored });
     panelToggle('left', 'le panneau des outils');
-    const topbar = pageHeader({
+    this.headerActions = [
+      { label: 'Ouvrir…', button: openButton, primary: true },
+      { label: 'Ajouter une maquette…', button: modelsPanel.addButton, module: 'maquettes' },
+    ];
+    this.headerMore = [
+      { label: 'Ouvrir un dossier…', summary: 'Un .gltf avec son .bin et ses textures', run: () => folderInput.click() },
+      { label: 'Joindre des métadonnées…', summary: 'Ajouter ou remplacer le .json de la maquette affichée', run: () => this.chooseMetadata() },
+      { heading: 'Exemples' },
+      { label: 'Petit bâtiment', summary: '220 éléments', run: () => void this.loadSample('demo') },
+      { label: 'Tour', summary: '22 500 éléments', run: () => void this.loadSample('demo-large') },
+      { label: 'Maquette IFC', summary: 'Convertie dans le navigateur', run: () => void this.loadSample('ifc') },
+      { label: 'Maquette Revit', summary: 'Lue sans Revit', run: () => void this.loadSample('revit') },
+    ];
+    const topbar = this.header = pageHeader({
       current: 'maquette',
-      actions: [
-        { label: 'Ouvrir…', button: openButton, primary: true },
-        { label: 'Ajouter une maquette…', button: modelsPanel.addButton, module: 'maquettes' },
-      ],
-      more: [
-        { label: 'Ouvrir un dossier…', summary: 'Un .gltf avec son .bin et ses textures', run: () => folderInput.click() },
-        { label: 'Joindre des métadonnées…', summary: 'Ajouter ou remplacer le .json de la maquette affichée', run: () => this.chooseMetadata() },
-        { heading: 'Exemples' },
-        { label: 'Petit bâtiment', summary: '220 éléments', run: () => void this.loadSample('demo') },
-        { label: 'Tour', summary: '22 500 éléments', run: () => void this.loadSample('demo-large') },
-        { label: 'Maquette IFC', summary: 'Convertie dans le navigateur', run: () => void this.loadSample('ifc') },
-        { label: 'Maquette Revit', summary: 'Lue sans Revit', run: () => void this.loadSample('revit') },
-      ],
+      actions: this.headerActions,
+      more: this.headerMore,
       tools: [panelToggle('right', 'le panneau des propriétés')],
       onTheme: () => this.applyTheme(),
     });
@@ -1499,6 +1509,40 @@ export class App {
     this.emit('georeference');
   }
 
+  private modificationsText(): string {
+    const sections = { splits: splitsToJson(this.splits?.definitions ?? []), zones: zonesToJson(this.zones), ...clashesToJson(this.clashes.tests, this.clashes.records), observations: observationsToJson(this.observations) };
+    return JSON.stringify(modificationsFile(this.propertyEdits!, this.model!.keys, this.sourceName, this.userViews, sections));
+  }
+
+  /**
+   * Ce qu'il faut garder à côté de la maquette `name` pour la retrouver telle quelle : ses modifications, ou toutes ses métadonnées
+   * quand elles viennent d'un JSON ouvert avec elle. Sans les observations, qui ont leur propre place (le suivi de chantier).
+   * `null` : le fichier suffit.
+   */
+  changesBeside(name: string): string | null {
+    const { model } = this;
+    if (!model || !this.propertyEdits) return null;
+    let document = JSON.parse(this.metadataBeside ? this.exportMetadata() : this.modificationsText()) as Record<string, unknown>;
+    let first = true;
+    if (model.sources.length > 1) {
+      const own = documentsBySource(document, model).find(({ source }) => source.name === name);
+      if (!own) return null;
+      document = own.document;
+      first = model.sources[0].name === name;
+    }
+    delete document.observations;
+    const { version: _version, source: _source, elements, propertiesMode: _mode, readOnly: _locks, ...sections } = document;
+    const empty = Object.keys(elements ?? {}).length === 0 && Object.keys(sections).length === 0;
+    return empty && !(first && this.metadataBeside) ? null : JSON.stringify(document);
+  }
+
+  /** Ce qu'on vient d'enregistrer ailleurs n'est plus à enregistrer : la page peut se fermer sans avertir. */
+  markSaved(): void {
+    this.propertyEdits?.markSaved();
+    this.sessionUnsaved = false;
+    this.emit('history');
+  }
+
   /**
    * Télécharge le fichier 3D issu de la conversion, ou les métadonnées. Le JSON reflète toujours
    * les modifications faites dans le viewer ; un paquet USD est reconstruit pour les contenir.
@@ -1513,8 +1557,7 @@ export class App {
     let extension: string;
     if (kind === 'json' || kind === 'changes') {
       if (kind === 'changes' && !this.propertyEdits) return;
-      const sections = { splits: splitsToJson(this.splits?.definitions ?? []), zones: zonesToJson(this.zones), ...clashesToJson(this.clashes.tests, this.clashes.records), observations: observationsToJson(this.observations) };
-      const text = kind === 'json' ? this.exportMetadata() : JSON.stringify(modificationsFile(this.propertyEdits!, model.keys, this.sourceName, this.userViews, sections));
+      const text = kind === 'json' ? this.exportMetadata() : this.modificationsText();
       extension = kind === 'json' ? 'json' : 'modifications.json';
       if (model.sources.length > 1) {
         // Plusieurs maquettes : un fichier par maquette, avec ses propres clés (voir data/federation.ts).
@@ -1850,6 +1893,7 @@ export class App {
     this.georeference = metadata?.georeference ?? null;
     this.fileName = name;
     this.sourceOrigin = { ...producer, metadata: metadataUse(own, metadata, overlays) };
+    this.metadataBeside = metadata !== null && metadata !== own;
     // Le modèle lu par morceaux est déjà dans la vue : le remettre cadre la caméra sur le modèle entier.
     this.viewer.setModel(model);
     if (previous && previous !== model) previous.dispose();

@@ -82,6 +82,8 @@ export async function attach(app: App): Promise<void> {
   current = null;
   if (!projectId || !app.model) return;
   const store = await openStore(true);
+  // Un projet du serveur, jamais ouvert sur cet appareil : le chercher avant de le croire disparu.
+  if (!(await store.project(projectId)) && store.account) await store.sync();
   if (!(await store.project(projectId))) {
     app.toast('Le projet lié à cette maquette n’est plus sur cet appareil : lien retiré.', true);
     stored.set(linkKey(app.fileName), null);

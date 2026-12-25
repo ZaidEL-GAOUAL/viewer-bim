@@ -18,6 +18,8 @@ export function projectCard(app: App, openObservations: () => void): MenuCard {
   };
   // Une maquette liée auparavant : ses observations reviennent avec celles du projet.
   app.on('model', () => {
+    // Ouverte depuis un projet du serveur, elle est liée à ce projet, et à lui seul : les observations d'un autre n'y entrent pas.
+    if (app.model && app.openingProject) stored.set(linkKey(app.fileName), app.openingProject);
     if (app.model && stored.get(linkKey(app.fileName))) void load().then((module) => module.attach(app)).then(refresh);
     else refresh();
   });
