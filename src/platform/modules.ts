@@ -66,12 +66,13 @@ export interface ModuleChoice {
 
 /**
  * Ce qui existe (`available`) et ce qui est montré d'emblée (`shown`, toujours compris dans `available`). Sans métier ni
- * entreprise, tout est montré : c'est le site public.
+ * entreprise, tout est montré : c'est le site public. `pinned` : ce que la personne a épinglé en plus de son métier.
  */
-export function resolveModules({ companyOff = [], projectOff = [], profile, revealed = [] }: ModuleChoice): { available: Set<ModuleId>; shown: Set<ModuleId> } {
+export function resolveModules({ companyOff = [], projectOff = [], profile, revealed = [] }: ModuleChoice): { available: Set<ModuleId>; shown: Set<ModuleId>; pinned: Set<ModuleId> } {
   const off = new Set<string>([...companyOff, ...projectOff]);
   const available = new Set<ModuleId>(MODULES.filter((module) => module.required || !off.has(module.id)).map((module) => module.id));
   const preset: readonly string[] = PROFILES.find((item) => item.id === profile)?.shown ?? MODULE_IDS;
-  const shown = new Set<ModuleId>([...available].filter((id) => preset.includes(id) || revealed.includes(id)));
-  return { available, shown };
+  const pinned = new Set<ModuleId>(revealed.filter((id): id is ModuleId => available.has(id as ModuleId) && !preset.includes(id)));
+  const shown = new Set<ModuleId>([...available].filter((id) => preset.includes(id) || pinned.has(id)));
+  return { available, shown, pinned };
 }

@@ -4,7 +4,8 @@
 // ne flotte sur la maquette. Une carte qui s'ouvre d'ailleurs (raccourci, bouton de la vue) amène son groupe devant.
 //
 // Chaque groupe et chaque outil peut dépendre d'un module (`setModules`) : fermé par l'entreprise, il est absent ; seulement
-// hors du métier choisi, il se range derrière « Plus d'outils », au bout du rail, d'où il s'ouvre comme d'habitude.
+// hors du métier choisi, il se range derrière « Plus d'outils », au bout du rail, d'où il s'ouvre comme d'habitude. L'épingle lui
+// donne son propre bouton dans la barre ; la même épingle, dans la liste ou en tête de son panneau, l'en retire.
 
 import { MODULES, type ModuleId } from '../platform/modules.ts';
 import { button, h } from './dom.ts';
@@ -24,6 +25,9 @@ export interface ShellTool {
   close?(): void;
   /** Outil sans carte actuellement en service (une mesure en cours) : sa ligne est marquée. */
   active?(): boolean;
+  /** Son bouton dans la barre, une fois épinglé : une icône et un nom court ; sinon, l'icône du groupe et le nom de l'outil. */
+  icon?: IconName;
+  short?: string;
 }
 
 /** Une carte d'outil que le rail ouvre et ferme (la plupart des panneaux du viewer). */
@@ -62,8 +66,8 @@ export class Shell {
   readonly dock: HTMLElement;
   /** Le rail demande d'afficher (`true`) ou de replier le panneau. */
   onDockVisible: (visible: boolean) => void = () => {};
-  /** « Garder dans la barre », sur un outil rangé derrière « Plus d'outils ». */
-  onKeep: (module: ModuleId) => void = () => {};
+  /** L'épingle : garder ce module dans la barre, ou l'en retirer. */
+  onKeep: (module: ModuleId, keep: boolean) => void = () => {};
   private readonly title = h('h2', { class: 'dock-title' });
   private readonly back: HTMLButtonElement;
   private readonly pages = new Map<string, Page>();
@@ -71,6 +75,11 @@ export class Shell {
   private readonly morePage: HTMLElement;
   private readonly moreList = h('div', { class: 'more-list' });
   private readonly moreRows = new Map<ShellTool, HTMLButtonElement>();
+  /** Les boutons des outils épinglés, entre les groupes et « Plus d'outils ». */
+  private readonly pinButtons = new Map<ShellTool, HTMLButtonElement>();
+  private readonly pins = h('div', { class: 'rail-pins', attrs: { role: 'group', 'aria-label': 'Outils épinglés', hidden: '' } });
+  /** L'épingle de l'outil ouvert, en tête du panneau. */
+  private readonly pin = iconButton('keep', '', () => this.togglePin());
   /** Le contenu d'un groupe rangé, ouvert depuis « Plus d'outils ». */
   private unfolded = false;
   private current = '';
@@ -108,14 +117,16 @@ export class Shell {
       body.append(el);
       this.pages.set(group.id, { group, plan: planGroup(group, EVERYTHING), el, intro, list, rows, railButton });
     }
+    this.rail.append(this.pins);
     this.moreButton = this.railButton(MORE, 'Plus d’outils', 'more', 'Les outils que votre métier ne montre pas d’emblée');
     this.moreButton.hidden = true;
     this.morePage = h('section', { class: 'dock-page', attrs: { 'aria-label': 'Plus d’outils', hidden: '' } },
-      h('p', { class: 'dock-intro', text: 'Ces outils ne font pas partie de votre métier, mais restent à votre disposition. L’épingle en garde un dans la barre.' }), this.moreList);
+      h('p', { class: 'dock-intro', text: 'Ces outils ne font pas partie de votre métier, mais restent à votre disposition. L’épingle en garde un dans la barre ; cliquez-la de nouveau pour l’en retirer.' }), this.moreList);
     body.append(this.morePage);
     const hide = iconButton('close', 'Fermer le panneau', () => this.setVisible(false));
     hide.classList.add('quiet', 'dock-close');
-    this.dock = h('aside', { class: 'sidebar left dock' }, h('header', { class: 'dock-head' }, this.back, this.title, hide), body);
+    this.pin.classList.add('quiet', 'dock-pin');
+    this.dock = h('aside', { class: 'sidebar left dock' }, h('header', { class: 'dock-head' }, this.back, this.title, this.pin, hide), body);
     if (groups.length > 0) this.show(groups[0].id);
   }
 
@@ -139,23 +150,27 @@ export class Shell {
       page.rows[i].setAttribute('aria-pressed', active);
       this.moreRows.get(tool)?.setAttribute('aria-pressed', active);
     });
+    this.syncRail();
   }
 
   /** Ce qui existe et ce qui est montré : l'absent disparaît (un outil ouvert se ferme), le reste passe derrière « Plus d'outils ». */
   setModules(sets: ModuleSets): void {
     let folded = 0;
+    const pinned: ShellTool[] = [];
     for (const page of this.pages.values()) {
       const { group } = page;
       page.plan = planGroup(group, sets);
-      folded += [page.plan.content, ...page.plan.tools].filter((place) => place === 'folded').length;
+      folded += [page.plan.content, ...page.plan.tools].filter((place) => place === 'folded' || place === 'pinned').length + (page.plan.pinned ? 1 : 0);
       page.railButton.hidden = !page.plan.onRail;
       page.plan.tools.forEach((place, i) => {
         const tool = group.tools![i];
         page.rows[i].hidden = place !== 'shown';
         if (place === 'off' && tool.el && !tool.el.hidden) this.close(tool);
         else if (place === 'off' && tool.active?.()) tool.close?.();
+        if (place === 'pinned') pinned.push(tool);
       });
     }
+    this.fillPins(pinned);
     this.moreButton.hidden = folded === 0;
     this.fillMore();
     const page = this.pages.get(this.current);
@@ -181,18 +196,63 @@ export class Shell {
 
   private toolRow(tool: ShellTool): HTMLButtonElement {
     const row = h('button', { class: 'dock-row', attrs: { type: 'button' } }, h('span', { class: 'dock-row-name', text: tool.label }), h('span', { class: 'dock-row-summary', text: tool.summary }));
-    row.addEventListener('click', () => {
-      tool.open();
-      this.refresh();
-      // La carte ouverte remplace la liste : le clavier passe à son retour (son groupe est peut-être un autre que celui affiché).
-      if (tool.el && !tool.el.hidden) {
-        const id = [...this.pages].find(([, page]) => page.group.tools?.includes(tool))?.[0];
-        if (id && id !== this.current) this.open(id);
-        else this.syncPage();
-        this.back.focus();
-      }
-    });
+    // La carte ouverte remplace la liste : le clavier passe à son retour.
+    row.addEventListener('click', () => { if (this.launch(tool)) this.back.focus(); });
     return row;
+  }
+
+  /** Ouvre l'outil ; `true` si sa carte est maintenant devant (son groupe est peut-être un autre que celui affiché). */
+  private launch(tool: ShellTool): boolean {
+    tool.open();
+    this.refresh();
+    if (!tool.el || tool.el.hidden) return false;
+    this.open(this.pageOf(tool)!.group.id);
+    return true;
+  }
+
+  /** Un bouton par outil épinglé. Le bouton déjà là est gardé : le clavier peut y être. */
+  private fillPins(tools: readonly ShellTool[]): void {
+    for (const tool of [...this.pinButtons.keys()]) if (!tools.includes(tool)) this.pinButtons.delete(tool);
+    for (const tool of tools) {
+      if (this.pinButtons.has(tool)) continue;
+      const page = this.pageOf(tool)!;
+      const element = h('button', { class: 'rail-button', title: tool.summary || tool.label, attrs: { type: 'button', 'aria-pressed': 'false' } }, icon(tool.icon ?? page.group.icon), h('span', { text: tool.short ?? tool.label }));
+      element.addEventListener('click', () => {
+        // Ouvert et visible : le même bouton replie le panneau, comme pour un groupe. Un outil sans carte s'allume et s'éteint.
+        if (tool.el && this.openTool(page) === tool && this.current === page.group.id) this.setVisible(!this.visible);
+        else this.launch(tool);
+      });
+      this.pinButtons.set(tool, element);
+    }
+    this.pins.replaceChildren(...tools.map((tool) => this.pinButtons.get(tool)!));
+    this.pins.hidden = tools.length === 0;
+  }
+
+  private readonly pageOf = (tool: ShellTool): Page | undefined => [...this.pages.values()].find((page) => page.group.tools?.includes(tool));
+
+  private isPinned(module: ModuleId): boolean {
+    return [...this.pages.values()].some(({ group, plan }) => (plan.pinned && group.module === module) || (group.tools ?? []).some((tool, i) => plan.tools[i] === 'pinned' && tool.module === module));
+  }
+
+  /** Le module que l'épingle du panneau garde ou retire : celui de l'outil ouvert ou du contenu affiché, s'il n'est pas du métier. */
+  private pinTarget(): { module: ModuleId; name: string } | null {
+    const page = this.pages.get(this.current);
+    if (!page) return null;
+    const { group, plan } = page, tool = this.openTool(page);
+    const module = tool ? tool.module ?? group.module : group.module;
+    if (!module) return null;
+    const place = tool ? plan.tools[group.tools!.indexOf(tool)] : plan.content;
+    if (place !== 'folded' && place !== 'pinned' && !(plan.pinned && module === group.module)) return null;
+    return { module, name: tool?.label ?? group.title ?? group.label };
+  }
+
+  private togglePin(): void {
+    const target = this.pinTarget();
+    if (!target) return;
+    const keep = !this.isPinned(target.module), page = this.pages.get(this.current)!;
+    // Un groupe retiré de la barre reste ouvert, comme s'il venait de « Plus d'outils ».
+    if (!keep && !this.openTool(page) && page.plan.pinned) this.unfolded = true;
+    this.onKeep(target.module, keep);
   }
 
   /** La liste de « Plus d'outils », par groupe, chaque ligne avec son épingle. */
@@ -201,31 +261,36 @@ export class Shell {
     this.moreRows.clear();
     for (const page of this.pages.values()) {
       const { group, plan } = page, lines: HTMLElement[] = [];
-      const line = (row: HTMLButtonElement, module: ModuleId | undefined) => {
+      const line = (row: HTMLButtonElement, module: ModuleId | undefined, name: string) => {
         if (!module) return;
-        const name = MODULES.find((item) => item.id === module)!.label;
-        const keep = iconButton('keep', `Garder « ${name} » dans la barre`, () => {
-          this.onKeep(module);
-          (this.moreButton.hidden ? this.rail.querySelector<HTMLElement>('[aria-pressed="true"]') : this.moreList.querySelector<HTMLElement>('.dock-row'))?.focus();
+        const pin = iconButton('keep', '', () => {
+          const at = [...this.moreList.querySelectorAll<HTMLElement>('.more-line')].findIndex((item) => item.contains(pin));
+          this.onKeep(module, pin.getAttribute('aria-pressed') !== 'true');
+          // La liste vient d'être refaite : le clavier retrouve l'épingle de la même ligne.
+          this.moreList.querySelectorAll<HTMLElement>('.more-line')[at]?.querySelector<HTMLElement>('.icon-button')?.focus();
         });
-        keep.classList.add('quiet');
-        lines.push(h('div', { class: 'more-line' }, row, keep));
+        pin.classList.add('quiet');
+        setPin(pin, name, this.isPinned(module));
+        lines.push(h('div', { class: 'more-line' }, row, pin));
       };
-      if (plan.content === 'folded') {
+      if (plan.content && (plan.content === 'folded' || plan.pinned)) {
         const module = MODULES.find((item) => item.id === group.module)!;
         const row = h('button', { class: 'dock-row', attrs: { type: 'button' } }, h('span', { class: 'dock-row-name', text: module.label }), h('span', { class: 'dock-row-summary', text: module.summary }));
         row.addEventListener('click', () => {
+          if (page.plan.pinned) return this.open(group.id);
           this.show(group.id, true);
           this.back.focus();
         });
-        line(row, group.module);
+        line(row, group.module, module.label);
       }
       plan.tools.forEach((place, i) => {
-        if (place !== 'folded') return;
-        const tool = group.tools![i], row = this.toolRow(tool);
+        const tool = group.tools![i], own = tool.module ?? group.module;
+        // Les outils d'un groupe épinglé restent dans la liste, avec leur épingle ; ceux d'un groupe à contenu y sont déjà par lui.
+        if (place !== 'folded' && place !== 'pinned' && !(plan.pinned && own === group.module && !plan.content)) return;
+        const row = this.toolRow(tool);
         row.setAttribute('aria-pressed', String(tool.active?.() ?? false));
         this.moreRows.set(tool, row);
-        line(row, tool.module ?? group.module);
+        line(row, own, tool.label);
       });
       // Un groupe d'une seule ligne au même nom se passe d'intertitre.
       const title = group.title ?? group.label;
@@ -260,9 +325,16 @@ export class Shell {
     return tool ? page.plan.tools[page.group.tools!.indexOf(tool)] === 'folded' : this.unfolded && page.plan.content === 'folded';
   }
 
+  /** L'outil ouvert, s'il a son propre bouton dans la barre. */
+  private openPin(): ShellTool | undefined {
+    const page = this.pages.get(this.current), tool = page && this.openTool(page);
+    return tool && this.pinButtons.has(tool) ? tool : undefined;
+  }
+
   private syncRail(): void {
-    const id = this.railId();
-    for (const [key, page] of this.pages) page.railButton.setAttribute('aria-pressed', String(this.visible && key === id));
+    const id = this.railId(), pin = this.openPin();
+    for (const [key, page] of this.pages) page.railButton.setAttribute('aria-pressed', String(this.visible && key === id && !pin));
+    for (const [tool, element] of this.pinButtons) element.setAttribute('aria-pressed', String(tool.active?.() ?? (this.visible && tool === pin)));
     this.moreButton.setAttribute('aria-pressed', String(this.visible && id === MORE));
   }
 
@@ -272,7 +344,9 @@ export class Shell {
 
   /** Le titre, le retour, le contenu et la liste du groupe affiché, selon qu'un de ses outils est ouvert. */
   private syncPage(): void {
-    const page = this.pages.get(this.current);
+    const page = this.pages.get(this.current), target = this.pinTarget();
+    this.pin.hidden = target === null;
+    if (target) setPin(this.pin, target.name, this.isPinned(target.module));
     if (!page) {
       this.back.hidden = true;
       this.title.textContent = 'Plus d’outils';
@@ -284,7 +358,7 @@ export class Shell {
     // Un contenu rangé ou fermé ne se voit pas dans son groupe ; `folded` n'écrase pas son propre `hidden`.
     for (const content of page.group.content ?? []) content.classList.toggle('folded', !(alone || page.plan.content === 'shown'));
     this.back.hidden = tool === undefined && !alone;
-    const back = fromMore ? 'Revenir à « Plus d’outils »' : 'Revenir à la liste des outils';
+    const back = fromMore || this.openPin() ? 'Revenir à « Plus d’outils »' : 'Revenir à la liste des outils';
     this.back.title = back;
     this.back.setAttribute('aria-label', back);
     this.title.textContent = tool ? tool.label : page.group.title ?? page.group.label;
@@ -317,7 +391,7 @@ export class Shell {
     const page = this.pages.get(this.current);
     if (!page) return;
     const tool = this.openTool(page), row = tool?.label ?? MODULES.find((item) => item.id === page.group.module)?.label;
-    if (this.fromMore(page)) {
+    if (this.fromMore(page) || this.openPin()) {
       if (tool) this.close(tool);
       this.show(MORE);
       this.focusMore(row);
@@ -332,7 +406,7 @@ export class Shell {
     // Un autre outil du groupe vient de prendre sa place : rien à faire.
     if (page.group.id !== this.current || this.openTool(page)) return;
     const at = page.group.tools!.indexOf(tool);
-    if (page.plan.tools[at] === 'folded') {
+    if (page.plan.tools[at] === 'folded' || page.plan.tools[at] === 'pinned') {
       this.show(MORE);
       if (focus) this.focusMore(tool.label);
       return;
@@ -346,4 +420,12 @@ export class Shell {
   }
 }
 
-const EVERYTHING: ModuleSets = { available: new Set(MODULES.map((module) => module.id)), shown: new Set(MODULES.map((module) => module.id)) };
+const EVERYTHING: ModuleSets = { available: new Set(MODULES.map((module) => module.id)), shown: new Set(MODULES.map((module) => module.id)), pinned: new Set() };
+
+/** L'épingle dit ce qu'elle fera : garder l'outil dans la barre, ou l'en retirer. */
+function setPin(pin: HTMLButtonElement, name: string, pinned: boolean): void {
+  const label = pinned ? `Retirer « ${name} » de la barre` : `Garder « ${name} » dans la barre`;
+  pin.title = label;
+  pin.setAttribute('aria-label', label);
+  pin.setAttribute('aria-pressed', String(pinned));
+}

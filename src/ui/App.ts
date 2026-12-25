@@ -518,13 +518,13 @@ export class App {
     const exportEmpty = h('p', { class: 'dock-intro', text: 'Ouvrez une maquette pour l’enregistrer ou l’exporter.' });
     new MutationObserver(() => { exportEmpty.hidden = !this.downloads.hidden; }).observe(this.downloads, { attributes: true, attributeFilter: ['hidden'] });
 
-    const card = (panel: MenuCard, module?: ModuleId): ShellTool => ({
-      module, label: panel.label, summary: panel.summary, el: panel.el,
+    const card = (panel: MenuCard, module?: ModuleId, look?: Pick<ShellTool, 'icon' | 'short'>): ShellTool => ({
+      ...look, module, label: panel.label, summary: panel.summary, el: panel.el,
       open: () => { if (panel.el.hidden) panel.toggle(true); },
       close: () => { if (!panel.el.hidden) panel.toggle(false); },
     });
-    const pressButton = (label: string, summary: string, el: HTMLElement, control: HTMLButtonElement, module?: ModuleId): ShellTool => ({
-      module, label, summary, el,
+    const pressButton = (label: string, summary: string, el: HTMLElement, control: HTMLButtonElement, module?: ModuleId, look?: Pick<ShellTool, 'icon' | 'short'>): ShellTool => ({
+      ...look, module, label, summary, el,
       // Bouton grisé (impression et DXF en mode carte) : sa raison plutôt qu'un clic sans effet.
       open: () => { if (el.hidden) { if (control.disabled) this.toast(control.title, true); else control.click(); } },
       close: () => { if (!el.hidden) control.click(); },
@@ -545,21 +545,21 @@ export class App {
       { id: 'vues', module: 'consulter', label: 'Vues', title: 'Vues et coupes', icon: 'eye', intro: 'Retrouver une vue, couper la maquette, la poser sur la carte.', tools: [
         pressButton('Vues', 'Les vôtres, celles du fichier et un plan par niveau', viewsPanel.el, viewsPanel.button),
         { label: 'Coupes', summary: 'Plans de coupe et boîte de coupe', el: sectionPanel.el, open: () => { if (sectionPanel.el.hidden) sectionPanel.toggle(); }, close: () => { if (!sectionPanel.el.hidden) sectionPanel.toggle(); } },
-        { module: 'carte', label: 'Carte', summary: 'Poser la maquette sur le globe, un plan ou une photo aérienne ; cliquer de nouveau pour quitter', open: () => void this.mapPanel.toggle(), active: () => this.mapOpen },
+        { module: 'carte', icon: 'map', label: 'Carte', summary: 'Poser la maquette sur le globe, un plan ou une photo aérienne ; cliquer de nouveau pour quitter', open: () => void this.mapPanel.toggle(), active: () => this.mapOpen },
       ], footer: [this.mapPanel.el] },
-      { id: 'mesurer', module: 'consulter', label: 'Mesurer', icon: 'distance', intro: 'Mesurer dans la vue, ou calculer les quantités qui manquent.', tools: [...measures, card(quantitiesPanel, 'quantites')] },
-      { id: 'controler', label: 'Contrôler', icon: 'check', intro: 'Vérifier un IFC avant de l’envoyer, réunir des maquettes, comparer deux versions, chercher les conflits.', tools: [card(deliveryPanel, 'livraison'), card(modelsPanel, 'maquettes'), card(comparePanel, 'comparaison'), card(clashPanel, 'conflits'), card(requirementsPanel, 'exigences')] },
+      { id: 'mesurer', module: 'consulter', label: 'Mesurer', icon: 'distance', intro: 'Mesurer dans la vue, ou calculer les quantités qui manquent.', tools: [...measures, card(quantitiesPanel, 'quantites', { icon: 'sum', short: 'Quantités' })] },
+      { id: 'controler', label: 'Contrôler', icon: 'check', intro: 'Vérifier un IFC avant de l’envoyer, réunir des maquettes, comparer deux versions, chercher les conflits.', tools: [card(deliveryPanel, 'livraison', { icon: 'check', short: 'Livraison' }), card(modelsPanel, 'maquettes', { icon: 'layers' }), card(comparePanel, 'comparaison', { icon: 'compare', short: 'Comparer' }), card(clashPanel, 'conflits', { icon: 'clash' }), card(requirementsPanel, 'exigences', { icon: 'list', short: 'Exigences' })] },
       { id: 'planifier', module: 'planning', label: 'Planifier', icon: 'calendar', intro: 'Préparer le phasage : découper, ranger par zones, dérouler le planning.', tools: [
         { label: 'Planning 4D', summary: 'Dérouler le chantier dans le temps, en bas de l’écran', open: () => this.planning.show() },
         card(splitPanel), card(zonesPanel),
       ] },
       { id: 'chantier', module: 'chantier', label: 'Chantier', icon: 'pin', intro: 'Noter ce qu’on constate sur la maquette et le suivre.', tools: [
         card(observationsPanel), card(project),
-        { module: 'etude', label: study.label, summary: study.summary, open: () => void study.toggle() },
+        { module: 'etude', icon: 'sun', short: 'Site', label: study.label, summary: study.summary, open: () => void study.toggle() },
       ] },
       { id: 'exporter', module: 'export3d', label: 'Exporter', icon: 'export', content: [exportEmpty, this.downloads], tools: [
-        pressButton('Imprimer en PDF', 'La vue ou plusieurs vues, à l’échelle, avec cartouche', exports.cards[0], exports.buttons[0], 'impression'),
-        pressButton('Exporter en DXF', 'Les lignes de coupe, pour AutoCAD, BricsCAD ou Revit', exports.cards[1], exports.buttons[1], 'impression'),
+        pressButton('Imprimer en PDF', 'La vue ou plusieurs vues, à l’échelle, avec cartouche', exports.cards[0], exports.buttons[0], 'impression', { icon: 'print', short: 'PDF' }),
+        pressButton('Exporter en DXF', 'Les lignes de coupe, pour AutoCAD, BricsCAD ou Revit', exports.cards[1], exports.buttons[1], 'impression', { icon: 'plan', short: 'DXF' }),
       ] },
       { id: 'assistant', module: 'assistant', label: 'Assistant', icon: 'chat', content: [assistant.el] },
     ]);

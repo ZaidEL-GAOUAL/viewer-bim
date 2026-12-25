@@ -9,7 +9,7 @@ import { stored } from './dom.ts';
 const PROFILE_KEY = 'viewer-bim.metier';
 const KEPT_KEY = 'viewer-bim.metier.outils';
 
-export interface ModuleSets { available: ReadonlySet<ModuleId>; shown: ReadonlySet<ModuleId> }
+export interface ModuleSets { available: ReadonlySet<ModuleId>; shown: ReadonlySet<ModuleId>; pinned: ReadonlySet<ModuleId> }
 
 let companyOff: readonly string[] = [];
 let projectOff: readonly string[] = [];
@@ -55,10 +55,10 @@ export function restoreTrade(id: ProfileId | null, modules: readonly ModuleId[])
   changed();
 }
 
-/** « Garder dans la barre » : ce module est montré d'emblée, quel que soit le métier. */
-export function keepModule(id: ModuleId): void {
-  kept = [...new Set([...kept, id])];
-  stored.set(KEPT_KEY, kept.join(' '));
+/** L'épingle : ce module est gardé dans la barre, quel que soit le métier, ou en est retiré. */
+export function keepModule(id: ModuleId, keep = true): void {
+  kept = keep ? [...new Set([...kept, id])] : kept.filter((item) => item !== id);
+  stored.set(KEPT_KEY, kept.length > 0 ? kept.join(' ') : null);
   changed();
 }
 
@@ -83,20 +83,24 @@ export function onModulesChange(listener: () => void): void {
 
 // ------------------------------------------------------------------ la barre
 
-/** Ce qu'il advient d'une entrée : dans la barre, derrière « Plus d'outils », ou absente. */
-export type Place = 'shown' | 'folded' | 'off';
+/** Ce qu'il advient d'une entrée : dans son groupe, épinglée (son propre bouton dans la barre), derrière « Plus d'outils », ou absente. */
+export type Place = 'shown' | 'pinned' | 'folded' | 'off';
 export interface GroupPlan {
   /** Le contenu propre du groupe (l'arborescence, la liste des exports) ; absent s'il n'en a pas. */
   content?: Place;
   tools: Place[];
   /** Le groupe garde son bouton dans la barre : au moins une entrée est montrée. */
   onRail: boolean;
+  /** Le groupe est là parce que son module est épinglé, pas parce que le métier le montre. */
+  pinned?: true;
 }
 
 /** Place le contenu et les outils d'un groupe. Un outil sans module suit son groupe ; sans module du tout, il est toujours montré. */
-export function planGroup(group: { module?: ModuleId; content?: readonly unknown[]; tools?: readonly { module?: ModuleId }[] }, { available, shown }: ModuleSets): GroupPlan {
-  const place = (module: ModuleId | undefined): Place => (!module || shown.has(module) ? 'shown' : available.has(module) ? 'folded' : 'off');
+export function planGroup(group: { module?: ModuleId; content?: readonly unknown[]; tools?: readonly { module?: ModuleId }[] }, { available, shown, pinned }: ModuleSets): GroupPlan {
+  // Épingler le module d'un groupe ramène le groupe ; épingler un outil d'un groupe mêlé lui donne son bouton : rangé dans le groupe,
+  // rien ne montrerait qu'il est là.
+  const place = (module: ModuleId | undefined): Place => (module && module !== group.module && pinned.has(module) ? 'pinned' : !module || shown.has(module) ? 'shown' : available.has(module) ? 'folded' : 'off');
   const tools = (group.tools ?? []).map((tool) => place(tool.module ?? group.module));
   const content = group.content?.length ? place(group.module) : undefined;
-  return { ...(content ? { content } : {}), tools, onRail: content === 'shown' || tools.includes('shown') };
+  return { ...(content ? { content } : {}), tools, onRail: content === 'shown' || tools.includes('shown'), ...(group.module && pinned.has(group.module) ? { pinned: true as const } : {}) };
 }

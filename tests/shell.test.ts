@@ -57,8 +57,8 @@ const build = () => new Shell([
 ]);
 type Built = ReturnType<typeof build>;
 const dom = (el: HTMLElement) => el as unknown as FakeElement;
-const rail = (shell: Built) => dom(shell.rail).children.filter((item) => !item.hidden).map((item) => item.textContent);
-const press = (shell: Built, label: string) => dom(shell.rail).children.find((item) => item.textContent === label)!.click();
+const rail = (shell: Built) => dom(shell.rail).querySelectorAll('.rail-button').filter((item) => !item.hidden).map((item) => item.textContent);
+const press = (shell: Built, label: string) => dom(shell.rail).querySelectorAll('.rail-button').find((item) => item.textContent === label && !item.hidden)!.click();
 const pressed = (shell: Built) => dom(shell.rail).querySelectorAll('[aria-pressed="true"]').map((item) => item.textContent);
 const more = (shell: Built) => dom(shell.dock).querySelectorAll('.more-line').map((line) => line.querySelector('.dock-row-name')!.textContent);
 const title = (shell: Built) => dom(shell.dock).querySelector('.dock-title')!.textContent;
@@ -107,17 +107,53 @@ test('fermer un module referme son outil ouvert et ramène à un groupe visible'
   assert.equal(title(shell), 'Explorer');
 });
 
-test('l’épingle demande à garder le module de l’outil', () => {
+/** Le rail d'un conducteur de travaux, dont l'épingle est branchée comme dans l'application. */
+function pinnable() {
   const shell = build();
-  const kept: string[] = [];
-  shell.onKeep = (module) => {
-    kept.push(module);
-    shell.setModules(resolveModules({ profile: 'travaux', revealed: kept }));
+  let kept: string[] = [];
+  const sync = () => shell.setModules(resolveModules({ profile: 'travaux', revealed: kept }));
+  shell.onKeep = (module, keep) => {
+    kept = keep ? [...kept, module] : kept.filter((item) => item !== module);
+    sync();
   };
-  shell.setModules(resolveModules({ profile: 'travaux' }));
-  dom(shell.dock).querySelectorAll('.more-line')[0].querySelector('.icon-button')!.click();
-  assert.deepEqual(kept, ['couleurs']);
-  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Exporter', 'Plus d’outils']);
+  sync();
+  const pin = (label: string) => dom(shell.dock).querySelectorAll('.more-line').find((line) => line.querySelector('.dock-row-name')!.textContent === label)!.querySelector('.icon-button')!;
+  return { shell, pin, kept: () => kept };
+}
+
+test('chaque outil épinglé a son propre bouton, même quand plusieurs viennent du même groupe', () => {
+  const { shell, pin, kept } = pinnable();
+  pin('Conflits').click();
+  assert.deepEqual(rail(shell), ['Explorer', 'Exporter', 'Conflits', 'Plus d’outils']);
+  pin('Propriétés requises').click();
+  assert.deepEqual(rail(shell), ['Explorer', 'Exporter', 'Conflits', 'Propriétés requises', 'Plus d’outils']);
+  pin('Couleurs et filtres').click();
+  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Exporter', 'Conflits', 'Propriétés requises', 'Plus d’outils'], 'un groupe entier revient à sa place');
+  assert.deepEqual(kept(), ['conflits', 'exigences', 'couleurs']);
+});
+
+test('la même épingle retire l’outil de la barre', () => {
+  const { shell, pin, kept } = pinnable();
+  pin('Conflits').click();
+  pin('Propriétés requises').click();
+  assert.equal(pin('Conflits').getAttribute('aria-pressed'), 'true', 'l’outil épinglé reste dans la liste, épingle enfoncée');
+  assert.equal(pin('Conflits').getAttribute('aria-label'), 'Retirer « Conflits » de la barre');
+  pin('Conflits').click();
+  assert.deepEqual(kept(), ['exigences']);
+  assert.deepEqual(rail(shell), ['Explorer', 'Exporter', 'Propriétés requises', 'Plus d’outils']);
+  assert.equal(pin('Conflits').getAttribute('aria-label'), 'Garder « Conflits » dans la barre');
+});
+
+test('un outil épinglé s’ouvre de son bouton, qui est le seul marqué, et se retire aussi de son panneau', () => {
+  const { shell, pin } = pinnable();
+  pin('Conflits').click();
+  press(shell, 'Conflits');
+  assert.equal(title(shell), 'Conflits');
+  assert.deepEqual(pressed(shell), ['Conflits']);
+  dom(shell.dock).querySelector('.dock-pin')!.click();
+  assert.deepEqual(rail(shell), ['Explorer', 'Exporter', 'Plus d’outils']);
+  assert.equal(title(shell), 'Conflits', 'retirer l’épingle ne ferme pas l’outil');
+  conflicts.hidden = true;
 });
 
 test('planGroup : un outil sans module suit son groupe ; sans module du tout, il est montré', () => {

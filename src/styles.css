@@ -1294,6 +1294,9 @@ div.dimensions-row:hover { background: transparent; }
 .rail { display: flex; flex-direction: column; gap: var(--space-half); padding: var(--space-2) 0; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--border); }
 .rail-button { display: flex; flex-direction: column; align-items: center; gap: var(--space-half); width: 100%; height: auto; min-height: 54px; padding: var(--space-2) var(--space-half) var(--space-2); border: 0; border-left: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); font-family: var(--font-data); font-size: var(--size-xs); font-weight: 500; line-height: 1.15; text-align: center; }
 .rail-button svg { width: 21px; height: 21px; flex: none; }
+.rail-button span { max-width: 100%; overflow-wrap: anywhere; }
+/* Les outils épinglés, sous un trait. */
+.rail-pins:not([hidden]) { display: flex; flex-direction: column; gap: var(--space-half); margin-top: var(--space-1); padding-top: var(--space-1); border-top: 1px solid var(--border); }
 .rail-button:hover:not(:disabled, [aria-pressed='true']) { color: var(--text); background: var(--panel-alt); }
 .rail-button[aria-pressed='true'] { border-left-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
@@ -1419,6 +1422,11 @@ div.dimensions-row:hover { background: transparent; }
 .more-line .dock-row { flex: 1; min-width: 0; }
 .more-line .icon-button { color: var(--muted); }
 .more-line .icon-button:hover { color: var(--accent); }
+/* L'épingle pleine : l'outil est dans la barre. */
+.dock-pin { margin-left: auto; color: var(--muted); }
+.dock-pin + .dock-close { margin-left: 0; }
+:is(.more-line, .dock-head) .icon-button[aria-pressed='true'] { border-color: transparent; background: none; color: var(--accent); }
+:is(.more-line, .dock-head) .icon-button[aria-pressed='true'] svg { fill: currentColor; }
 
 /* Au doigt : ce qui se touche prend 44 px, les cases des lignes aussi. */
 .value-check { display: grid; flex: none; place-items: center; align-self: stretch; }
