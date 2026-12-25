@@ -428,8 +428,8 @@ test('les photos d’une observation gardent l’ordre où on les a ajoutées, e
   const row = (id: string, dates: Partial<PhotoRow>): PhotoRow => ({
     id: `00000000-0000-4000-8000-00000000000${id}`, project_id: 'p', topic_id: observation.guid, viewpoint_id: null, filename: `${id}.jpg`, path: id, mime: 'image/jpeg', size: 1, sha256: id, deleted_at: null, ...dates,
   });
-  // L'appareil les rend dans l'ordre de leurs identifiants.
-  const photos = [row('1', { _added: Date.parse('2026-12-02T10:00:01Z') }), row('2', { created_at: '2026-12-02T09:00:00Z' }), row('3', { _added: Date.parse('2026-12-02T10:00:00Z') }), row('4', { created_at: '2026-12-01T09:00:00Z' })];
+  // L'appareil les rend dans l'ordre de leurs identifiants ; son horloge peut retarder sur celle du serveur.
+  const photos = [row('1', { _added: Date.parse('2026-12-02T10:00:01Z') }), row('2', { created_at: '2026-12-02T09:00:00Z' }), row('3', { _added: Date.parse('2026-12-02T08:00:00Z') }), row('4', { created_at: '2026-12-01T09:00:00Z' })];
   const read = observationOf(topicRow(observation, 'p') as TopicRow, [], [], photos, () => undefined);
   assert.deepEqual(read?.documents.map((document) => document.filename), ['4.jpg', '2.jpg', '3.jpg', '1.jpg']);
 });

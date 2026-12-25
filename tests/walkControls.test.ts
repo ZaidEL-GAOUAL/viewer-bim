@@ -88,6 +88,8 @@ async function scene(from: [number, number, number], to: [number, number, number
     feet: () => new Vector3(walk['x'], walk['feet'], walk['z']).add(model.offset),
     eye: () => viewer.perspective.position.clone().add(model.offset),
     run(seconds, fps = 60) {
+      // La visite compte depuis son entrée : partir de plus tôt raccourcirait la première image sur une machine chargée.
+      now = Math.max(now, walk['lastTime']);
       const frames = Math.round(seconds * fps);
       for (let i = 0; i < frames; i++) {
         now += 1000 / fps;
