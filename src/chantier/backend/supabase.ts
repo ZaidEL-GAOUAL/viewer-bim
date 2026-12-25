@@ -1,6 +1,6 @@
 // L'adaptateur Supabase de l'interface `BackendPort` (@supabase/supabase-js, MIT). Chargé à la demande : seulement par
 // chantier.html, et par le viewer quand une maquette est liée à un projet. La page ne tient que l'adresse du projet et sa clé
-// publique (publiques par nature) : les droits sont dans la base (row-level security), voir supabase/migrations/.
+// publique (publiques par nature) : les droits sont dans la base (row-level security), voir server/migrations/chantier/.
 
 import { createClient } from '@supabase/supabase-js';
 import { BackendError, cursorColumn, type Account, type BackendPort, type Change, type Row } from './port.ts';

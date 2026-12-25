@@ -67,7 +67,7 @@ const usual = upTo(256 * KIB);
 const LONGER: readonly [string, MiddlewareHandler][] = [
   // Les données d'un point de vue du suivi de chantier (coupe, sélection, couleurs).
   ['/api/chantier/push', upTo(4 * MIB)],
-  // Le même maximum que le compartiment des photos sur Supabase (supabase/migrations/).
+  // Le même maximum que le compartiment des photos sur Supabase (migrations/chantier/).
   ['/api/chantier/objects/', upTo(10 * MIB, 'Cette image est trop lourde : 10 Mio au plus.')],
   ['/api/ai/chat', upTo(MAX_BODY_BYTES, 'Conversation trop longue : commencez une nouvelle conversation.')],
 ];

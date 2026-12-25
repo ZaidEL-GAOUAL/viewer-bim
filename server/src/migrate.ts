@@ -1,5 +1,5 @@
-// Mettre la base à jour au démarrage : le socle (ce que Supabase fournirait), les migrations communes avec Supabase
-// (supabase/migrations/), puis celles du serveur. Chacune une seule fois, dans sa transaction ; son empreinte est gardée, et un fichier
+// Mettre la base à jour au démarrage : le socle, les tables du suivi de chantier (migrations/chantier/, qu'une base Supabase accepte
+// aussi telles quelles), puis le reste. Chacune une seule fois, dans sa transaction ; son empreinte est gardée, et un fichier
 // changé après coup est refusé : la base et le code ne diraient plus la même chose. Plusieurs copies du serveur peuvent démarrer
 // ensemble : un verrou les met en file.
 
@@ -12,7 +12,7 @@ import { connection } from './db.ts';
 import type { Log } from './log.ts';
 
 const OWN = join(import.meta.dirname, '../migrations');
-const SHARED = join(import.meta.dirname, '../../supabase/migrations');
+const CHANTIER = join(OWN, 'chantier');
 /** Un nombre à nous, au hasard : le même pour toutes les copies du serveur. */
 const LOCK = 7_341_902_266;
 
@@ -24,7 +24,7 @@ export const readMigrations = (folder: string, keep: (name: string) => boolean):
   return { name, sql, sha256: createHash('sha256').update(sql).digest('hex') };
 });
 
-export const migrations = (): Migration[] => [...readMigrations(OWN, (name) => name.startsWith('0')), ...readMigrations(SHARED, () => true), ...readMigrations(OWN, (name) => !name.startsWith('0'))];
+export const migrations = (): Migration[] => [...readMigrations(OWN, (name) => name.startsWith('0')), ...readMigrations(CHANTIER, () => true), ...readMigrations(OWN, (name) => !name.startsWith('0'))];
 
 export async function migrate(config: Pick<Config, 'ownerUrl' | 'apiPassword'>, log: Log, files: readonly Migration[] = migrations()): Promise<void> {
   // Une migration peut attendre une autre copie du serveur, ou travailler longtemps : pas de limite de durée ici.

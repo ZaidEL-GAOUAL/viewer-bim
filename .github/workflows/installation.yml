@@ -4,7 +4,7 @@ name: Installation avec Docker
 
 on:
   push:
-    paths: ['server/**', 'deploy/**', 'compose*.yaml', '.env.example', '.dockerignore', 'landing/**', 'src/**', 'worker/src/**', 'supabase/migrations/**', 'package*.json', 'vite.config.ts', '.github/workflows/installation.yml']
+    paths: ['server/**', 'deploy/**', 'compose*.yaml', '.env.example', '.dockerignore', 'landing/**', 'src/**', 'worker/src/**', 'package*.json', 'vite.config.ts', '.github/workflows/installation.yml']
   workflow_dispatch:
 
 permissions:

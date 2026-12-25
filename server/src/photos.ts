@@ -1,5 +1,5 @@
 // Les photos et les plans du suivi de chantier, avec les droits de l'observation ou du projet auxquels ils appartiennent : ceux de
-// `storage.objects`, écrits pour Supabase (supabase/migrations/). Le chemin dit le projet, l'observation et l'empreinte du contenu :
+// `storage.objects`, écrits pour Supabase (migrations/chantier/). Le chemin dit le projet, l'observation et l'empreinte du contenu :
 // un contenu qui n'a pas cette empreinte est refusé, une photo ne peut donc pas en remplacer une autre.
 //
 // Elles passent par ce serveur, qui les relit : dix mégaoctets au plus, et rien d'autre qu'une vraie image JPEG, PNG ou WebP.
