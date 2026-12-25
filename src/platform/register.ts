@@ -17,33 +17,37 @@ export interface SignedOut {
 
 /** Un écran étroit et centré : un titre, une phrase, un formulaire. */
 const card = (title: string, intro: string | null, ...children: (HTMLElement | null)[]): HTMLElement[] => [
-  h('section', { class: 'cp-card' }, h('h1', { text: title, attrs: { tabindex: '-1' } }), intro ? text(intro) : null, ...children),
+  h('section', { class: 'cp-gate' }, h('h1', { text: title, attrs: { tabindex: '-1' } }), intro ? text(intro) : null, ...children),
 ];
-const without = h('p', { class: 'cp-note' }, 'Un compte n’est pas nécessaire pour ouvrir une maquette. ', link('Ouvrir la visionneuse', 'index.html'));
+/** Sous la carte : le compte ne sert qu'aux projets. */
+const without = (): HTMLElement => h('p', { class: 'cp-note cp-aside' }, 'Pas besoin de compte pour ouvrir une maquette. ', link('Continuer sans compte', 'index.html'));
+/** L'autre chemin : ce que la personne cherchait peut-être. */
+const instead = (question: string, label: string, href: string): HTMLElement => h('p', { class: 'cp-instead' }, `${question} `, link(label, href));
 
-export function signIn({ instance, onSession }: SignedOut): HTMLElement[] {
+export function signIn({ instance, onSession }: SignedOut, said: string | null = null): HTMLElement[] {
   const email = emailField(), password = passwordField();
-  return card('Se connecter', null,
+  return [...card('Se connecter', null,
+    said ? notice({ tone: 'success', text: said }) : null,
     instance.needsSetup ? notice({ tone: 'warning', title: 'Ce serveur n’est pas encore installé', text: 'Le lien de première installation est écrit dans le journal du serveur : docker compose logs api | grep installation' }) : null,
     form({
       fields: [email, password], action: 'Se connecter',
       run: async () => onSession(await api<Me>('POST', '/auth/login', { email: needEmail(email), password: need(password, 'Écrivez votre mot de passe.') })),
     }),
-    h('p', { class: 'cp-links' }, link('Mot de passe oublié ?', '#oubli'), instance.registration === 'invite' ? null : link('Créer un compte', '#inscription')),
-    without.cloneNode(true) as HTMLElement);
+    h('p', { class: 'cp-instead' }, link('Mot de passe oublié ?', '#oubli')),
+    instance.registration === 'invite' ? null : instead('Pas encore de compte ?', 'Créer un compte', '#inscription')), without()];
 }
 
 export function register({ instance, go }: SignedOut): HTMLElement[] {
   if (instance.registration === 'invite') {
     return card('Créer un compte', 'Sur ce serveur, les comptes se créent sur invitation. Demandez-en une à l’administrateur de votre entreprise : le lien reçu ouvre votre compte.',
-      h('p', { class: 'cp-links' }, link('Se connecter', '#connexion')));
+      h('p', { class: 'cp-actions' }, link('Se connecter', '#connexion', 'button-link')));
   }
   const name = nameField(), email = emailField();
   const company = field({ label: 'Entreprise', optional: true, hint: 'Laissez vide si votre entreprise est déjà inscrite : un administrateur vous y invitera.', attrs: { autocomplete: 'organization', maxlength: '200' } });
   const type = field({ label: 'Type d’entreprise', control: companyTypeSelect(), hint: 'Il choisit les outils proposés au départ. Tout se change ensuite.' });
   type.hidden = true;
   company.control.addEventListener('input', () => { type.hidden = company.control.value.trim() === ''; });
-  return card('Créer un compte', instance.registration === 'open' ? 'Un e-mail vous donnera un lien pour choisir votre mot de passe.' : 'L’administrateur de ce serveur valide chaque compte. Vous choisirez ensuite votre mot de passe.',
+  return [...card('Créer un compte', instance.registration === 'open' ? 'Un e-mail vous donnera un lien pour choisir votre mot de passe.' : 'L’administrateur de ce serveur valide chaque compte. Vous choisirez ensuite votre mot de passe.',
     form({
       fields: [name, email, company, type], action: instance.registration === 'open' ? 'Créer le compte' : 'Demander un compte',
       run: async () => {
@@ -55,21 +59,21 @@ export function register({ instance, go }: SignedOut): HTMLElement[] {
         go(status === 'confirm-email' ? '#a-confirmer' : '#a-valider');
       },
     }),
-    h('p', { class: 'cp-links' }, link('J’ai déjà un compte', '#connexion')), without.cloneNode(true) as HTMLElement);
+    instead('Déjà un compte ?', 'Se connecter', '#connexion')), without()];
 }
 
 export const registered = ({ email }: Instance, waiting: 'email' | 'approval'): HTMLElement[] => card(
   waiting === 'email' ? 'Ouvrez l’e-mail reçu' : 'Demande envoyée',
   waiting === 'email'
-    ? 'Un e-mail vient de partir. Son lien sert à choisir votre mot de passe et ouvre votre compte. Rien reçu au bout de quelques minutes ? Regardez dans les indésirables.'
+    ? 'Un e-mail vient de partir. Son lien sert à choisir votre mot de passe et ouvre votre compte. Rien au bout de quelques minutes ? Regardez dans les indésirables.'
     : `L’administrateur de ce serveur doit valider votre compte. ${email ? 'Vous recevrez alors par e-mail' : 'Il vous donnera alors'} un lien pour choisir votre mot de passe.`,
-  text(waiting === 'email'
+  h('details', { class: 'cp-more' }, h('summary', { text: 'J’avais déjà un compte' }), text(waiting === 'email'
     ? 'Si vous aviez déjà un compte à cette adresse, l’e-mail vous le dit : rien n’a changé.'
-    : 'Vous aviez déjà un compte à cette adresse ? Rien n’a changé : connectez-vous. Si vous veniez d’une invitation, rouvrez son lien et choisissez « J’ai déjà un compte ».'),
-  h('p', { class: 'cp-links' }, link('Aller à la connexion', '#connexion')));
+    : 'Rien n’a changé : connectez-vous. Si vous veniez d’une invitation, rouvrez son lien et choisissez « J’ai déjà un compte ».')),
+  h('p', { class: 'cp-actions' }, link('Aller à la connexion', '#connexion', 'button-link')));
 
 export function forgot({ instance }: SignedOut): HTMLElement[] {
-  const back = h('p', { class: 'cp-links' }, link('Revenir à la connexion', '#connexion'));
+  const back = h('p', { class: 'cp-instead' }, link('Revenir à la connexion', '#connexion'));
   if (!instance.email) return card('Mot de passe oublié', 'Ce serveur n’envoie pas d’e-mails. Demandez à son administrateur un lien pour choisir un nouveau mot de passe.', back);
   const email = emailField();
   const element = form({
@@ -101,32 +105,32 @@ export function confirmAddress(token: string, { onSession }: SignedOut): HTMLEle
   }));
 }
 
-export const done = (message: string): HTMLElement[] => [h('div', { class: 'cp-card' }, notice({ tone: 'success', text: message }))];
+export const removed = (): HTMLElement[] => card('Compte supprimé', 'Votre compte et votre espace personnel n’existent plus.', h('p', { class: 'cp-actions' }, link('Ouvrir une maquette', 'index.html', 'button-link')));
 
 export async function invitation(token: string, { onSession, go }: SignedOut): Promise<HTMLElement[]> {
   let preview: InvitationPreview;
   try {
     preview = await api<InvitationPreview>('POST', '/invitations/preview', { token });
   } catch (error) {
-    return card('Invitation', null, notice({ tone: 'danger', text: messageOf(error) }), h('p', { class: 'cp-links' }, link('Se connecter', '#connexion')));
+    return card('Invitation', null, notice({ tone: 'danger', text: messageOf(error) }), h('p', { class: 'cp-actions' }, link('Se connecter', '#connexion', 'button-link')));
   }
-  const what = [preview.companyName ? `l’entreprise « ${preview.companyName} »` : null, preview.projectName ? `le projet « ${preview.projectName} »` : null].filter(Boolean).join(' et ');
-  const intro = text(`${preview.invitedBy} vous invite avec l’adresse ${preview.email}.`);
+  const { companyName, projectName } = preview;
+  const intro = `${preview.invitedBy} vous invite${companyName && projectName ? `, avec un accès au projet « ${projectName} »` : ''}. Votre adresse : ${preview.email}.`;
   const accept = async (body: object) => {
     const answer = await api<Me | { status: 'pending-approval' }>('POST', '/invitations/accept', { token, ...body });
     if ('status' in answer) go('#a-valider');
     else onSession(answer);
   };
   const existing = (said: string, ...secondary: HTMLElement[]): HTMLElement[] => {
-    const password = passwordField();
+    const password = passwordField('Mot de passe de votre compte');
     return [text(said), form({ fields: [password], action: 'Accepter l’invitation', secondary, run: () => accept({ password: need(password, 'Écrivez votre mot de passe.') }) })];
   };
   const place = h('div', { class: 'cp-form' });
   const name = nameField();
-  if (preview.hasAccount) place.append(...existing('Vous avez déjà un compte à cette adresse : entrez son mot de passe pour accepter.'));
+  if (preview.hasAccount) place.append(...existing('Vous avez déjà un compte à cette adresse.'));
   else if (preview.hasAccount === false) {
     const password = newPasswordField();
-    place.append(text('Choisissez un mot de passe : votre compte sera créé.'), form({
+    place.append(text('Votre compte sera créé.'), form({
       fields: [name, password], action: 'Accepter l’invitation', run: () => accept({ displayName: need(name, 'Écrivez votre nom.'), password: needPassword(password) }),
     }));
   } else {
@@ -139,19 +143,19 @@ export async function invitation(token: string, { onSession, go }: SignedOut): P
       text('L’administrateur de ce serveur validera votre compte. Vous choisirez ensuite votre mot de passe.'),
       form({
         fields: [name], action: 'Demander mon compte', run: () => accept({ displayName: need(name, 'Écrivez votre nom.') }),
-        secondary: [button('J’ai déjà un compte', () => show(...existing('Entrez le mot de passe de votre compte à cette adresse.', button('Je n’ai pas de compte', () => show(...fresh)))))],
+        secondary: [button('J’ai déjà un compte', () => show(...existing('Entrez le mot de passe de votre compte à cette adresse.', button('Je n’ai pas de compte', () => show(...fresh), { class: 'quiet' }))), { class: 'quiet' })],
       }),
     ];
     place.append(...fresh);
   }
-  return card(`Rejoindre ${what}`, null, intro, place);
+  return card(`Rejoindre « ${companyName ?? projectName} »`, intro, place);
 }
 
 export function setup(token: string, { onSession }: SignedOut): HTMLElement[] {
   const name = nameField(), email = emailField(), password = newPasswordField();
   const company = field({ label: 'Nom de l’entreprise', attrs: { autocomplete: 'organization', maxlength: '200' } });
   const type = field({ label: 'Type d’entreprise', control: companyTypeSelect(), hint: 'Il choisit les outils proposés au départ. Tout se change ensuite.' });
-  return card('Première installation', 'Créez le compte qui administre ce serveur, et votre entreprise. Ce lien ne sert qu’une fois.', form({
+  return card('Première installation', 'Créez votre compte, qui administrera ce serveur, et votre entreprise. Ce lien ne sert qu’une fois.', form({
     fields: [name, email, password, company, type], action: 'Terminer l’installation',
     run: async () => onSession(await api<Me>('POST', '/auth/setup', {
       token, displayName: need(name, 'Écrivez votre nom.'), email: needEmail(email), password: needPassword(password),

@@ -1,9 +1,12 @@
-// La case du compte dans l'en-tête des pages Maquette, Étude de site et Chantier : qui est connecté, ce que son entreprise permet.
+// La case du compte dans l'en-tête de toutes les pages : qui est connecté, avec quel profil, et ce que son entreprise permet.
 
+import './viewer.css';
+import { h } from '../ui/dom.ts';
+import type { PageHeader } from '../ui/header.ts';
+import { avatar, type Menu } from '../ui/kit.ts';
 import { hasPlatform } from './api.ts';
 import type { Me, ProjectSummary } from './contract.ts';
-import { accountMenu, applyContext, followBar, loadMe, signOut } from './session.ts';
-import type { PageHeader } from '../ui/header.ts';
+import { accountMenu, applyContext, chosenCompany, followBar, loadMe, signOut } from './session.ts';
 
 export interface AccountOptions {
   /** La page a sa propre façon de fermer la session (Chantier : ce qui n'est pas encore envoyé). */
@@ -21,10 +24,20 @@ export interface AccountSlot {
   refresh(): Promise<Me | null>;
 }
 
+/** Les initiales de la personne, son nom et son profil ; un clic ouvre le menu du compte. Sans session, l'icône seule. */
+export function accountCase(me: Me | null, onSignOut: () => void): HTMLElement {
+  const box = accountMenu(me, onSignOut) as Menu;
+  if (!me) return box;
+  const name = me.displayName || me.email, company = chosenCompany(me);
+  box.trigger.className = 'account quiet';
+  box.trigger.replaceChildren(avatar({ name }), h('span', { class: 'account-who' }, h('span', { text: name }), h('small', { text: company?.kind === 'company' ? company.profile?.name ?? company.name : 'Espace personnel' })));
+  return box;
+}
+
 /** Sans serveur (site public), l'en-tête reste sans compte. Un serveur injoignable n'empêche pas de travailler sur la maquette. */
 export function connectAccount(header: Pick<PageHeader, 'setAccount'>, { onSignOut, onAccount, project, say }: AccountOptions = {}): AccountSlot {
   let me: Me | null = null;
-  const show = () => header.setAccount(accountMenu(me, () => void leave()));
+  const show = () => header.setAccount(accountCase(me, () => void leave()));
   const leave = async () => {
     try {
       await (onSignOut ?? signOut)();
