@@ -298,7 +298,8 @@ test('l’hôte d’une requête ne change pas l’adresse des liens envoyés pa
   const server = await testServer({ mail: 'works' });
   await server.admin();
   await server.browser().send('POST', '/auth/forgot', { email: 'admin@exemple.fr' }, { 'x-forwarded-host': 'pirate.example', host: 'pirate.example' });
-  assert.ok(server.mails[0]!.text.includes('https://bim.exemple.fr/'));
+  const links = server.mails[0]!.text.match(/https?:\/\/\S+/g)!;
+  assert.deepEqual(links.map((link) => new URL(link).origin), ['https://bim.exemple.fr']);
   assert.ok(!server.mails[0]!.text.includes('pirate'));
 });
 

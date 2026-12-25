@@ -143,7 +143,7 @@ export function resolveProperty(required: string, side: 'revit' | 'ifc', availab
 }
 
 /** Les chemins IFC que la table connaît pour une classe (« Wall » : « Pset_WallCommon / FireRating »…). */
-export const usualPaths = (className: string): string[] => ENTRIES.flatMap(({ ifc }) => ifc).filter((path) => path.includes(PATH_SEP) && !lastSegment(path).includes('*')).map((path) => path.replace('*', className));
+export const usualPaths = (className: string): string[] => ENTRIES.flatMap(({ ifc }) => ifc).filter((path) => path.includes(PATH_SEP) && !lastSegment(path).includes('*')).map((path) => path.replaceAll('*', className));
 
 /** La propriété qui correspond le mieux, ou null. */
 export function matchProperty(required: string, side: 'revit' | 'ifc', available: readonly string[], custom: readonly NamePair[]): string | null {
