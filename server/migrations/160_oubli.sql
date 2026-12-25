@@ -18,16 +18,14 @@ begin
 end
 $$;
 
--- Sur la table des comptes, pour qu'aucun chemin n'y échappe. Une adresse jamais confirmée ne prouve pas qu'elle était à lui : ses lignes
--- restent. Le nom ne s'efface que là où le sujet est une personne : ailleurs, le même mot est celui d'un projet ou d'une entreprise.
+-- Sur la table des comptes, pour qu'aucun chemin n'y échappe. Une ligne désigne une personne par son adresse, jamais par son nom. Une
+-- adresse jamais confirmée ne prouve pas qu'elle était à lui : ses lignes restent.
 create function private.forget_person() returns trigger
 language plpgsql security definer set search_path = ''
 as $$
-declare v_name text := (select nullif(p.display_name, '') from public.profiles p where p.id = old.id);
 begin
   if old.email_confirmed_at is not null then
-    update public.activity set subject = 'Compte supprimé'
-    where lower(subject) = old.email or (subject = v_name and action in ('sign-in', 'member.invite', 'member.join', 'member.role', 'member.remove', 'project.member'));
+    update public.activity set subject = 'Compte supprimé' where lower(subject) = old.email;
   end if;
   return old;
 end

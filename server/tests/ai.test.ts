@@ -194,6 +194,9 @@ test('sa propre clé : pour les adresses permises, notée et jamais comptée', a
   const report = await usage(alice, dupont);
   assert.deepEqual([report.tokens.used, report.tokens.calls, report.byDay], [0, 0, []]);
   assert.equal((await alice.ok<{ tokens: Meter }>('GET', '/me/usage')).tokens.used, 0);
+  // Une limite juste suffisante : les mille jetons de sa clé ne l'entament pas.
+  await alice.ok('PATCH', `/companies/${dupont}`, { limits: { tokens: RESERVED } });
+  await ask(alice);
   assert.ok(!JSON.stringify(server.lines).includes('secrete'));
 });
 

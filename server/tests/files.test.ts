@@ -6,8 +6,8 @@ import { GIB, type ActivityEntry, type DownloadLink, type ProjectFile, type Proj
 import { openDatabase } from '../src/db.ts';
 import { checkSpace } from '../src/space.ts';
 import { attachment, openStorage, partsOf } from '../src/storage.ts';
-import { emptyStorage, sweep } from '../src/sweeper.ts';
-import { atEnd, companyOf, newProject, overlap, PASSWORD, personalOf, putParts, sameAsUnknown, startUpload, storageEnv, testConfig, testServer, upload, type Person, type TestServer } from './helpers.ts';
+import { emptyStorage, STORAGE_LOCK, sweep } from '../src/sweeper.ts';
+import { atEnd, companyOf, newProject, overlap, PASSWORD, personalOf, putParts, sameAsUnknown, startUpload, storageEnv, testConfig, testServer, upload, withClient, type Person, type TestServer } from './helpers.ts';
 import { storageGate } from './storage.ts';
 
 const bytesOf = (text: string) => new TextEncoder().encode(text);
@@ -161,6 +161,8 @@ test('les droits : invité, éditeur, administrateur, étranger', async () => {
   const pending = await startUpload(marie, tower, 'autre.pdf', bytesOf('x'));
   for (const end of ['complete', 'abort', 'link']) await sameAsUnknown(alice, 'POST', (id) => `/versions/${id}/${end}`, pending.versionId, {});
   await sameAsUnknown(alice, 'GET', (id) => `/files/${id}`, pending.fileId);
+  await sameAsUnknown(alice, 'PATCH', (id) => `/files/${id}`, pending.fileId, { name: 'pris.pdf' });
+  await sameAsUnknown(alice, 'DELETE', (id) => `/files/${id}`, pending.fileId);
 
   // Retirée pendant son envoi : elle ne peut plus le finir.
   assert.deepEqual(await putParts(pending, bytesOf('x')), [200]);
@@ -168,6 +170,20 @@ test('les droits : invité, éditeur, administrateur, étranger', async () => {
   await sameAsUnknown(marie, 'POST', (id) => `/versions/${id}/complete`, pending.versionId, {});
   assert.equal((await list(alice, tower)).length, 1);
   assert.equal((await server.sql('select 1 from public.file_versions where number is not null')).length, 1);
+});
+
+test('sans les routes, la base refuse d’elle-même', async () => {
+  const { server, alice, marie, ingrid, karim, tower } = await site();
+  const done = await upload(marie, tower, 'plan.pdf', 'plan'), pending = await startUpload(marie, tower, 'autre.pdf', bytesOf('x'));
+  const database = openDatabase(testConfig(server.database), quiet);
+  atEnd(() => database.close());
+  const seen = (person: Person, table: string) => database.asUser(person.id, async (db) => (await db.rows(`select 1 from public.${table} where project_id = $1`, [tower])).length);
+  assert.deepEqual([await seen(marie, 'file_versions'), await seen(alice, 'file_versions'), await seen(ingrid, 'file_versions')], [2, 1, 1]);
+  for (const table of ['files', 'file_versions', 'stored_objects']) assert.equal(await seen(karim, table), 0);
+  // Finir l'envoi d'une autre personne, renuméroter une version finie : aucune ligne à changer.
+  const number = (person: Person, version: string) => database.asUser(person.id, (db) => db.run('update public.file_versions set number = 9 where id = $1', [version]));
+  assert.deepEqual([await number(alice, pending.versionId), await number(marie, done.latest.id)], [0, 0]);
+  await assert.rejects(database.asUser(ingrid.id, (db) => db.run(`insert into public.files (id, project_id, name, extension) values (gen_random_uuid(), $1, 'a.pdf', 'pdf')`, [tower])), /row-level security/);
 });
 
 test('le module Fichiers désactivé, l’entreprise suspendue : tout est fermé', async () => {
@@ -453,6 +469,21 @@ test('projet, entreprise, compte supprimés : leurs contenus partent, ceux des a
   await server.sql(`update public.projects set deleted_at = now() - interval '31 days' where id = $1`, [martin]);
   await clean(server, gate);
   assert.equal((await server.sql('select 1 from public.projects where id = $1', [martin])).length, 0);
+});
+
+test('rien n’est effacé du stockage pendant une sauvegarde', async () => {
+  const gate = await storageGate();
+  const { server, alice, marie, tower } = await site(gate.env);
+  const file = await upload(marie, tower, 'plan.pdf', 'plan'), [key] = await keys(server);
+  await marie.ok('DELETE', `/files/${file.id}`);
+  await alice.ok('DELETE', `/files/${file.id}/forever`);
+  await withClient(server.database, async (backup) => {
+    await backup.query(`select pg_advisory_lock(${STORAGE_LOCK})`);
+    await clean(server, gate);
+    assert.equal(await gate.direct.sizeOf(key!), 4);
+  });
+  await clean(server, gate);
+  assert.equal(await gate.direct.sizeOf(key!), null);
 });
 
 test('la corbeille se vide au bout de trente jours', async () => {
