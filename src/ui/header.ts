@@ -102,7 +102,9 @@ export function pageHeader({ current, home, actions = [], more = [], title = [],
     trigger.firstElementChild!.replaceWith(icon(opened ? 'file' : 'more'));
     trigger.title = opened ? `${opened.name} : ouvrir, enregistrer, régler` : 'Ouvrir, enregistrer, régler';
     trigger.querySelector('.menu-label')!.replaceChildren(h('span', { text: opened?.name ?? 'Menu' }), ...(opened?.note ? [h('span', { class: `menu-note${opened.signal ? ' signal' : ''}`, text: opened.note })] : []));
-    bar.replaceChildren(...(opened ? [moreMenu, ...buttons] : [...buttons, moreMenu]), ...tools, slot);
+    const next = [...(opened ? [moreMenu, ...buttons] : [...buttons, moreMenu]), ...tools, slot];
+    // Remettre le menu en place le fermerait sous le doigt.
+    if (next.length !== bar.children.length || next.some((element, i) => element !== bar.children[i])) bar.replaceChildren(...next);
   };
   const sync = () => {
     tabs.replaceChildren(...pages().map((page) => (page.id !== current

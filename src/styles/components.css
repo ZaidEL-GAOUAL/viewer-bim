@@ -138,7 +138,8 @@ button[aria-busy='true']::before { content: ''; display: inline-block; width: 12
 .segmented { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--fill); }
 .segmented button { min-height: calc(var(--control) - 6px); padding: 0 var(--space-3); border-radius: 7px; background: none; color: var(--muted); font-weight: 550; }
 .segmented button:hover:not(:disabled) { color: var(--text); }
-.segmented button[aria-pressed='true'], .segmented button[aria-pressed='true']:hover:not(:disabled) { background: var(--panel); box-shadow: 0 1px 3px rgb(0 0 0 / 0.16); color: var(--text); font-weight: 600; }
+.segmented button[aria-pressed='true'], .segmented button[aria-pressed='true']:hover:not(:disabled) { background: var(--raised); box-shadow: 0 1px 3px rgb(0 0 0 / 0.16); color: var(--text); font-weight: 600; }
+.segmented button[aria-pressed='true'] .tab-count { color: inherit; }
 
 /* ------------------------------------------------------------------- menu */
 
@@ -274,11 +275,12 @@ button[aria-busy='true']::before { content: ''; display: inline-block; width: 12
 
 .avatar svg { width: 18px; height: 18px; }
 .avatar { display: inline-grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--primary); color: var(--primary-text); font-size: var(--size-s); font-weight: 650; line-height: 1; text-decoration: none; }
-.avatar-s { width: 26px; height: 26px; font-size: 11px; }
+.avatar-s { width: 32px; height: 32px; font-size: var(--size-xs); }
 .avatar-l { width: 52px; height: 52px; font-size: var(--size-xl); }
 /* Au doigt, un rond un peu plus grand et une zone de 44 px autour. */
 @media (pointer: coarse) {
-  a.avatar { position: relative; }
+  a.avatar, .segmented button { position: relative; }
+  .segmented button::after { content: ''; position: absolute; inset: -3px 0; }
   a.avatar::after { content: ''; position: absolute; inset: -4px; }
   .check { min-height: var(--control); padding: var(--space-3) 0; }
   /* 44 px à toucher sans épaissir le message. */

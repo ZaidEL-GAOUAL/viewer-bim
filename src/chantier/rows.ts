@@ -79,6 +79,9 @@ export interface PhotoRow extends FileRow {
   topic_id: string;
   viewpoint_id: string | null;
   filename: string;
+  created_at?: string;
+  /** Rang d'ajout sur l'appareil, tant que la base n'a pas daté la photo. */
+  _added?: number;
 }
 
 export interface PlanRow extends FileRow {
@@ -131,6 +134,9 @@ export const viewpointRows = (observation: Observation, projectId: string): View
   id: guid, project_id: projectId, topic_id: observation.guid, position, data: JSON.parse(JSON.stringify(data)) as Record<string, unknown>,
 }));
 
+/** Les photos dans l'ordre où on les a ajoutées : l'appareil les rend dans celui de leurs identifiants, tirés au hasard. */
+const added = (photo: PhotoRow): number => photo._added ?? (Date.parse(photo.created_at ?? '') || 0);
+
 const iso = (value: unknown): string | undefined => (typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? isoDate(new Date(value)) : undefined);
 
 /**
@@ -146,7 +152,7 @@ export function observationOf(topic: TopicRow, comments: readonly CommentRow[], 
     dueDate: topic.due_date ? `${String(topic.due_date).slice(0, 10)}T00:00:00Z` : undefined, assignedTo: topic.assigned_to ?? undefined, stage: topic.stage ?? undefined, description: topic.description ?? undefined,
     comments: [...comments].sort((a, b) => Date.parse(a.date) - Date.parse(b.date)).map((comment) => ({ guid: comment.id, date: iso(comment.date), author: comment.author, text: comment.text, viewpoint: comment.viewpoint_id ?? undefined })),
     viewpoints: [...viewpoints].sort((a, b) => a.position - b.position).map((viewpoint) => ({ ...viewpoint.data, guid: viewpoint.id })),
-    documents: photos.filter((photo) => !photo.viewpoint_id && !photo.deleted_at).map((photo) => ({ guid: photo.id, filename: photo.filename })),
+    documents: photos.filter((photo) => !photo.viewpoint_id && !photo.deleted_at).sort((a, b) => added(a) - added(b)).map((photo) => ({ guid: photo.id, filename: photo.filename })),
   };
   const observation = parseObservations({ topics: [raw] })?.topics[0];
   if (!observation) return null;

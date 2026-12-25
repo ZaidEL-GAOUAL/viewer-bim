@@ -12,6 +12,7 @@
   /* Le fond d'un bouton ordinaire, et le même survolé : visibles sur un panneau comme sur la page. */
   --fill: #e8eae4;
   --fill-strong: #dadcd4;
+  --raised: #ffffff;
   /* Traits : `--border` sépare des zones (discret) ; `--control-border` dessine un champ à remplir, 3:1 au moins sur toutes les
      surfaces (WCAG 1.4.11). */
   --border: #dcdfd8;
@@ -109,6 +110,7 @@
     --viewport: #23282a;
     --fill: #30342e;
     --fill-strong: #3d423a;
+    --raised: #575e52;
     --border: #353933;
     --control-border: #7f847a;
     --text: #f2f3ee;
@@ -141,6 +143,7 @@
   --viewport: #23282a;
   --fill: #30342e;
   --fill-strong: #3d423a;
+  --raised: #575e52;
   --border: #353933;
   --control-border: #7f847a;
   --text: #f2f3ee;

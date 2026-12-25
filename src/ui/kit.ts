@@ -418,7 +418,8 @@ export function dialog({ title, text, body = [], actions = [], size = 'm', closa
     return element;
   });
   const content = h('div', { class: 'dialog-body' }, text ? h('p', { class: 'dialog-text', text }) : null, ...body, problem);
-  const form = h('form', { class: 'dialog-form' }, h('header', { class: 'dialog-head' }, heading, closable ? cross : null), content,
+  // `novalidate` : nos messages, en français et sous le champ, et non la bulle du navigateur.
+  const form = h('form', { class: 'dialog-form', attrs: { novalidate: '' } }, h('header', { class: 'dialog-head' }, heading, closable ? cross : null), content,
     buttons.length > 0 ? h('footer', { class: 'dialog-foot' }, ...buttons) : null);
   const el = h('dialog', { class: `dialog dialog-${size}`, attrs: { 'aria-labelledby': heading.id } }, form);
   const run = async (action: DialogAction, element: HTMLButtonElement) => {
