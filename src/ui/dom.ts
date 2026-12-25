@@ -7,14 +7,19 @@ interface Props {
   attrs?: Record<string, string>;
 }
 
+/** Les guillemets et la ponctuation double tiennent au mot voisin : pas de retour à la ligne entre « et lui. */
+const bind = (text: string): string => text.replace(/« /g, '«\u00a0').replace(/ (?=[»?!;:](?:\s|$|[.,)]))/g, '\u00a0');
+
 /** Crée un élément HTML avec ses classes, ses attributs et ses enfants. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
   if (props.class) element.className = props.class;
-  if (props.text !== undefined) element.textContent = props.text;
+  // Une option sans `value` a son texte pour valeur : il reste tel quel.
+  const write = tag === 'option' ? (text: string) => text : bind;
+  if (props.text !== undefined) element.textContent = write(props.text);
   if (props.title) element.title = props.title;
   if (props.attrs) for (const [name, value] of Object.entries(props.attrs)) element.setAttribute(name, value);
-  for (const child of children) if (child) element.append(child);
+  for (const child of children) if (child) element.append(typeof child === 'string' ? write(child) : child);
   return element;
 }
 

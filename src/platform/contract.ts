@@ -190,13 +190,30 @@ export const ACTIVITY_LABELS = {
 } as const;
 export type ActivityAction = keyof typeof ACTIVITY_LABELS;
 
-export interface InstanceUser { id: string; email: string; displayName: string; companyName: string | null; status: 'pending' | 'active' | 'suspended'; instanceAdmin: boolean; createdAt: string; lastSeenAt: string | null }
+export interface InstanceUser {
+  id: string;
+  email: string;
+  displayName: string;
+  /** Compte en attente : l'entreprise demandée à l'inscription ; sinon, la première entreprise dont la personne est membre. */
+  companyName: string | null;
+  status: 'pending' | 'active' | 'suspended';
+  /**
+   * Compte en attente seulement : les projets qui attendent déjà cette adresse, chacun avec son entreprise (« Tour A (Dupont) »).
+   * Valider le compte, c'est se porter garant de l'adresse : la personne y entre aussitôt. À montrer avant de valider.
+   */
+  waiting: string[];
+  instanceAdmin: boolean;
+  createdAt: string;
+  lastSeenAt: string | null;
+}
 export interface InstanceCompany { id: string; name: string; type: CompanyTypeId | null; members: number; projects: number; storage: Meter; tokens: Meter; tokensMax: number; storageMax: number; suspended: boolean; createdAt: string }
 
 /** Extensions admises dans un projet (minuscules, sans point). */
 export const FILE_EXTENSIONS: readonly string[] = ['ifc', 'rvt', 'rfa', 'rte', 'rft', 'glb', 'gltf', 'usdz', 'usda', 'usdc', 'usd', 'json', 'pdf', 'png', 'jpg', 'jpeg', 'webp', 'dwg', 'dxf', 'bcf', 'bcfzip', 'ids', 'xlsx', 'csv', 'zip', 'txt'];
 export const GIB = 1024 ** 3;
 export const DEFAULT_LIMITS = { tokens: 500_000, storage: 5 * GIB, file: 2 * GIB } as const;
+/** L'espace personnel : de quoi essayer, sans jetons d'IA. */
+export const PERSONAL_LIMITS = { tokens: 0, storage: 1 * GIB } as const;
 /** Part d'une limite à partir de laquelle on prévient. */
 export const WARN_SHARE = 0.8;
 export const PASSWORD_MIN = 10;
@@ -222,10 +239,14 @@ GET    /me                                       Me
 PATCH  /me                    { displayName?, profile?, revealed? }           → Me
 POST   /me/password           { current, next }                               → { ok: true } (ferme les autres sessions)
 POST   /me/sessions/close                                                     → { ok: true } (ferme les autres sessions)
-DELETE /me                    { password }                                    → { ok: true }
+DELETE /me                    { password, deleteCompanies? }                  → { ok: true }
+       (409 `conflict` : seul propriétaire d'une entreprise qui a d'autres membres, qui doit d'abord en nommer un autre ; ou
+       seul membre d'une entreprise, supprimée avec le compte si `deleteCompanies` vaut true. Les projets d'une entreprise lui
+       restent.)
 GET    /me/usage                                 { tokens: Meter, storage: number }
 
 POST   /companies             { name, type }                                  → CompanyDetail
+       (403 si la personne a déjà une entreprise, sauf administrateur du serveur)
 GET    /companies/:id                            CompanyDetail
 PATCH  /companies/:id         { name?, type?, modulesOff?, aiEnabled?, memberProjects?, limits?: { tokens?, storage? } } → CompanyDetail
 DELETE /companies/:id         { password }                                    → { ok: true }  (propriétaire)
@@ -257,7 +278,9 @@ POST   /projects/:id/uploads  { name, size, sha256? }                         �
 POST   /versions/:id/complete                                                 → ProjectFileDetail
 POST   /versions/:id/abort                                                    → { ok: true }
 POST   /versions/:id/link                                                     → DownloadLink
-POST   /versions/:id/changes  { size }                                        → UploadTicket
+POST   /versions/:id/changes  { size, basedOn }                               → UploadTicket
+       (un seul jeu de modifications par version, partagé, écrit par les éditeurs ; `basedOn` : le `changes.updatedAt` lu à
+       l'ouverture, ou null s'il n'y en avait pas ; 409 si quelqu'un a enregistré depuis)
 POST   /versions/:id/changes/complete                                         → ProjectFileDetail
 POST   /versions/:id/changes/link                                             → DownloadLink
 GET    /files/:id                                ProjectFileDetail
