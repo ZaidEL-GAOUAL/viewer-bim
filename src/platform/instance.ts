@@ -142,7 +142,7 @@ async function companies(screen: Screen): Promise<HTMLElement[]> {
         { label: 'Jetons du mois', align: 'end', cell: (company) => share(company.tokens.used, company.tokens.limit, count) },
       ],
       actions: (company) => [{ label: 'Changer les maximums…', run: () => limits(company) }, { label: company.suspended ? 'Rouvrir' : 'Suspendre…', danger: !company.suspended, run: () => void suspend(company) }],
-      empty: emptyState({ icon: 'trade', title: 'Aucune entreprise' }),
+      empty: emptyState({ icon: 'user', title: 'Aucune entreprise' }),
     })),
   ];
 }

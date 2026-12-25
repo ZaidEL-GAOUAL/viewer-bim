@@ -6,7 +6,7 @@
 
 import type { CreatedInvitation, Invitation, InvitationPreview } from '../../src/platform/contract.ts';
 import { companyFor, isCompanyRole, isProjectRole } from './access.ts';
-import { createAccount, displayName, findAccount, openAccount, profile } from './accounts.ts';
+import { createAccount, displayName, findAccount, openAccount } from './accounts.ts';
 import { attempt } from './attempts.ts';
 import { signIn, steady, STEADY_MS } from './auth.ts';
 import type { Db } from './db.ts';
@@ -15,16 +15,18 @@ import { asMe, ok, readBody, type App, type Services } from './http.ts';
 import { findPending, join, type Pending } from './joining.ts';
 import { invitationMail } from './mail.ts';
 import { hashPassword, newPassword, typedPassword, verifyPassword } from './passwords.ts';
+import { profileIdOf, profileIn } from './profiles.ts';
 import { deadLink, hashToken, linkTo, newToken, typedToken } from './tokens.ts';
 import { email, given, idOf, oneOf, uuid } from './validate.ts';
 
 const DAYS = 7;
 
 const readInvitations = (db: Db, companyId: string, id: string | null = null): Promise<Invitation[]> => db.rows<Invitation>(
-  `select i.id, i.email, i.role, i.project_id as "projectId", p.name as "projectName", i.project_role as "projectRole",
+  `select i.id, i.email, i.role, i.profile_id as "profileId", f.name as "profileName", i.project_id as "projectId", p.name as "projectName", i.project_role as "projectRole",
      coalesce(nullif(w.display_name, ''), w.email, '') as "createdBy", i.created_at as "createdAt", i.expires_at as "expiresAt", i.accepted_by is not null as accepted
    from public.invitations i
    left join public.projects p on p.id = i.project_id
+   left join public.company_profiles f on f.id = i.profile_id
    left join private.company_people(i.organisation_id) w on w.user_id = i.created_by
    where i.organisation_id = $1 and i.expires_at > now() and ($2::uuid is null or i.id = $2) order by i.created_at desc, i.id`, [companyId, id]);
 
@@ -126,7 +128,8 @@ export function invitationRoutes(app: App, services: Services): void {
     const teamId = wants('teamId') ? uuid(body, 'teamId', 'Équipe') : null;
     if (!role && !projectId) throw invalid('Invitation : choisissez un rôle dans l’entreprise, un projet, ou les deux.');
     if (teamId && !role) throw invalid('Équipe : seule une personne de l’entreprise peut y entrer, donnez-lui aussi un rôle.');
-    const metier = wants('profile') ? profile(body) : null;
+    const profileId = profileIdOf(body);
+    if (profileId && !role) throw invalid('Profil : seule une personne de l’entreprise en a un, donnez-lui aussi un rôle.');
     const token = newToken();
 
     // Le droit d'abord ; puis le compte des essais, pour qu'une même adresse ne reçoive pas cent e-mails.
@@ -139,12 +142,13 @@ export function invitationRoutes(app: App, services: Services): void {
       if (role && await db.first('select 1 from private.company_people($1) where email = $2', [companyId, address])) throw conflict('Cette personne est déjà dans l’entreprise.');
       if (projectId && !await db.first('select 1 from public.projects where id = $1 and organisation_id = $2 and deleted_at is null', [projectId, companyId])) throw invalid('Projet : il n’est pas dans cette entreprise.');
       if (teamId && !await db.first('select 1 from public.teams where id = $1 and organisation_id = $2', [teamId, companyId])) throw invalid('Équipe : elle n’est pas dans cette entreprise.');
+      if (profileId) await profileIn(db, companyId, profileId);
       // Un nouveau lien pour la même chose remplace l'ancien.
       await db.run('delete from public.invitations where organisation_id = $1 and email = $2 and project_id is not distinct from $3', [companyId, address, projectId]);
       const row = await db.first<{ id: string }>(
-        `insert into public.invitations (organisation_id, token_hash, email, role, profile, team_id, project_id, project_role, expires_at)
+        `insert into public.invitations (organisation_id, token_hash, email, role, profile_id, team_id, project_id, project_role, expires_at)
          values ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(days => $9)) returning id`,
-        [companyId, hashToken(token), address, role, metier, teamId, projectId, projectRole, DAYS]);
+        [companyId, hashToken(token), address, role, profileId, teamId, projectId, projectRole, DAYS]);
       const created = (await readInvitations(db, companyId, row!.id))[0]!;
       return { invitation: created, company: mine, by: created.createdBy };
     });

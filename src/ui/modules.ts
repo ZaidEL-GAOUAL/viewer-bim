@@ -1,79 +1,56 @@
-// Ce que l'interface montre : les modules que l'entreprise et le projet permettent, le métier choisi (« Mon métier », gardé dans ce
-// navigateur) et les outils que la personne a gardés dans sa barre. Les données sont dans platform/modules.ts. Un bouton qui
-// ouvre un outil fermé par l'entreprise porte `data-module` : la feuille de style le cache (components.css). Confort
-// seulement : c'est le serveur qui refuse.
+// Ce que l'interface montre : les modules que l'entreprise et le projet permettent, le profil que l'entreprise a donné à la personne, et
+// les outils qu'elle a épinglés dans sa barre (gardés dans ce navigateur). Les données sont dans platform/modules.ts. Un bouton qui
+// ouvre un outil fermé porte `data-module` : la feuille de style le cache (components.css). Confort seulement : c'est le serveur qui
+// refuse.
 
-import { isModuleId, isProfileId, resolveModules, type ModuleId, type ProfileId } from '../platform/modules.ts';
+import { isModuleId, MODULE_IDS, resolveModules, type ModuleChoice, type ModuleId } from '../platform/modules.ts';
 import { stored } from './dom.ts';
 
-const PROFILE_KEY = 'viewer-bim.metier';
 const KEPT_KEY = 'viewer-bim.metier.outils';
+// Le métier que chacun choisissait lui-même, avant les profils d'entreprise : il ne compte plus.
+stored.set('viewer-bim.metier', null);
 
 export interface ModuleSets { available: ReadonlySet<ModuleId>; shown: ReadonlySet<ModuleId>; pinned: ReadonlySet<ModuleId> }
 
-let companyOff: readonly string[] = [];
-let projectOff: readonly string[] = [];
-let profile: ProfileId | null = null;
+type Limits = Omit<ModuleChoice, 'revealed'>;
+let limits: Limits = {};
 let kept: readonly ModuleId[] = [];
 const listeners = new Set<() => void>();
 
-function read(): void {
-  const value = stored.get(PROFILE_KEY);
-  // « Tout afficher » est l'absence de choix : la barre entière, comme sans métier.
-  profile = isProfileId(value) && value !== 'tout' ? value : null;
-  kept = (stored.get(KEPT_KEY) ?? '').split(' ').filter(isModuleId);
-}
+const read = () => { kept = (stored.get(KEPT_KEY) ?? '').split(' ').filter(isModuleId); };
 read();
 
 function changed(): void {
-  document.documentElement.dataset.off = [...new Set([...companyOff, ...projectOff])].filter((id) => !currentModules().available.has(id as ModuleId)).join(' ');
+  const { available } = currentModules();
+  document.documentElement.dataset.off = MODULE_IDS.filter((id) => !available.has(id)).join(' ');
   for (const listener of listeners) listener();
 }
 
 /** Les modules qui existent (`available`) et ceux que la barre montre d'emblée (`shown`). */
-export const currentModules = (): ModuleSets => resolveModules({ companyOff, projectOff, profile, revealed: kept });
-/** Le métier choisi, ou `null` : tout est montré. */
-export const currentProfile = (): ProfileId | null => profile;
+export const currentModules = (): ModuleSets => resolveModules({ ...limits, revealed: kept });
 
-/** Choisit un métier : la barre reprend ses outils, ceux qu'on avait gardés en plus sont oubliés. */
-export function setProfile(id: ProfileId | null): void {
-  profile = id === 'tout' ? null : id;
-  kept = [];
-  stored.set(PROFILE_KEY, profile);
-  stored.set(KEPT_KEY, null);
-  changed();
-}
-
-/** Les modules gardés en plus dans la barre. */
+/** Les modules épinglés dans la barre. */
 export const keptModules = (): readonly ModuleId[] => kept;
-/** Reprend le métier et la barre d'un compte (appelé par le code des comptes, à la connexion). */
-export function restoreTrade(id: ProfileId | null, modules: readonly ModuleId[]): void {
-  setProfile(id);
-  if (modules.length === 0) return;
+/** Remplace les épingles : celles du compte, à la connexion. */
+export function restoreKept(modules: readonly ModuleId[]): void {
   kept = [...new Set(modules)];
-  stored.set(KEPT_KEY, kept.join(' '));
-  changed();
-}
-
-/** L'épingle : ce module est gardé dans la barre, quel que soit le métier, ou en est retiré. */
-export function keepModule(id: ModuleId, keep = true): void {
-  kept = keep ? [...new Set([...kept, id])] : kept.filter((item) => item !== id);
   stored.set(KEPT_KEY, kept.length > 0 ? kept.join(' ') : null);
   changed();
 }
+/** L'épingle : ce module est gardé dans la barre, ou en est retiré. */
+export const keepModule = (id: ModuleId, keep = true): void => restoreKept(keep ? [...kept, id] : kept.filter((item) => item !== id));
 
-/** Ce que l'entreprise, puis le projet ouvert, ferment (appelé par le code des comptes). */
-export function setModuleLimits(limits: { companyOff?: readonly string[]; projectOff?: readonly string[] }): void {
-  companyOff = limits.companyOff ?? companyOff;
-  projectOff = limits.projectOff ?? projectOff;
+/** Ce que l'entreprise, le projet ouvert et le profil de la personne ferment (appelé par le code des comptes). */
+export function setModuleLimits(next: Limits): void {
+  limits = next;
   changed();
 }
 
-/** Prévient quand le métier ou les modules changent, y compris depuis un autre onglet du navigateur. */
+/** Prévient quand les modules ou les épingles changent, y compris depuis un autre onglet du navigateur. */
 export function onModulesChange(listener: () => void): void {
   if (listeners.size === 0) {
     window.addEventListener('storage', (event) => {
-      if (event.key !== null && event.key !== PROFILE_KEY && event.key !== KEPT_KEY) return;
+      if (event.key !== null && event.key !== KEPT_KEY) return;
       read();
       changed();
     });
@@ -91,7 +68,7 @@ export interface GroupPlan {
   tools: Place[];
   /** Le groupe garde son bouton dans la barre : au moins une entrée est montrée. */
   onRail: boolean;
-  /** Le groupe est là parce que son module est épinglé, pas parce que le métier le montre. */
+  /** Le groupe est là parce que son module est épinglé, pas parce que le profil le montre. */
   pinned?: true;
 }
 

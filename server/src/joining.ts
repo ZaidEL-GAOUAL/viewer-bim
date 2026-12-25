@@ -11,7 +11,7 @@ export interface Pending {
   organisationId: string;
   email: string;
   role: CompanyRole | null;
-  profile: string | null;
+  profileId: string | null;
   teamId: string | null;
   projectId: string | null;
   projectRole: ProjectRole | null;
@@ -23,7 +23,7 @@ export interface Pending {
 }
 
 const pendingWhere = (condition: string) => `
-  select i.id, i.organisation_id as "organisationId", i.email, i.role, i.profile, i.team_id as "teamId", i.project_id as "projectId", i.project_role as "projectRole", i.proven,
+  select i.id, i.organisation_id as "organisationId", i.email, i.role, i.profile_id as "profileId", i.team_id as "teamId", i.project_id as "projectId", i.project_role as "projectRole", i.proven,
     case when o.kind = 'company' then o.name end as "companyName", p.name as "projectName", coalesce(nullif(w.display_name, ''), u.email) as "invitedBy"
   from public.invitations i
   join public.organisations o on o.id = i.organisation_id
@@ -44,16 +44,16 @@ export async function joinAccepted(db: Db, userId: string): Promise<void> {
   for (const invitation of await db.rows<Pending>(pendingWhere('i.accepted_by = $1'), [userId])) await join(db, userId, invitation);
 }
 
-/** Donne ce que promet l'invitation, puis l'efface. Une personne déjà là garde son rôle s'il est plus fort. */
+/** Donne ce que promet l'invitation, puis l'efface. Une personne déjà là garde son profil si elle en a un ; si son rôle est plus fort, rien ne change. */
 export async function join(db: Db, userId: string, invitation: Pending): Promise<void> {
   await actAs(db, userId);
   const { organisationId, role, teamId, projectId } = invitation;
   if (role) {
     await db.run(
-      `insert into public.organisation_members as m (organisation_id, user_id, role, profile) values ($1, $2, $3, $4)
-       on conflict (organisation_id, user_id) do update set role = excluded.role, profile = coalesce(m.profile, excluded.profile)
-       where array_position(array['owner', 'admin', 'member'], excluded.role) < array_position(array['owner', 'admin', 'member'], m.role)`,
-      [organisationId, userId, role, invitation.profile]);
+      `insert into public.organisation_members as m (organisation_id, user_id, role, profile_id) values ($1, $2, $3, $4)
+       on conflict (organisation_id, user_id) do update set role = excluded.role, profile_id = coalesce(m.profile_id, excluded.profile_id)
+       where array_position(array['owner', 'admin', 'member'], excluded.role) <= array_position(array['owner', 'admin', 'member'], m.role)`,
+      [organisationId, userId, role, invitation.profileId]);
   }
   if (teamId) await db.run('insert into public.team_members (team_id, organisation_id, user_id) values ($1, $2, $3) on conflict do nothing', [teamId, organisationId, userId]);
   if (projectId) {

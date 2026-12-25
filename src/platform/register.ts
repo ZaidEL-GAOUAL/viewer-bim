@@ -3,11 +3,10 @@
 // navigateur, donc dans aucun journal) ; la page le retire de la barre d'adresse dès qu'elle l'a lu.
 
 import { button, h } from '../ui/dom.ts';
-import { field, notice, select } from '../ui/kit.ts';
+import { field, notice } from '../ui/kit.ts';
 import { api } from './api.ts';
 import type { Instance, InvitationPreview, Me } from './contract.ts';
 import { companyTypeSelect, emailField, form, link, messageOf, nameField, need, needEmail, needPassword, newPasswordField, passwordField, text } from './forms.ts';
-import { PROFILES } from './modules.ts';
 
 export interface SignedOut {
   instance: Instance;
@@ -42,16 +41,15 @@ export function register({ instance, go }: SignedOut): HTMLElement[] {
   const name = nameField(), email = emailField();
   const company = field({ label: 'Entreprise', optional: true, hint: 'Laissez vide si votre entreprise est déjà inscrite : un administrateur vous y invitera.', attrs: { autocomplete: 'organization', maxlength: '200' } });
   const type = field({ label: 'Type d’entreprise', control: companyTypeSelect(), hint: 'Il choisit les outils proposés au départ. Tout se change ensuite.' });
-  const trade = field({ label: 'Votre métier', control: select({ options: PROFILES.map((profile) => ({ value: profile.id, label: profile.label })), value: 'tout' }), hint: 'La barre d’outils montre d’abord ce qui sert à ce métier.' });
   type.hidden = true;
   company.control.addEventListener('input', () => { type.hidden = company.control.value.trim() === ''; });
   return card('Créer un compte', instance.registration === 'open' ? 'Un e-mail vous donnera un lien pour choisir votre mot de passe.' : 'L’administrateur de ce serveur valide chaque compte. Vous choisirez ensuite votre mot de passe.',
     form({
-      fields: [name, email, company, type, trade], action: instance.registration === 'open' ? 'Créer le compte' : 'Demander un compte',
+      fields: [name, email, company, type], action: instance.registration === 'open' ? 'Créer le compte' : 'Demander un compte',
       run: async () => {
         const companyName = company.control.value.trim();
         const { status } = await api<{ status: 'confirm-email' | 'pending-approval' }>('POST', '/auth/register', {
-          displayName: need(name, 'Écrivez votre nom.'), email: needEmail(email), profile: trade.control.value,
+          displayName: need(name, 'Écrivez votre nom.'), email: needEmail(email),
           ...(companyName ? { companyName, companyType: type.control.value } : {}),
         });
         go(status === 'confirm-email' ? '#a-confirmer' : '#a-valider');

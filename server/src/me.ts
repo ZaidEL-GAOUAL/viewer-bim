@@ -2,7 +2,7 @@
 
 import type { CompanyRef, Me } from '../../src/platform/contract.ts';
 import { isModuleId, MODULE_IDS } from '../../src/platform/modules.ts';
-import { displayName, profile } from './accounts.ts';
+import { displayName } from './accounts.ts';
 import { attempt } from './attempts.ts';
 import type { Db } from './db.ts';
 import { invalid, Refusal } from './errors.ts';
@@ -12,13 +12,12 @@ import { clearCookie, closeSessions } from './sessions.ts';
 import { given, list } from './validate.ts';
 
 /** Les colonnes d'un `CompanyRef` : `o` l'entreprise, `m` l'appartenance de la personne. */
-export const COMPANY_REF = `o.id, o.name, o.kind, o.type, m.role, o.modules_off as "modulesOff", o.ai_enabled as "aiEnabled", o.member_projects as "memberProjects", o.suspended_at is not null as suspended`;
+export const COMPANY_REF = `o.id, o.name, o.kind, o.type, m.role, o.modules_off as "modulesOff", o.ai_enabled as "aiEnabled", o.member_projects as "memberProjects", o.suspended_at is not null as suspended,
+  (select json_build_object('id', f.id, 'name', f.name, 'shown', f.shown, 'available', f.available) from public.company_profiles f where f.id = m.profile_id) as profile`;
 
 export async function readMe(db: Db): Promise<Me> {
   const me = await db.first<Omit<Me, 'companies' | 'email' | 'instanceAdmin'>>(
-    `select p.id, p.display_name as "displayName", p.revealed,
-       coalesce(p.metier, (select m.profile from public.organisation_members m where m.user_id = p.id and m.profile is not null order by m.created_at desc limit 1)) as profile
-     from public.profiles p where p.id = auth.uid()`);
+    'select p.id, p.display_name as "displayName", p.revealed from public.profiles p where p.id = auth.uid()');
   const companies = await db.rows<CompanyRef>(
     `select ${COMPANY_REF} from public.organisation_members m join public.organisations o on o.id = m.organisation_id
      where m.user_id = auth.uid() order by o.kind, lower(o.name), o.id`);
@@ -49,14 +48,12 @@ export function meRoutes(app: App, services: Services): void {
   app.patch('/me', async (c) => {
     const body = await readBody(c);
     const name = given(body, 'displayName') ? displayName(body) : null;
-    const metier = given(body, 'profile') && body.profile !== null ? profile(body) : null;
     const revealed = given(body, 'revealed') ? [...new Set(list(body, 'revealed', 'Outils affichés', MODULE_IDS.length, (value) => {
       if (!isModuleId(value)) throw invalid('Outils affichés : module inconnu.');
       return value;
     }))] : null;
     await asMe(c, services, (db) => db.run(
-      `update public.profiles set display_name = coalesce($1, display_name), metier = case when $2 then $3 else metier end, revealed = coalesce($4, revealed) where id = auth.uid()`,
-      [name, given(body, 'profile'), metier, revealed]));
+      'update public.profiles set display_name = coalesce($1, display_name), revealed = coalesce($2, revealed) where id = auth.uid()', [name, revealed]));
     return c.json(await meOf(c, services));
   });
 

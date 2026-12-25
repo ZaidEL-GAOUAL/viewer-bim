@@ -569,7 +569,7 @@ export class App {
       if (visible && narrow.matches) setPanel.get('right')?.(true);
     };
     this.on('tool', () => shell.refresh());
-    // Le métier et l'entreprise disent ce que le rail montre ; un module fermé disparaît aussi du planning, en bas de l'écran.
+    // L'entreprise et le profil disent ce que le rail montre ; un module fermé disparaît aussi du planning, en bas de l'écran.
     this.planning.el.dataset.module = 'planning';
     shell.onKeep = keepModule;
     const syncModules = () => {

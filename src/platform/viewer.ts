@@ -46,7 +46,7 @@ export function connectViewer(app: App): void {
   let saving = false;
   /** À qui sont ces origines : un autre compte n'a pas forcément droit à ces projets. */
   let owner: string | null = null;
-  const account = connectAccount(app.header, { say: (message) => app.toast(message, true), onAccount: (me) => {
+  const account = connectAccount(app.header, { say: (message) => app.toast(message, true), project: () => home()?.project ?? null, onAccount: (me) => {
     if (me && owner && me.id !== owner) origins.clear();
     if (me) owner = me.id;
     context();

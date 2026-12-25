@@ -105,6 +105,7 @@ test('le rôle api n’a aucun droit propre, et une personne connectée aucun dr
     await denied(`update public.organisations set suspended_at = null`);
     await denied(`insert into public.projects (id, organisation_id, name, token_limit) values (gen_random_uuid(), gen_random_uuid(), 'x', 1)`);
     await denied(`insert into public.organisation_members (organisation_id, user_id, role) values (gen_random_uuid(), gen_random_uuid(), 'owner')`);
+    await denied(`update public.company_profiles set organisation_id = gen_random_uuid()`);
     await denied('select * from serveur.migrations');
   });
 });

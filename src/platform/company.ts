@@ -1,21 +1,22 @@
-// « Entreprise » : les personnes, les équipes, la consommation, l'activité, les réglages.
+// « Entreprise » : les personnes, leurs profils, les équipes, la consommation, l'activité, les réglages.
 
 import { button, h, stored } from '../ui/dom.ts';
-import { badge, checkbox, confirm, dialog, emptyState, field, notice, select, table, tabs } from '../ui/kit.ts';
+import { badge, checkbox, confirm, dialog, emptyState, field, notice, segmented, select, table, tabs } from '../ui/kit.ts';
 import { createCompany, mayCreateCompany } from './account.ts';
 import { activityPanel } from './activity.ts';
 import { api, seg } from './api.ts';
-import type { CompanyDetail, CompanyRef, CompanyRole, CreatedInvitation, Invitation, Member, ProjectRole, ProjectSummary, Team } from './contract.ts';
+import type { CompanyDetail, CompanyProfile, CompanyRef, CompanyRole, CreatedInvitation, Invitation, Member, ProjectRole, ProjectSummary, Team } from './contract.ts';
 import { companyTypeSelect, emailField, form, inTurn, keepOpen, messageOf, need, needEmail, passwordField, Refused } from './forms.ts';
 import { bytes, bytesToGib, count, day, gibToBytes, moment, wholeNumber } from './format.ts';
-import { MODULES, PROFILES } from './modules.ts';
+import { MODULE_IDS, MODULES, type ModuleId } from './modules.ts';
 import { showInvitation } from './projects.ts';
 import { heading, PROJECT_ROLE_LABEL, ROLE_LABEL, section, type Screen } from './screen.ts';
-import { chooseCompany, chosenCompany } from './session.ts';
+import { chooseCompany, chosenCompany, closedByCompany } from './session.ts';
 import { usagePanel } from './usage.ts';
 
 const TABS = [
   { id: 'personnes', label: 'Personnes', admin: false },
+  { id: 'profils', label: 'Profils', admin: true },
   { id: 'equipes', label: 'Équipes', admin: false },
   { id: 'consommation', label: 'Consommation', admin: true },
   { id: 'activite', label: 'Activité', admin: true },
@@ -26,7 +27,7 @@ export async function companyScreen(screen: Screen, id: string | undefined, tab:
   const companies = screen.me.companies.filter((company) => company.kind === 'company');
   if (companies.length === 0) {
     return [heading('Entreprise'), emptyState({
-      icon: 'trade', title: 'Vous n’avez pas encore d’entreprise', text: 'Une entreprise réunit des collègues, des équipes et des projets, avec un espace de stockage et des jetons d’assistant communs. Si la vôtre est déjà inscrite, demandez une invitation à son administrateur.',
+      icon: 'user', title: 'Vous n’avez pas encore d’entreprise', text: 'Une entreprise réunit des collègues, des équipes et des projets, avec un espace de stockage et des jetons d’assistant communs. Si la vôtre est déjà inscrite, demandez une invitation à son administrateur.',
       actions: mayCreateCompany(screen) ? [button('Créer une entreprise…', () => createCompany(screen), { class: 'primary' })] : [],
     })];
   }
@@ -42,6 +43,7 @@ export async function companyScreen(screen: Screen, id: string | undefined, tab:
   const shown = TABS.filter((item) => admin || !item.admin);
   const current = shown.find((item) => item.id === tab)?.id ?? 'personnes';
   const content = current === 'personnes' ? await people(screen, company, admin)
+    : current === 'profils' ? await profiles(screen, company)
     : current === 'equipes' ? await teams(screen, company, admin)
     : current === 'consommation' ? await usagePanel(screen, company)
     : current === 'activite' ? await activityPanel(screen, company)
@@ -53,7 +55,12 @@ const roleField = (mine: CompanyRole, value: CompanyRole = 'member') => field({
   label: 'Rôle dans l’entreprise', hint: 'Un administrateur gère les personnes, les équipes, les limites et tous les projets. Un membre voit les projets où il a été ajouté.',
   control: select({ options: (mine === 'owner' ? ['member', 'admin', 'owner'] as const : ['member', 'admin'] as const).map((role) => ({ value: role, label: ROLE_LABEL[role] })), value }),
 });
-const trades = (value = '') => field({ label: 'Métier', hint: 'Les outils montrés d’abord. La personne peut le changer.', control: select({ empty: 'Son choix', options: PROFILES.map((profile) => ({ value: profile.id, label: profile.label })), value }) });
+const readProfiles = async (company: CompanyRef) =>
+  (await api<CompanyProfile[]>('GET', `/companies/${seg(company.id)}/profiles`)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+const profileField = (list: readonly CompanyProfile[], value: string | null = null, hint = 'Les outils que cette personne a. Elle ne peut pas le changer elle-même.') => field({
+  label: 'Profil', hint,
+  control: select({ empty: 'Aucun profil : tous les outils de l’entreprise', options: list.map((profile) => ({ value: profile.id, label: profile.name })), value: value ?? '' }),
+});
 
 async function people(screen: Screen, company: CompanyRef, admin: boolean): Promise<HTMLElement[]> {
   const base = `/companies/${seg(company.id)}`;
@@ -66,12 +73,15 @@ async function people(screen: Screen, company: CompanyRef, admin: boolean): Prom
         { label: 'Personne', cell: (member) => `${member.displayName || member.email}${member.userId === screen.me.id ? ' (vous)' : ''}` },
         { label: 'Adresse', cell: (member) => member.email },
         { label: 'Rôle', cell: (member) => badge({ label: ROLE_LABEL[member.role], tone: member.role === 'member' ? 'neutral' : 'info' }) },
+        { label: 'Profil', cell: (member) => member.profileName ?? 'Aucun' },
         { label: 'Équipes', cell: (member) => member.teams.join(', ') || '—' },
         // Le serveur ne le dit qu'aux administrateurs.
         ...(admin ? [{ label: 'Vue le', cell: (member: Member) => (member.lastSeenAt ? day(member.lastSeenAt) : 'Jamais') }] : []),
       ],
-      actions: (member) => (!admin || member.userId === screen.me.id || (member.role === 'owner' && company.role !== 'owner') ? [] : [
-        { label: 'Changer le rôle ou le métier…', run: () => changeMember(screen, company, member) },
+      actions: (member) => (!admin || (member.role === 'owner' && company.role !== 'owner') ? [] : member.userId === screen.me.id ? [
+        { label: 'Changer mon profil…', run: () => void changeMember(screen, company, member) },
+      ] : [
+        { label: 'Changer le rôle ou le profil…', run: () => void changeMember(screen, company, member) },
         { label: 'Retirer de l’entreprise…', danger: true, run: () => void act(screen, () => confirm({ title: `Retirer ${member.displayName || member.email} de l’entreprise ?`, text: 'Cette personne perd l’accès aux projets reçu par l’entreprise ou par une équipe. Ses fichiers et observations restent à l’entreprise.', action: 'Retirer de l’entreprise', danger: true }), () => api('DELETE', `${base}/members/${seg(member.userId)}`), 'Personne retirée de l’entreprise.') },
       ]),
     }),
@@ -79,7 +89,7 @@ async function people(screen: Screen, company: CompanyRef, admin: boolean): Prom
       label: 'Invitations en attente', rows: invitations,
       columns: [
         { label: 'Adresse', cell: (item) => item.email },
-        { label: 'Pour', cell: (item) => [item.role ? ROLE_LABEL[item.role] : null, item.projectName ? `${item.projectName} (${PROJECT_ROLE_LABEL[item.projectRole ?? 'guest'].toLowerCase()})` : null].filter(Boolean).join(' · ') },
+        { label: 'Pour', cell: (item) => [item.role ? ROLE_LABEL[item.role] : null, item.profileName, item.projectName ? `${item.projectName} (${PROJECT_ROLE_LABEL[item.projectRole ?? 'guest'].toLowerCase()})` : null].filter(Boolean).join(' · ') },
         { label: 'Invitée par', cell: (item) => item.createdBy },
         { label: 'Expire le', cell: (item) => (item.accepted ? badge({ label: 'Acceptée, compte à valider', tone: 'warning', title: 'L’administrateur du serveur doit valider ce compte. L’accès s’ouvrira aussitôt.' }) : moment(item.expiresAt)) },
       ],
@@ -101,9 +111,9 @@ async function act(screen: Screen, ask: (() => Promise<boolean>) | null, run: ()
 }
 
 async function invite(screen: Screen, company: CompanyRef): Promise<void> {
-  let teamList: Team[] = [], projects: ProjectSummary[] = [];
+  let teamList: Team[] = [], projects: ProjectSummary[] = [], profileList: CompanyProfile[] = [];
   try {
-    [teamList, projects] = await Promise.all([api<Team[]>('GET', `/companies/${seg(company.id)}/teams`), api<ProjectSummary[]>('GET', '/projects')]);
+    [teamList, projects, profileList] = await Promise.all([api<Team[]>('GET', `/companies/${seg(company.id)}/teams`), api<ProjectSummary[]>('GET', '/projects'), readProfiles(company)]);
   } catch (error) {
     return screen.say(messageOf(error));
   }
@@ -111,13 +121,13 @@ async function invite(screen: Screen, company: CompanyRef): Promise<void> {
   const email = emailField();
   email.control.autocomplete = 'off';
   const inside = checkbox({ label: 'Collègue de l’entreprise', hint: 'Décochez pour une personne extérieure : elle n’entre que dans un projet.', checked: true });
-  const role = roleField(company.role), trade = trades();
+  const role = roleField(company.role), profile = profileField(profileList);
   const team = field({ label: 'Équipe', control: select({ empty: 'Aucune', options: teamList.map((item) => ({ value: item.id, label: item.name })) }) });
   const project = field({ label: 'Projet', control: select({ empty: 'Aucun', options: own.map((item) => ({ value: item.id, label: item.name })) }) });
   const projectRole = field({ label: 'Rôle dans le projet', control: select({ options: (['guest', 'editor', 'admin'] as const).map((value) => ({ value, label: PROJECT_ROLE_LABEL[value] })), value: 'editor' }) });
   const sync = () => {
     role.hidden = !inside.control.checked;
-    trade.hidden = !inside.control.checked;
+    profile.hidden = !inside.control.checked;
     team.hidden = !inside.control.checked || teamList.length === 0;
     projectRole.hidden = project.control.value === '';
   };
@@ -126,7 +136,7 @@ async function invite(screen: Screen, company: CompanyRef): Promise<void> {
   project.hidden = own.length === 0;
   sync();
   dialog({
-    title: 'Inviter une personne', body: [email, own.length > 0 ? inside : null, role, team, trade, project, projectRole],
+    title: 'Inviter une personne', body: [email, own.length > 0 ? inside : null, role, profile, team, project, projectRole],
     actions: [{ label: 'Annuler' }, { label: 'Créer l’invitation', primary: true, run: keepOpen(async () => {
       const address = needEmail(email);
       const colleague = inside.control.checked;
@@ -136,7 +146,7 @@ async function invite(screen: Screen, company: CompanyRef): Promise<void> {
       }
       const created = await api<CreatedInvitation>('POST', `/companies/${seg(company.id)}/invitations`, {
         email: address,
-        ...(colleague ? { role: role.control.value, ...(team.control.value ? { teamId: team.control.value } : {}), ...(trade.control.value ? { profile: trade.control.value } : {}) } : {}),
+        ...(colleague ? { role: role.control.value, ...(team.control.value ? { teamId: team.control.value } : {}), ...(profile.control.value ? { profileId: profile.control.value } : {}) } : {}),
         ...(project.control.value ? { projectId: project.control.value, projectRole: projectRole.control.value } : {}),
       });
       await screen.refresh();
@@ -145,13 +155,84 @@ async function invite(screen: Screen, company: CompanyRef): Promise<void> {
   });
 }
 
-function changeMember(screen: Screen, company: CompanyRef, member: Member): void {
-  const role = roleField(company.role, member.role), trade = trades(member.profile ?? '');
-  dialog({ title: member.displayName || member.email, body: [role, trade], actions: [{ label: 'Annuler' }, { label: 'Enregistrer', primary: true, run: keepOpen(async () => {
-    await api('PATCH', `/companies/${seg(company.id)}/members/${seg(member.userId)}`, { role: role.control.value, profile: trade.control.value || null });
-    await screen.refresh();
-    screen.say('Personne mise à jour.');
+async function changeMember(screen: Screen, company: CompanyRef, member: Member): Promise<void> {
+  let list: CompanyProfile[];
+  try {
+    list = await readProfiles(company);
+  } catch (error) {
+    return screen.say(messageOf(error));
+  }
+  const self = member.userId === screen.me.id;
+  const role = roleField(company.role, member.role), profile = profileField(list, member.profileId, self ? 'Vos outils à vous. Vos droits d’administrateur sur l’entreprise ne changent pas.' : undefined);
+  dialog({ title: member.displayName || member.email, body: self ? [profile] : [role, profile], actions: [{ label: 'Annuler' }, { label: 'Enregistrer', primary: true, run: keepOpen(async () => {
+    await api('PATCH', `/companies/${seg(company.id)}/members/${seg(member.userId)}`, { ...(self ? {} : { role: role.control.value }), profileId: profile.control.value || null });
+    await screen.refresh(self);
+    screen.say(self ? 'Profil enregistré.' : 'Personne mise à jour.');
   }) }] });
+}
+
+// ------------------------------------------------------------------ profils
+
+const labelOf = (id: ModuleId) => MODULES.find((module) => module.id === id)!.label;
+/** Les premiers outils d'une liste, et combien il en reste. */
+const brief = (ids: readonly ModuleId[]) => (ids.length > 5 ? `${ids.slice(0, 4).map(labelOf).join(', ')} et ${ids.length - 4} autres` : ids.map(labelOf).join(', '));
+const counted = (count: number) => `${count} personne${count > 1 ? 's' : ''}`;
+
+async function profiles(screen: Screen, company: CompanyRef): Promise<HTMLElement[]> {
+  const list = await readProfiles(company);
+  const create = () => button('Nouveau profil…', () => editProfile(screen, company, null), { class: 'primary' });
+  return [
+    h('p', { class: 'cp-note', text: 'Un profil dit quels outils une personne a. Donnez-le dans « Personnes », ou en invitant quelqu’un : la personne ne peut pas le changer. Sans profil, elle a tous les outils de l’entreprise.' }),
+    list.length > 0 ? h('div', { class: 'cp-actions' }, create()) : null,
+    table<CompanyProfile>({
+      label: 'Profils', rows: list,
+      columns: [
+        { label: 'Profil', cell: (profile) => profile.name },
+        { label: 'Personnes', align: 'end', cell: (profile) => profile.people },
+        { label: 'Dans la barre', cell: (profile) => brief(profile.shown.filter((id) => id !== 'consulter')) || 'Consulter seulement' },
+        { label: 'Fermés', cell: (profile) => brief(MODULE_IDS.filter((id) => !profile.shown.includes(id) && !profile.available.includes(id))) || 'Aucun' },
+      ],
+      actions: (profile) => [
+        { label: 'Modifier…', run: () => editProfile(screen, company, profile) },
+        { label: 'Dupliquer…', run: () => editProfile(screen, company, { ...profile, id: null, name: `${profile.name.slice(0, 72)} (copie)`, people: 0 }) },
+        { label: 'Supprimer le profil…', danger: true, disabled: profile.people > 0, summary: profile.people > 0 ? `Donné à ${counted(profile.people)} : changez-le d’abord` : undefined, run: () => void act(screen, () => confirm({ title: `Supprimer le profil « ${profile.name} » ?`, text: 'Personne ne l’a. Les autres profils ne changent pas.', action: 'Supprimer le profil', danger: true }), () => api('DELETE', `/profiles/${seg(profile.id)}`), 'Profil supprimé.') },
+      ],
+      empty: emptyState({ icon: 'user', title: 'Aucun profil', text: 'Tout le monde a tous les outils de l’entreprise.', actions: [create()] }),
+    }),
+  ].filter((element) => element !== null);
+}
+
+/** `from` : le profil à changer, ou, sans identifiant, celui dont part le nouveau. */
+function editProfile(screen: Screen, company: CompanyRef, from: Omit<CompanyProfile, 'id'> & { id: string | null } | null): void {
+  type Place = 'shown' | 'available' | 'closed';
+  const closed = closedByCompany(company), id = from?.id ?? null;
+  const name = field({ label: 'Nom du profil', value: from?.name ?? '', placeholder: 'Chef de chantier', attrs: { maxlength: '80' } });
+  const rows = MODULES.filter((module) => !module.required).map((module) => {
+    // Un nouveau profil laisse tout disponible. Ce que l'entreprise ferme se voit fermé, et garde sa place pour le jour où elle le rouvre.
+    const before: Place = !from || from.available.includes(module.id) ? 'available' : from.shown.includes(module.id) ? 'shown' : 'closed';
+    const byCompany = closed.includes(module.id);
+    const place = segmented<Place>({
+      label: module.label, value: byCompany ? 'closed' : before,
+      options: [{ value: 'shown', label: 'Dans la barre' }, { value: 'available', label: 'Disponible' }, { value: 'closed', label: 'Fermé' }].map((option) => ({ ...option, value: option.value as Place, disabled: byCompany })),
+    });
+    return { id: module.id, place: () => (byCompany ? before : place.value), row: h('div', { class: 'cp-choice' }, h('span', {}, module.label, h('span', { class: 'cp-note', text: byCompany ? 'Fermé par l’entreprise' : module.summary })), place) };
+  });
+  const at = (place: Place) => rows.filter((row) => row.place() === place).map((row) => row.id);
+  dialog({
+    title: id ? `Profil « ${from!.name} »` : 'Nouveau profil', size: 'l',
+    text: from && from.people > 0 ? `Le changement vaut aussitôt pour ${from.people > 1 ? `les ${counted(from.people)} qui ont` : 'la personne qui a'} ce profil.` : undefined,
+    body: [name,
+      h('p', { class: 'cp-note', text: '« Dans la barre » : montré tout de suite. « Disponible » : dans « Plus d’outils », la personne peut l’épingler. « Fermé » : n’existe pas pour elle. Consulter la maquette est toujours possible. Un outil ajouté par une mise à jour reste fermé jusqu’à ce que vous l’ouvriez.' }),
+      h('fieldset', { class: 'cp-choices cp-tools' }, h('legend', { class: 'field-label', text: 'Outils' }), ...rows.map((item) => item.row))],
+    actions: [{ label: 'Annuler' }, { label: id ? 'Enregistrer' : 'Créer le profil', primary: true, run: keepOpen(async () => {
+      const body = { name: need(name, 'Écrivez le nom du profil.'), shown: ['consulter', ...at('shown')], available: at('available') };
+      if (id) await api('PATCH', `/profiles/${seg(id)}`, body);
+      else await api('POST', `/companies/${seg(company.id)}/profiles`, body);
+      // Ce peut être le sien.
+      await screen.refresh(true);
+      screen.say(id ? 'Profil enregistré.' : 'Profil créé.');
+    }) }],
+  });
 }
 
 async function teams(screen: Screen, company: CompanyRef, admin: boolean): Promise<HTMLElement[]> {

@@ -35,7 +35,6 @@ const paths = {
   print: 'M7 8.500V4h10v4.500 M7 17H4V8.500h16V17h-3 M7 14h10v6H7z',
   // Commandes et états partagés (kit.ts, header.ts).
   close: 'M6 6l12 12 M18 6L6 18',
-  trade: 'M3.500 17.500h17 M5 17.500v-2.500a7 7 0 0114 0v2.500 M10 8.300V5.500h4v2.800 M10 8.300v4 M14 8.300v4',
   keep: 'M9 4h6l-1 6 3.500 3.500h-11L10 10z M12 13.500V20',
   file: 'M6 3.500h8l4 4v13H6z M14 3.500v4h4',
   user: 'M12 4a4 4 0 100 8 4 4 0 000-8z M4.500 20c.5-4 3.500-6 7.500-6s7 2 7.500 6',

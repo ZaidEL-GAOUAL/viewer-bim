@@ -276,14 +276,13 @@ a.avatar:hover { background: var(--accent); color: var(--accent-text); }
 .header-title { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; }
 .spacer { flex: 1; }
 .header-end { display: flex; flex: none; align-items: center; gap: var(--space-2); }
-.header-trade .menu-label { max-width: 230px; }
 /* « Plus » : au large, seulement s'il a ses propres entrées ; dès que des actions s'y rangent, trois points. */
 .header-more { display: none; }
 .header-more.always { display: block; }
 .header-more .menu-trigger svg:first-child { display: none; }
 .header-account:empty { display: none; }
 
-/* Le milieu de gamme : les actions secondaires, le métier et le thème passent dans « Plus ». */
+/* Le milieu de gamme : les actions secondaires et le thème passent dans « Plus ». */
 @media (max-width: 1080px) {
   .topbar .header-fold { display: none; }
   .header-more, .header-more.always { display: block; }
@@ -299,16 +298,7 @@ a.avatar:hover { background: var(--accent); color: var(--accent-text); }
   .header-end { gap: var(--space-1); }
 }
 
-/* Le choix du métier : une liste de cartes à cocher. */
-.trade-list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; border: 0; }
-.trade { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid transparent; border-radius: var(--radius); cursor: pointer; }
-.trade:hover { background: var(--panel-alt); }
-.trade:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
-.trade input { margin-top: 1px; }
-.trade-name { display: block; font-weight: 600; }
-.trade-tools { display: block; color: var(--muted); font-size: var(--size-s); }
-
-/* Un bouton dont l'outil est fermé par l'entreprise ou le projet (src/ui/modules.ts) : absent. */
+/* Un bouton dont l'outil est fermé par l'entreprise, le projet ou le profil (src/ui/modules.ts) : absent. */
 :root[data-off~='couleurs'] [data-module='couleurs'], :root[data-off~='carte'] [data-module='carte'], :root[data-off~='livraison'] [data-module='livraison'],
 :root[data-off~='exigences'] [data-module='exigences'], :root[data-off~='maquettes'] [data-module='maquettes'], :root[data-off~='comparaison'] [data-module='comparaison'],
 :root[data-off~='conflits'] [data-module='conflits'], :root[data-off~='quantites'] [data-module='quantites'], :root[data-off~='planning'] [data-module='planning'],

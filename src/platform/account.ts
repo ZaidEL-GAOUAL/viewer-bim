@@ -1,8 +1,7 @@
-// « Mon compte » : le nom, le métier, le mot de passe, les appareils, la consommation, la suppression.
+// « Mon compte » : le nom, les entreprises et le profil qu'elles donnent, le mot de passe, les appareils, la consommation, la suppression.
 
 import { button, h } from '../ui/dom.ts';
 import { checkbox, dialog, field, meter } from '../ui/kit.ts';
-import { tradeDialog } from '../ui/header.ts';
 import { PlatformError, api, seg } from './api.ts';
 import type { Me, Meter } from './contract.ts';
 import { companyTypeSelect, form, keepOpen, nameField, need, needPassword, newPasswordField, passwordField } from './forms.ts';
@@ -23,10 +22,10 @@ export async function accountScreen(screen: Screen): Promise<HTMLElement[]> {
         await api<Me>('PATCH', '/me', { displayName: need(name, 'Écrivez votre nom.') });
         await screen.refresh(true);
         screen.say('Nom enregistré.');
-      } }),
-      h('div', { class: 'cp-actions' }, button('Choisir mon métier…', tradeDialog))),
+      } })),
     section('Vos entreprises', companies.length === 0 ? 'Vous travaillez dans votre espace personnel. Une entreprise permet d’inviter des collègues et de partager des projets.' : null,
-      companies.length > 0 ? h('ul', { class: 'cp-list' }, ...companies.map((company) => h('li', {}, h('a', { text: company.name, attrs: { href: `#/entreprise/${company.id}` } }), h('span', { class: 'cp-note', text: ROLE_LABEL[company.role] }), button('Quitter…', () => leave(screen, company.id, company.name), { class: 'small' })))) : null,
+      companies.length > 0 ? h('ul', { class: 'cp-list' }, ...companies.map((company) => h('li', {}, h('a', { text: company.name, attrs: { href: `#/entreprise/${company.id}` } }), h('span', { class: 'cp-note', text: ROLE_LABEL[company.role] }),
+        h('span', { class: 'cp-note', text: company.profile ? `Profil : ${company.profile.name}. Attribué par votre entreprise.` : 'Aucun profil : tous les outils de l’entreprise.' }), button('Quitter…', () => leave(screen, company.id, company.name), { class: 'small' })))) : null,
       mayCreateCompany(screen) ? h('div', { class: 'cp-actions' }, button('Créer une entreprise…', () => createCompany(screen))) : null),
     usage ? section('Votre consommation', 'Ce qui est compté : les jetons de l’assistant et la place de vos fichiers. Les outils que vous utilisez ne sont jamais enregistrés.',
       h('div', { class: 'cp-meters' },

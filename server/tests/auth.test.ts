@@ -37,7 +37,7 @@ test('validation par l’administrateur : rien avant, et il voit ce que le compt
   await alice.ok('POST', `/projects/${project.id}/members`, { email: 'paul@exemple.fr', role: 'guest' });
 
   const paul = server.browser();
-  assert.deepEqual(await paul.ok('POST', '/auth/register', register('Paul@Exemple.fr', { displayName: 'Paul', companyName: 'Durand', companyType: 'corps-etat', profile: 'travaux' })), { status: 'pending-approval' });
+  assert.deepEqual(await paul.ok('POST', '/auth/register', register('Paul@Exemple.fr', { displayName: 'Paul', companyName: 'Durand', companyType: 'corps-etat' })), { status: 'pending-approval' });
   // Un mot de passe donné à l'inscription ne compte pas : la demande peut venir de n'importe qui.
   await server.browser().ok('POST', '/auth/register', { ...register('paul@exemple.fr', { displayName: 'Pirate' }), password: PASSWORD });
   const refused = await paul.refused('auth', 'POST', '/auth/login', { email: 'paul@exemple.fr', password: PASSWORD });
@@ -57,7 +57,7 @@ test('validation par l’administrateur : rien avant, et il voit ce que le compt
   await paul.refused('auth', 'POST', '/auth/login', { email: 'paul@exemple.fr', password: PASSWORD });
   await paul.refused('invalid', 'POST', '/auth/reset', { token: tokenOf(link), password: 'court' });
   const me = await enter(paul, 'paul@exemple.fr', tokenOf(link));
-  assert.deepEqual([me.displayName, me.profile, me.companies.find((company) => company.kind === 'company')?.name], ['Paul', 'travaux', 'Durand']);
+  assert.deepEqual([me.displayName, me.companies.find((company) => company.kind === 'company')?.name], ['Paul', 'Durand']);
   assert.deepEqual((await paul.ok<{ name: string; role: string }[]>('GET', '/projects')).map((item) => [item.name, item.role]), [['Tour A', 'guest']]);
   const active = (await admin.ok<InstanceUser[]>('GET', '/instance/users')).find((item) => item.email === 'paul@exemple.fr')!;
   assert.deepEqual([active.status, active.waiting], ['active', []]);
@@ -303,12 +303,11 @@ test('l’hôte d’une requête ne change pas l’adresse des liens envoyés pa
   assert.ok(!server.mails[0]!.text.includes('pirate'));
 });
 
-test('le compte : nom, métier, outils affichés', async () => {
+test('le compte : nom, outils épinglés', async () => {
   const server = await testServer();
   const alice = await server.person('Alice');
-  const me = await alice.ok<Me>('PATCH', '/me', { displayName: ' Alice B. ', profile: 'economiste', revealed: ['conflits', 'conflits'] });
-  assert.deepEqual([me.displayName, me.profile, me.revealed, me.email, me.instanceAdmin], ['Alice B.', 'economiste', ['conflits'], 'alice@exemple.fr', false]);
-  assert.equal((await alice.ok<Me>('PATCH', '/me', { profile: null })).profile, null);
+  const me = await alice.ok<Me>('PATCH', '/me', { displayName: ' Alice B. ', revealed: ['conflits', 'conflits'] });
+  assert.deepEqual([me.displayName, me.revealed, me.email, me.instanceAdmin], ['Alice B.', ['conflits'], 'alice@exemple.fr', false]);
   await alice.refused('invalid', 'PATCH', '/me', { revealed: ['inconnu'] });
   await alice.refused('invalid', 'PATCH', '/me', { displayName: '' });
   // Ce qu'on ne sait pas changer est ignoré, jamais écrit.

@@ -3,9 +3,10 @@
 // avec un retour. Les cartes d'outils (`section.card`, que leur propre `toggle` affiche ou masque) sont logées ici : plus rien
 // ne flotte sur la maquette. Une carte qui s'ouvre d'ailleurs (raccourci, bouton de la vue) amène son groupe devant.
 //
-// Chaque groupe et chaque outil peut dépendre d'un module (`setModules`) : fermé par l'entreprise, il est absent ; seulement
-// hors du métier choisi, il se range derrière « Plus d'outils », au bout du rail, d'où il s'ouvre comme d'habitude. L'épingle lui
-// donne son propre bouton dans la barre ; la même épingle, dans la liste ou en tête de son panneau, l'en retire.
+// Chaque groupe et chaque outil peut dépendre d'un module (`setModules`) : fermé par l'entreprise, le projet ou le profil, il est
+// absent ; disponible sans être dans la barre, il se range derrière « Plus d'outils », au bout du rail, d'où il s'ouvre comme
+// d'habitude. L'épingle lui donne son propre bouton dans la barre ; la même épingle, dans la liste ou en tête de son panneau, l'en
+// retire.
 
 import { MODULES, type ModuleId } from '../platform/modules.ts';
 import { button, h } from './dom.ts';
@@ -58,7 +59,7 @@ export interface ShellGroup {
 
 interface Page { group: ShellGroup; plan: GroupPlan; el: HTMLElement; intro: HTMLElement | null; list: HTMLElement | null; rows: HTMLButtonElement[]; railButton: HTMLButtonElement }
 
-/** La page « Plus d'outils » : ce que le métier choisi ne montre pas d'emblée. */
+/** La page « Plus d'outils » : ce que le profil ne met pas dans la barre. */
 const MORE = 'plus';
 
 export class Shell {
@@ -118,10 +119,10 @@ export class Shell {
       this.pages.set(group.id, { group, plan: planGroup(group, EVERYTHING), el, intro, list, rows, railButton });
     }
     this.rail.append(this.pins);
-    this.moreButton = this.railButton(MORE, 'Plus d’outils', 'more', 'Les outils que votre métier ne montre pas d’emblée');
+    this.moreButton = this.railButton(MORE, 'Plus d’outils', 'more', 'Les outils à votre disposition qui ne sont pas dans la barre');
     this.moreButton.hidden = true;
     this.morePage = h('section', { class: 'dock-page', attrs: { 'aria-label': 'Plus d’outils', hidden: '' } },
-      h('p', { class: 'dock-intro', text: 'Ces outils ne font pas partie de votre métier, mais restent à votre disposition. L’épingle en garde un dans la barre ; cliquez-la de nouveau pour l’en retirer.' }), this.moreList);
+      h('p', { class: 'dock-intro', text: 'Ces outils sont à votre disposition, sans être dans la barre. L’épingle y garde celui que vous voulez ; cliquez-la de nouveau pour l’en retirer.' }), this.moreList);
     body.append(this.morePage);
     const hide = iconButton('close', 'Fermer le panneau', () => this.setVisible(false));
     hide.classList.add('quiet', 'dock-close');
@@ -234,7 +235,7 @@ export class Shell {
     return [...this.pages.values()].some(({ group, plan }) => (plan.pinned && group.module === module) || (group.tools ?? []).some((tool, i) => plan.tools[i] === 'pinned' && tool.module === module));
   }
 
-  /** Le module que l'épingle du panneau garde ou retire : celui de l'outil ouvert ou du contenu affiché, s'il n'est pas du métier. */
+  /** Le module que l'épingle du panneau garde ou retire : celui de l'outil ouvert ou du contenu affiché, s'il n'est pas dans la barre par son profil. */
   private pinTarget(): { module: ModuleId; name: string } | null {
     const page = this.pages.get(this.current);
     if (!page) return null;

@@ -8,8 +8,9 @@ import type { CompanyRef, CreatedInvitation, ProjectMember, ProjectRole, Project
 import { filesPanel } from './files.ts';
 import { emailField, form, inTurn, keepOpen, link, messageOf, need, needEmail } from './forms.ts';
 import { bytes, day } from './format.ts';
-import { MODULES } from './modules.ts';
+import { MODULES, resolveModules } from './modules.ts';
 import { PROJECT_ROLE_HINT, PROJECT_ROLE_LABEL, canManage, copyBox, heading, section, type Screen } from './screen.ts';
+import { limitsOf } from './session.ts';
 
 const canCreateIn = (company: CompanyRef) => !company.suspended && (company.role !== 'member' || company.memberProjects);
 export const placeName = (company: { kind?: string; name: string }): string => (company.kind === 'personal' ? 'Espace personnel' : company.name);
@@ -58,14 +59,14 @@ export async function projectScreen(screen: Screen, id: string, tab: string): Pr
   if (!project) return null;
   const company = screen.me.companies.find((item) => item.id === project.companyId);
   const base = `#/projet/${id}`;
-  const shown = canManage(project) ? ['fichiers', 'personnes', 'reglages'] : ['fichiers', 'personnes'];
-  const current = shown.includes(tab) ? tab : 'fichiers';
+  const { available } = resolveModules(limitsOf(company, project));
+  const shown = [...(available.has('fichiers') ? ['fichiers'] : []), 'personnes', ...(canManage(project) ? ['reglages'] : [])];
+  const current = shown.includes(tab) ? tab : shown[0];
   const labels: Record<string, string> = { fichiers: 'Fichiers', personnes: 'Personnes', reglages: 'Réglages' };
-  const chantierOff = [...(company?.modulesOff ?? []), ...project.modulesOff].includes('chantier');
   const content = current === 'fichiers' ? await filesPanel(screen, project) : current === 'personnes' ? await people(screen, project) : settings(screen, project, company);
   return [
     h('p', { class: 'cp-back' }, link('Projets', '#/')),
-    heading(project.name, `${company ? placeName(company) : project.companyName} · ${PROJECT_ROLE_LABEL[project.role]}`, ...(chantierOff ? [] : [link('Suivi de chantier', `chantier.html#/p/${id}`, 'button-link')])),
+    heading(project.name, `${company ? placeName(company) : project.companyName} · ${PROJECT_ROLE_LABEL[project.role]}`, ...(available.has('chantier') ? [link('Suivi de chantier', `chantier.html#/p/${id}`, 'button-link')] : [])),
     tabs({ label: 'Projet', current, tabs: shown.map((item) => ({ id: item, label: labels[item], href: item === 'fichiers' ? base : `${base}/${item}` })) }),
     ...content,
   ];

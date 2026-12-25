@@ -9,7 +9,7 @@ import { estimateInput, mayHaveWorked, textOnly } from '../src/ai.ts';
 import { openDatabase, type Db } from '../src/db.ts';
 import { checkTokens } from '../src/space.ts';
 import { sweep } from '../src/sweeper.ts';
-import { atEnd, companyOf, newProject, overlap, personalOf, sameAsUnknown, testConfig, testServer, type Person, type TestServer } from './helpers.ts';
+import { atEnd, companyOf, newProject, overlap, personalOf, restrict, sameAsUnknown, testConfig, testServer, type Person, type TestServer } from './helpers.ts';
 
 const QUESTION = 'question-tres-secrete', ANSWER = 'reponse-tres-secrete', KEY = 'cle-du-serveur-secrete';
 const messages = [{ role: 'user', content: QUESTION }];
@@ -133,6 +133,15 @@ test('qui a l’assistant : les membres de l’entreprise qui paie, si elle l’
   await closed({ projectId: tower });
   await ask(marie);
   assert.equal(fake.asked.length, 1);
+  // Par son profil, avec ou sans projet, et sa clé n'y change rien non plus ; ses collègues gardent l'assistant.
+  await alice.ok('PATCH', `/projects/${tower}`, { modulesOff: [] });
+  await restrict(alice, dupont, marie, 'assistant');
+  await closed({});
+  await closed({ companyId: dupont });
+  await closed({ projectId: tower });
+  assert.match((await marie.refused('module-off', 'POST', '/ai/chat', { messages })).error, /Votre profil/);
+  await ask(alice, { projectId: tower });
+  assert.equal(fake.asked.length, 2);
 });
 
 test('les limites : entreprise, projet, personne ; refusé avant d’appeler le fournisseur', async () => {

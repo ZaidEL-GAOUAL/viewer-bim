@@ -1,12 +1,12 @@
-// L'en-tête des trois pages (et des écrans de compte) : le nom, les pages, les actions de la page, « Mon métier », le thème et la
-// case du compte. Un seul composant, trois largeurs (components.css) : tout est visible sur un ordinateur ; en dessous de 1080 px,
-// les actions secondaires, le métier et le thème passent dans « Plus » ; sur un téléphone, les pages deviennent une liste.
+// L'en-tête des trois pages (et des écrans de compte) : le nom, les pages, les actions de la page, le thème et la case du compte. Un
+// seul composant, trois largeurs (components.css) : tout est visible sur un ordinateur ; en dessous de 1080 px, les actions
+// secondaires et le thème passent dans « Plus » ; sur un téléphone, les pages deviennent une liste.
 
-import { MODULES, PROFILES, type ModuleId, type ProfileId } from '../platform/modules.ts';
+import type { ModuleId } from '../platform/modules.ts';
 import { button, h } from './dom.ts';
-import { iconButton, icon } from './icons.ts';
-import { dialog, menu, type Menu, type MenuEntry } from './kit.ts';
-import { currentModules, currentProfile, onModulesChange, setProfile } from './modules.ts';
+import { iconButton } from './icons.ts';
+import { menu, type Menu, type MenuEntry } from './kit.ts';
+import { currentModules, onModulesChange } from './modules.ts';
 
 export type PageId = 'maquette' | 'etude' | 'chantier' | 'compte';
 
@@ -18,7 +18,7 @@ export interface HeaderAction {
   button?: HTMLButtonElement;
   /** L'action principale de la page : elle reste visible sur un téléphone. */
   primary?: boolean;
-  /** Le module de l'outil que l'action ouvre : fermé par l'entreprise, elle disparaît. */
+  /** Le module de l'outil que l'action ouvre : fermé, elle disparaît. */
   module?: ModuleId;
 }
 
@@ -61,15 +61,12 @@ export function pageHeader({ current, home, actions = [], more = [], title = [],
 
   let list = actions;
   const bar = h('div', { class: 'header-end' });
-  const trade = button('', () => tradeDialog(), { class: 'menu-trigger quiet header-trade header-fold' });
-  const tradeName = h('span', { class: 'menu-label' });
-  trade.append(icon('trade'), tradeName);
   const theme = themeButton(onTheme);
   theme.classList.add('header-fold');
   const slot = h('div', { class: 'header-account' }, account);
 
   const usable = (action: HeaderAction) => !action.module || currentModules().available.has(action.module);
-  const folded = () => getComputedStyle(trade).display === 'none';
+  const folded = () => getComputedStyle(theme).display === 'none';
   const moreMenu: Menu = menu({
     label: 'Plus', title: 'Plus d’actions', icon: 'more',
     items: () => (!folded() ? more : [
@@ -77,7 +74,6 @@ export function pageHeader({ current, home, actions = [], more = [], title = [],
         .map((action) => ({ label: action.label, disabled: action.button?.disabled, run: () => (action.button ? action.button.click() : action.run?.()) })),
       ...more,
       { heading: 'Affichage' },
-      { label: 'Mon métier…', summary: profileLabel() ?? 'Choisir les outils montrés d’abord', run: tradeDialog },
       { label: THEME_LABEL[storedTheme()], summary: 'Système, clair ou sombre, à tour de rôle', stay: true, run: () => { nextTheme(); theme.sync(); onTheme(); } },
     ]),
   });
@@ -92,15 +88,12 @@ export function pageHeader({ current, home, actions = [], more = [], title = [],
       if (action.module) element.dataset.module = action.module;
       return element;
     });
-    bar.replaceChildren(...buttons, moreMenu, trade, theme, ...tools, slot);
+    bar.replaceChildren(...buttons, moreMenu, theme, ...tools, slot);
   };
   const sync = () => {
     tabs.replaceChildren(...pages().map((page) => (page.id !== current
       ? h('a', { class: 'page-tab', text: page.label, title: page.summary, attrs: { href: page.href } })
       : h(home ? 'a' : 'span', { class: 'page-tab current', text: page.label, attrs: { 'aria-current': 'page', ...(home ? { href: home } : {}) } }))));
-    tradeName.textContent = profileLabel() ?? 'Mon métier';
-    trade.title = `Mon métier${profileLabel() ? ` : ${profileLabel()}` : ''} — choisir les outils montrés d’abord`;
-    trade.setAttribute('aria-label', profileLabel() ? `Mon métier : ${profileLabel()}` : 'Mon métier');
   };
   fill();
   sync();
@@ -118,32 +111,6 @@ export function pageHeader({ current, home, actions = [], more = [], title = [],
     },
     setAccount(element: HTMLElement | null) { slot.replaceChildren(...(element ? [element] : [])); },
   });
-}
-
-// ------------------------------------------------------------------ mon métier
-
-const profileLabel = (): string | null => PROFILES.find((item) => item.id === currentProfile())?.label ?? null;
-
-/** « Mon métier » : ce que la barre d'outils montre d'abord. Le choix prend effet tout de suite. */
-export function tradeDialog(): void {
-  const { available } = currentModules();
-  const chosen = currentProfile() ?? 'tout';
-  const rows = PROFILES.map((profile) => {
-    const input = h('input', { attrs: { type: 'radio', name: 'metier', value: profile.id } });
-    input.checked = profile.id === chosen;
-    input.addEventListener('change', () => setProfile(profile.id as ProfileId));
-    const shown: readonly string[] = profile.shown;
-    const every = [...available].every((id) => shown.includes(id));
-    const labels = MODULES.filter((module) => !module.required && module.id !== 'fichiers' && shown.includes(module.id) && available.has(module.id)).map((module) => module.label);
-    return h('label', { class: 'trade' }, input, h('span', {}, h('span', { class: 'trade-name', text: profile.label }), h('span', { class: 'trade-tools', text: every ? 'Tous les outils' : labels.join(', ') })));
-  });
-  const opened = dialog({
-    title: 'Mon métier',
-    text: 'La barre d’outils de la maquette montre d’abord ce qui sert à ce métier. Rien n’est retiré : le reste se trouve dans « Plus d’outils ».',
-    body: [h('fieldset', { class: 'trade-list' }, h('legend', { class: 'visually-hidden', text: 'Métier' }), ...rows)],
-    actions: [{ label: 'Terminé', primary: true }],
-  });
-  opened.querySelector<HTMLInputElement>('input:checked')?.focus();
 }
 
 // ------------------------------------------------------------------ thème

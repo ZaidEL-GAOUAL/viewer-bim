@@ -48,6 +48,11 @@ html, body { height: auto; min-height: 100%; overflow: auto; background: var(--b
 .cp-choices { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; max-height: 260px; margin: 0; padding: var(--space-2) var(--space-3); overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
 .cp-choice { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .cp-choice > span { min-width: 0; overflow-wrap: anywhere; }
+/* Les outils d'un profil : tous visibles, ce qu'ils font sous leur nom. */
+.cp-tools { flex: none; gap: var(--space-3); max-height: none; overflow: visible; }
+.cp-tools .cp-choice { flex-wrap: wrap; }
+.cp-tools .cp-choice > span { flex: 1 1 220px; }
+.cp-tools .cp-note { display: block; }
 
 .cp-toast { position: fixed; z-index: 20; right: var(--space-4); bottom: var(--space-4); left: var(--space-4); width: fit-content; max-width: 560px; margin: 0 auto; padding: var(--space-3) var(--space-4); border-radius: var(--radius-l); background: var(--text); box-shadow: var(--shadow); color: var(--panel); visibility: hidden; opacity: 0; transition: opacity 0.15s, visibility 0.15s; }
 .cp-toast.shown { visibility: visible; opacity: 1; }

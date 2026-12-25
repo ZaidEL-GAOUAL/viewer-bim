@@ -3,7 +3,7 @@
 // `code` une valeur de `ErrorCode`. Dates en ISO 8601 (UTC), tailles en octets, identifiants en UUID.
 // La liste des routes est en bas de ce fichier.
 
-import type { CompanyTypeId, ModuleId, ProfileId } from './modules.ts';
+import type { CompanyTypeId, ModuleId } from './modules.ts';
 
 export type ErrorCode =
   | 'invalid' // requête mal formée ou valeur refusée (400)
@@ -12,7 +12,7 @@ export type ErrorCode =
   | 'not-found' // absent, ou invisible pour cette personne (404)
   | 'conflict' // existe déjà, ou l'état a changé (409)
   | 'limit' // limite d'espace ou de jetons atteinte (402)
-  | 'module-off' // fonction désactivée par l'entreprise ou le projet (403)
+  | 'module-off' // fonction fermée par l'entreprise, le projet ou le profil de la personne (403)
   | 'rate' // trop de tentatives (429)
   | 'unavailable' // service extérieur injoignable : IA, stockage, e-mail (503)
   | 'internal'; // (500)
@@ -33,6 +33,9 @@ export interface Instance {
   ai: { available: boolean; provider: string; model: string };
 }
 
+/** Un profil d'entreprise : les outils montrés d'emblée, et ceux de « Plus d'outils ». Ce qui n'est dans aucune liste est fermé. */
+export interface Profile { id: string; name: string; shown: ModuleId[]; available: ModuleId[] }
+
 export interface CompanyRef {
   id: string;
   name: string;
@@ -45,6 +48,8 @@ export interface CompanyRef {
   /** Un membre simple peut-il créer un projet ? */
   memberProjects: boolean;
   suspended: boolean;
+  /** Le profil que l'entreprise a donné à la personne ; `null` : tout ce que l'entreprise permet. */
+  profile: Profile | null;
 }
 
 export interface Me {
@@ -52,7 +57,7 @@ export interface Me {
   email: string;
   displayName: string;
   instanceAdmin: boolean;
-  profile: ProfileId | null;
+  /** Les outils que la personne a épinglés dans sa barre. */
   revealed: ModuleId[];
   companies: CompanyRef[];
 }
@@ -62,7 +67,8 @@ export interface Member {
   email: string;
   displayName: string;
   role: CompanyRole;
-  profile: ProfileId | null;
+  profileId: string | null;
+  profileName: string | null;
   teams: string[];
   joinedAt: string;
   lastSeenAt: string | null;
@@ -72,6 +78,8 @@ export interface Invitation {
   id: string;
   email: string;
   role: CompanyRole | null;
+  profileId: string | null;
+  profileName: string | null;
   projectId: string | null;
   projectName: string | null;
   projectRole: ProjectRole | null;
@@ -91,6 +99,9 @@ export interface CreatedInvitation { invitation: Invitation; link: string | null
  * être validé par son administrateur.
  */
 export interface InvitationPreview { email: string; companyName: string | null; projectName: string | null; invitedBy: string; hasAccount: boolean | null }
+
+/** `people` : combien de personnes l'ont. */
+export interface CompanyProfile extends Profile { people: number }
 
 export interface Team {
   id: string;
@@ -181,7 +192,9 @@ export const ACTIVITY_LABELS = {
   'member.invite': 'Personne invitée',
   'member.join': 'Personne arrivée',
   'member.role': 'Rôle changé',
+  'member.profile': 'Profil attribué',
   'member.remove': 'Personne retirée',
+  'profile.change': 'Profil changé',
   'team.change': 'Équipe changée',
   'project.create': 'Projet créé',
   'project.update': 'Projet changé',
@@ -236,7 +249,7 @@ Routes (toutes sous /api ; corps et réponses en JSON sauf mention). Sans sessio
 GET    /health                                   { ok: true }
 GET    /instance                                 Instance
 POST   /auth/setup            { token, displayName, email, password, companyName, companyType }   → Me (session ouverte)
-POST   /auth/register         { displayName, email, companyName?, companyType?, profile? } → { status: 'confirm-email' | 'pending-approval' }
+POST   /auth/register         { displayName, email, companyName?, companyType? } → { status: 'confirm-email' | 'pending-approval' }
        (sans mot de passe : il se choisit depuis un lien, une fois l'adresse prouvée ou le compte validé)
 POST   /auth/confirm          { token, password }                             → Me (session ouverte)
 POST   /auth/login            { email, password }                             → Me
@@ -250,7 +263,8 @@ POST   /invitations/accept    { token, displayName?, password }               �
 
 Connecté :
 GET    /me                                       Me
-PATCH  /me                    { displayName?, profile?, revealed? }           → Me
+PATCH  /me                    { displayName?, revealed? }                     → Me
+       (le profil n'y est pas : c'est l'entreprise qui le donne)
 POST   /me/password           { current, next }                               → { ok: true } (ferme les autres sessions)
 POST   /me/sessions/close                                                     → { ok: true } (ferme les autres sessions)
 DELETE /me                    { password, deleteCompanies? }                  → { ok: true }
@@ -265,11 +279,16 @@ GET    /companies/:id                            CompanyDetail
 PATCH  /companies/:id         { name?, type?, modulesOff?, aiEnabled?, memberProjects?, limits?: { tokens?, storage? } } → CompanyDetail
 DELETE /companies/:id         { password }                                    → { ok: true }  (propriétaire)
 GET    /companies/:id/members                    Member[]
-PATCH  /companies/:id/members/:userId { role?, profile?, tokenLimit?, storageLimit? } → { ok: true }
+PATCH  /companies/:id/members/:userId { role?, profileId?, tokenLimit?, storageLimit? } → { ok: true }
 DELETE /companies/:id/members/:userId                                         → { ok: true }
 GET    /companies/:id/invitations                Invitation[]
-POST   /companies/:id/invitations { email, role?, projectId?, projectRole?, teamId?, profile? } → CreatedInvitation
+POST   /companies/:id/invitations { email, role?, projectId?, projectRole?, teamId?, profileId? } → CreatedInvitation
 DELETE /companies/:id/invitations/:invitationId                               → { ok: true }
+GET    /companies/:id/profiles                   CompanyProfile[]
+POST   /companies/:id/profiles { name, shown, available }                     → CompanyProfile
+PATCH  /profiles/:id          { name?, shown?, available? }                   → CompanyProfile  (listes entières)
+DELETE /profiles/:id                                                          → { ok: true }
+       (409 tant qu'une personne ou une invitation l'a)
 GET    /companies/:id/teams                      Team[]
 POST   /companies/:id/teams   { name }                                        → Team
 PATCH  /teams/:id             { name?, members?: string[], projects?: { projectId, role }[] } → Team  (listes entières)

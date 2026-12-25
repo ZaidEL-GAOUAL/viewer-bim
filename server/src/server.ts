@@ -20,6 +20,7 @@ import { openMailer, type Mailer } from './mail.ts';
 import { meRoutes } from './me.ts';
 import { migrate, waitForDatabase } from './migrate.ts';
 import { photoRoutes } from './photos.ts';
+import { profileRoutes } from './profiles.ts';
 import { projectRoutes } from './projects.ts';
 import { noStorage, openStorage } from './storage.ts';
 import { startSweeper } from './sweeper.ts';
@@ -41,7 +42,7 @@ export function createApp(services: Services): App {
 
   const signedIn: App = new Hono<Env>();
   signedIn.use(requireSession(services));
-  for (const routes of [meRoutes, companyRoutes, invitationRoutes, teamRoutes, activityRoutes, projectRoutes, fileRoutes, uploadRoutes, usageRoutes, aiRoutes, photoRoutes, chantierRoutes, instanceRoutes]) routes(signedIn, services);
+  for (const routes of [meRoutes, companyRoutes, invitationRoutes, profileRoutes, teamRoutes, activityRoutes, projectRoutes, fileRoutes, uploadRoutes, usageRoutes, aiRoutes, photoRoutes, chantierRoutes, instanceRoutes]) routes(signedIn, services);
   app.route('/api', signedIn);
   return app;
 }

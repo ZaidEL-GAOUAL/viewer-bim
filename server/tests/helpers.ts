@@ -12,7 +12,8 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after } from 'node:test';
 import pg from 'pg';
-import type { ApiError, CompanyDetail, CompanyRole, ApprovedUser, CreatedInvitation, InstanceUser, ErrorCode, Me, ProjectFileDetail, ProjectSummary, UploadTicket } from '../../src/platform/contract.ts';
+import type { ApiError, CompanyDetail, CompanyProfile, CompanyRole, ApprovedUser, CreatedInvitation, InstanceUser, ErrorCode, Me, ProjectFileDetail, ProjectSummary, UploadTicket } from '../../src/platform/contract.ts';
+import { MODULE_IDS, type ModuleId } from '../../src/platform/modules.ts';
 import { readConfig, type Config } from '../src/config.ts';
 import type { Db } from '../src/db.ts';
 import type { Log } from '../src/log.ts';
@@ -209,6 +210,12 @@ export const companyOf = (person: Person) => person.me.companies.find((company) 
 export const personalOf = (person: Person) => person.me.companies.find((company) => company.kind === 'personal')!.id;
 export const newProject = (person: Person, companyId: string, name: string) => person.ok<ProjectSummary>('POST', `/companies/${companyId}/projects`, { name });
 export const detail = (person: Person, companyId: string) => person.ok<CompanyDetail>('GET', `/companies/${companyId}`);
+/** Donne à cette personne un nouveau profil de l'entreprise, qui lui ferme ces modules et eux seuls. */
+export async function restrict(by: Person, companyId: string, person: Person, ...closed: ModuleId[]): Promise<CompanyProfile> {
+  const profile = await by.ok<CompanyProfile>('POST', `/companies/${companyId}/profiles`, { name: `Sans ${closed.join(', ')}`.slice(0, 80), shown: MODULE_IDS.filter((id) => !closed.includes(id)), available: [] });
+  await by.ok('PATCH', `/companies/${companyId}/members/${person.id}`, { profileId: profile.id });
+  return profile;
+}
 export const unknownId = () => globalThis.crypto.randomUUID();
 
 /** Dépose chaque partie sur son lien, comme le navigateur ; rend les codes de réponse. */
