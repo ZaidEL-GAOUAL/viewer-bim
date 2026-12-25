@@ -1,0 +1,307 @@
+// Entrer sur le serveur : inscription, confirmation, connexion, sessions, mots de passe, essais limités, requêtes d'un autre site.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ApiError, InstanceUser, Me, ProjectMember } from '../../src/platform/contract.ts';
+import { ipKey } from '../src/attempts.ts';
+import { ConfigError, readConfig } from '../src/config.ts';
+import { companyOf, newProject, PASSWORD, personalOf, testServer, tokenOf, unknownId } from './helpers.ts';
+
+const register = (email: string, more: object = {}) => ({ displayName: 'Nom', email, password: PASSWORD, ...more });
+
+test('première installation : le lien du journal crée l’administrateur, une seule fois', async () => {
+  const server = await testServer();
+  const before = await server.browser().ok<{ needsSetup: boolean; registration: string }>('GET', '/instance');
+  assert.deepEqual([before.needsSetup, before.registration], [true, 'approval']);
+  const stranger = server.browser();
+  await stranger.refused('not-found', 'POST', '/auth/setup', { token: 'A'.repeat(43), ...register('pirate@exemple.fr') });
+  const link = server.lines.find((line) => line.event === 'setup')!.details.link as string;
+  assert.match(link, /\/app\/compte\.html#installation=/);
+  // Le même formulaire envoyé deux fois ensemble : un seul administrateur.
+  const token = tokenOf(link);
+  const both = await Promise.all(['un@exemple.fr', 'deux@exemple.fr'].map((email) => server.browser().send('POST', '/auth/setup', { token, ...register(email), companyName: 'Agence', companyType: 'architecture' })));
+  assert.deepEqual(both.map((answer) => answer.status).sort(), [200, 404]);
+  const me = both.find((answer) => answer.status === 200)!.body as Me;
+  assert.equal(me.instanceAdmin, true);
+  assert.deepEqual(me.companies.map((company) => [company.kind, company.role, company.modulesOff]), [['company', 'owner', ['conflits']], ['personal', 'owner', []]]);
+  assert.equal((await server.browser().ok<{ needsSetup: boolean }>('GET', '/instance')).needsSetup, false);
+});
+
+test('validation par l’administrateur : rien avant, et il voit ce que le compte ouvrira', async () => {
+  const server = await testServer();
+  const alice = await server.person('Alice', 'Dupont');
+  const project = await newProject(alice, companyOf(alice), 'Tour A');
+  await alice.ok('POST', `/projects/${project.id}/members`, { email: 'paul@exemple.fr', role: 'guest' });
+
+  const paul = server.browser();
+  assert.deepEqual(await paul.ok('POST', '/auth/register', register('Paul@Exemple.fr', { displayName: 'Paul', companyName: 'Durand', companyType: 'corps-etat', profile: 'travaux' })), { status: 'pending-approval' });
+  // Mauvais mot de passe : la même réponse que pour une adresse inconnue ; bon mot de passe : l'attente est dite.
+  const wrong = await paul.refused('auth', 'POST', '/auth/login', { email: 'paul@exemple.fr', password: 'pas le bon du tout' });
+  assert.deepEqual(wrong, await paul.refused('auth', 'POST', '/auth/login', { email: 'inconnu@exemple.fr', password: 'pas le bon du tout' }));
+  const waiting = await paul.refused('forbidden', 'POST', '/auth/login', { email: 'paul@exemple.fr', password: PASSWORD });
+  assert.equal(waiting.error, 'Votre demande attend la validation de l’administrateur du serveur.');
+  assert.equal(paul.cookies.size, 0);
+
+  // Une deuxième demande avec la même adresse ne remplace pas le mot de passe de la première.
+  await server.browser().ok('POST', '/auth/register', { ...register('paul@exemple.fr'), password: 'celui d’un pirate bien long' });
+
+  const admin = await server.admin();
+  const user = (await admin.ok<InstanceUser[]>('GET', '/instance/users'))[0]!;
+  assert.deepEqual([user.email, user.status, user.companyName, user.waiting], ['paul@exemple.fr', 'pending', 'Durand', ['Tour A (Dupont)']]);
+  await alice.refused('forbidden', 'POST', `/instance/users/${user.id}/approve`);
+  await admin.ok('POST', `/instance/users/${user.id}/approve`);
+  await admin.refused('conflict', 'POST', `/instance/users/${user.id}/approve`);
+  const line = server.lines.find((item) => item.details.action === 'account.approve' && item.details.subject === 'paul@exemple.fr')!;
+  assert.deepEqual([line.event, line.details.actor], ['activity', 'admin@exemple.fr']);
+
+  await paul.refused('auth', 'POST', '/auth/login', { email: 'paul@exemple.fr', password: 'celui d’un pirate bien long' });
+  const me = await paul.ok<Me>('POST', '/auth/login', { email: 'paul@exemple.fr', password: PASSWORD });
+  assert.deepEqual([me.displayName, me.profile, me.companies.find((company) => company.kind === 'company')?.name], ['Paul', 'travaux', 'Durand']);
+  assert.deepEqual((await paul.ok<{ name: string; role: string }[]>('GET', '/projects')).map((item) => [item.name, item.role]), [['Tour A', 'guest']]);
+  const active = (await admin.ok<InstanceUser[]>('GET', '/instance/users')).find((item) => item.email === 'paul@exemple.fr')!;
+  assert.deepEqual([active.status, active.waiting], ['active', []]);
+});
+
+test('par e-mail : s’inscrire avec l’adresse d’un invité ne donne rien sans le lien', async () => {
+  const server = await testServer({ mail: 'works' });
+  const admin = await server.admin();
+  const project = await newProject(admin, companyOf(admin), 'Halle');
+  const added = await admin.ok<ProjectMember>('POST', `/projects/${project.id}/members`, { email: 'invite@exemple.fr', role: 'editor' });
+  assert.deepEqual([added.pending, added.displayName], [true, null]);
+
+  const thief = server.browser();
+  assert.deepEqual(await thief.ok('POST', '/auth/register', { ...register('invite@exemple.fr'), password: 'mot de passe du voleur' }), { status: 'confirm-email' });
+  const refused = await thief.refused('forbidden', 'POST', '/auth/login', { email: 'invite@exemple.fr', password: 'mot de passe du voleur' });
+  assert.match(refused.error, /Confirmez d’abord votre adresse/);
+  await thief.refused('auth', 'GET', '/projects');
+  assert.equal((await admin.ok<ProjectMember[]>('GET', `/projects/${project.id}/members`)).find((item) => item.email === 'invite@exemple.fr')!.pending, true);
+
+  // Le vrai destinataire s'inscrit à son tour. Son lien ouvre le compte avec son mot de passe, pas celui du voleur.
+  const guest = server.browser();
+  await guest.ok('POST', '/auth/register', register('invite@exemple.fr', { displayName: 'Invité' }));
+  const [first, second] = server.mails.filter((mail) => mail.to === 'invite@exemple.fr').map((mail) => tokenOf(mail.text));
+  await guest.ok('POST', '/auth/confirm', { token: second });
+  await guest.refused('not-found', 'POST', '/auth/confirm', { token: second });
+  await guest.refused('not-found', 'POST', '/auth/confirm', { token: first });
+  await thief.refused('auth', 'POST', '/auth/login', { email: 'invite@exemple.fr', password: 'mot de passe du voleur' });
+  await guest.ok('POST', '/auth/login', { email: 'invite@exemple.fr', password: PASSWORD });
+  assert.equal((await guest.ok<unknown[]>('GET', '/projects')).length, 1);
+});
+
+test('adresse connue ou inconnue : même réponse, même durée, à l’inscription, à la connexion et à l’oubli', async () => {
+  const server = await testServer({ mail: 'works' });
+  await server.admin();
+  const measure = async (path: string, body: object, times = 3) => {
+    const browser = server.browser();
+    let best = Infinity, answer;
+    for (let i = 0; i < times; i++) {
+      const start = performance.now();
+      answer = await browser.send('POST', path, body);
+      best = Math.min(best, performance.now() - start);
+    }
+    return { ms: best, answer: [answer!.status, answer!.body] };
+  };
+  for (const [path, more] of [['/auth/register', { displayName: 'X', password: PASSWORD }], ['/auth/forgot', {}], ['/auth/login', { password: 'pas le bon du tout' }]] as const) {
+    const known = await measure(path, { email: 'admin@exemple.fr', ...more });
+    const unknown = await measure(path, { email: `${path.length}-personne@exemple.fr`, ...more });
+    assert.deepEqual(known.answer, unknown.answer, path);
+    assert.ok(Math.abs(known.ms - unknown.ms) < 60, `${path} : ${known.ms} ms contre ${unknown.ms} ms`);
+    // Une durée plancher couvre ce qui diffère entre les deux chemins, quelle que soit la vitesse de la base.
+    if (path !== '/auth/login') assert.ok(Math.min(known.ms, unknown.ms) >= 249, `${path} : ${known.ms} ms, ${unknown.ms} ms`);
+  }
+  // Le propriétaire du compte, lui, est prévenu par e-mail.
+  assert.ok(server.mails.some((mail) => mail.to === 'admin@exemple.fr' && mail.subject === 'Vous avez déjà un compte'));
+});
+
+test('sur invitation seulement : l’inscription est fermée', async () => {
+  const server = await testServer({ env: { REGISTRATION: 'invite' } });
+  await server.browser().refused('forbidden', 'POST', '/auth/register', register('x@exemple.fr'));
+  assert.equal((await server.browser().ok<{ registration: string }>('GET', '/instance')).registration, 'invite');
+});
+
+test('dix essais par adresse, cinquante par adresse IP, puis 429', async () => {
+  const server = await testServer();
+  const admin = await server.admin();
+  const thief = server.browser();
+  const guess = () => thief.send<ApiError>('POST', '/auth/login', { email: 'admin@exemple.fr', password: 'pas le bon du tout' });
+  // Ensemble, pour que le compte ne puisse pas être pris de vitesse.
+  const answers = await Promise.all(Array.from({ length: 16 }, guess));
+  assert.ok(answers.filter((answer) => answer.status === 401).length <= 10);
+  assert.ok(answers.every((answer) => answer.status === 401 || answer.status === 429));
+  while ((await guess()).status !== 429);
+  // Le bon mot de passe aussi, et depuis une autre adresse IP : c'est le compte qui est protégé.
+  await server.browser().refused('rate', 'POST', '/auth/login', { email: 'admin@exemple.fr', password: PASSWORD });
+  assert.equal((await admin.send('GET', '/me')).status, 200);
+  await server.sql(`update auth.attempts set at = at - interval '16 minutes'`);
+  await server.browser().ok('POST', '/auth/login', { email: 'admin@exemple.fr', password: PASSWORD });
+
+  // Beaucoup de comptes depuis une même adresse. Celles qu'un client écrit lui-même dans l'en-tête ne comptent pas : la dernière fait foi.
+  const sprayer = server.browser();
+  await server.sql(`insert into auth.attempts (key) select $1 from generate_series(1, 50)`, [ipKey('password', sprayer.ip)]);
+  const answer = await sprayer.send<ApiError>('POST', '/auth/login', { email: 'autre@exemple.fr', password: 'x' }, { 'x-forwarded-for': `8.8.8.8, ${sprayer.ip}` });
+  assert.equal(answer.status, 429);
+});
+
+test('une connexion réussie ne compte pas : un bureau entier peut se connecter', async () => {
+  const server = await testServer();
+  await server.admin();
+  const browser = server.browser();
+  for (let i = 0; i < 12; i++) await browser.ok('POST', '/auth/login', { email: 'admin@exemple.fr', password: PASSWORD });
+});
+
+test('les adresses IP : IPv4 entière, IPv6 par réseau de 64 bits', () => {
+  assert.equal(ipKey('link', '::ffff:192.0.2.7'), 'link:ip:192.0.2.7');
+  assert.equal(ipKey('link', '2001:db8:0:12::1'), ipKey('link', '2001:0db8:0000:0012:ffff:1:2:3'));
+  assert.notEqual(ipKey('link', '2001:db8:0:12::1'), ipKey('link', '2001:db8:0:13::1'));
+});
+
+test('une demande qui vient d’un autre site est refusée, avec ou sans session', async () => {
+  const server = await testServer();
+  const admin = await server.admin();
+  const send = (headers: Record<string, string>) => admin.send<ApiError>('PATCH', '/me', { displayName: 'Piraté' }, headers);
+  for (const site of ['cross-site', 'same-site', 'none']) assert.equal((await send({ 'sec-fetch-site': site })).status, 403, site);
+  // Sans Sec-Fetch-Site (page en HTTP simple) : Origin décide.
+  const old = (origin?: string) => fetch(`${server.url}/api/auth/login`, {
+    method: 'POST', body: JSON.stringify({ email: 'admin@exemple.fr', password: PASSWORD }),
+    headers: { 'content-type': 'application/json', 'x-forwarded-host': 'bim.local:8080', 'x-forwarded-for': '203.0.113.200', ...(origin ? { origin } : {}) },
+  });
+  assert.equal((await old()).status, 403);
+  assert.equal((await old('http://pirate.example')).status, 403);
+  assert.equal((await old('null')).status, 403);
+  assert.equal((await old('http://bim.local:8080')).status, 200);
+  assert.equal((await admin.ok<Me>('GET', '/me')).displayName, 'Admin');
+  // Un formulaire d'un autre site ne sait pas envoyer du JSON sans demander la permission.
+  assert.equal((await admin.send('PATCH', '/me', { displayName: 'X' }, { 'content-type': 'text/plain' })).status, 400);
+});
+
+test('le cookie : illisible par les scripts, et lié au site en HTTPS', async () => {
+  const server = await testServer();
+  await server.admin();
+  const login = (headers: Record<string, string>) => server.browser().send('POST', '/auth/login', { email: 'admin@exemple.fr', password: PASSWORD }, headers);
+  const secure = (await login({})).headers.getSetCookie()[0]!;
+  assert.match(secure, /^__Host-session=/);
+  for (const attribute of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', 'Max-Age=2592000']) assert.ok(secure.includes(attribute), attribute);
+  const plain = (await login({ 'x-forwarded-proto': 'http' })).headers.getSetCookie()[0]!;
+  assert.match(plain, /^session=/);
+  assert.ok(plain.includes('HttpOnly') && !plain.includes('Secure'));
+});
+
+test('changer son mot de passe ferme les autres sessions, pas la sienne', async () => {
+  const server = await testServer();
+  const alice = await server.person('Alice');
+  const phone = server.browser();
+  await phone.ok('POST', '/auth/login', { email: alice.email, password: PASSWORD });
+  await alice.refused('auth', 'POST', '/me/password', { current: 'pas le bon', next: 'un nouveau mot de passe' });
+  await alice.refused('invalid', 'POST', '/me/password', { current: PASSWORD, next: 'court' });
+  await alice.refused('invalid', 'POST', '/me/password', { current: PASSWORD, next: 'aaaaaaaaaaaa' });
+  assert.equal((await phone.send('GET', '/me')).status, 200);
+  await alice.ok('POST', '/me/password', { current: PASSWORD, next: 'un nouveau mot de passe' });
+  assert.equal((await alice.send('GET', '/me')).status, 200);
+  await phone.refused('auth', 'GET', '/me');
+  await phone.refused('auth', 'POST', '/auth/login', { email: alice.email, password: PASSWORD });
+  await phone.ok('POST', '/auth/login', { email: alice.email, password: 'un nouveau mot de passe' });
+  await alice.ok('POST', '/me/sessions/close');
+  await phone.refused('auth', 'GET', '/me');
+});
+
+test('se déconnecter efface la session elle-même, pas seulement le cookie', async () => {
+  const server = await testServer();
+  const alice = await server.person('Alice');
+  const copy = new Map(alice.cookies);
+  await alice.ok('POST', '/auth/logout');
+  assert.equal(alice.cookies.size, 0);
+  alice.cookies = copy;
+  await alice.refused('auth', 'GET', '/me');
+  await server.browser().ok('POST', '/auth/logout');
+});
+
+test('une session expire, et se prolonge quand elle sert', async () => {
+  const server = await testServer();
+  const alice = await server.person('Alice');
+  await server.sql(`update auth.sessions set last_used_at = now() - interval '1 day', expires_at = now() + interval '1 day' where user_id = $1`, [alice.id]);
+  const answer = await alice.send('GET', '/me');
+  assert.equal(answer.headers.getSetCookie().length, 1);
+  const [session] = await server.sql<{ days: number }>(`select extract(day from expires_at - now())::int as days from auth.sessions where user_id = $1`, [alice.id]);
+  assert.ok(session!.days >= 29);
+  await server.sql(`update auth.sessions set expires_at = now() where user_id = $1`, [alice.id]);
+  await alice.refused('auth', 'GET', '/me');
+});
+
+test('mot de passe oublié : un lien d’une heure, une fois, qui ferme toutes les sessions', async () => {
+  const server = await testServer({ mail: 'works' });
+  const admin = await server.admin();
+  const browser = server.browser();
+  assert.deepEqual(await browser.ok('POST', '/auth/forgot', { email: 'admin@exemple.fr' }), { ok: true });
+  assert.deepEqual(await browser.ok('POST', '/auth/forgot', { email: 'personne@exemple.fr' }), { ok: true });
+  assert.equal(server.mails.length, 1);
+  const mail = server.mails[0]!;
+  assert.match(mail.text, /https:\/\/bim\.exemple\.fr\/app\/compte\.html#mot-de-passe=/);
+  const token = tokenOf(mail.text);
+  // Un mot de passe refusé ne gâche pas le lien.
+  await browser.refused('invalid', 'POST', '/auth/reset', { token, password: 'court' });
+  await browser.ok('POST', '/auth/reset', { token, password: 'un nouveau mot de passe' });
+  await browser.refused('not-found', 'POST', '/auth/reset', { token, password: 'encore un autre mot de passe' });
+  await admin.refused('auth', 'GET', '/me');
+  await browser.ok('POST', '/auth/login', { email: 'admin@exemple.fr', password: 'un nouveau mot de passe' });
+
+  await browser.ok('POST', '/auth/forgot', { email: 'admin@exemple.fr' });
+  await server.sql(`update auth.tokens set expires_at = now()`);
+  await browser.refused('not-found', 'POST', '/auth/reset', { token: tokenOf(server.mails[1]!.text), password: 'un nouveau mot de passe' });
+});
+
+test('l’hôte d’une requête ne change pas l’adresse des liens envoyés par e-mail', async () => {
+  const server = await testServer({ mail: 'works' });
+  await server.admin();
+  await server.browser().send('POST', '/auth/forgot', { email: 'admin@exemple.fr' }, { 'x-forwarded-host': 'pirate.example', host: 'pirate.example' });
+  assert.ok(server.mails[0]!.text.includes('https://bim.exemple.fr/'));
+  assert.ok(!server.mails[0]!.text.includes('pirate'));
+});
+
+test('le compte : nom, métier, outils affichés', async () => {
+  const server = await testServer();
+  const alice = await server.person('Alice');
+  const me = await alice.ok<Me>('PATCH', '/me', { displayName: ' Alice B. ', profile: 'economiste', revealed: ['conflits', 'conflits'] });
+  assert.deepEqual([me.displayName, me.profile, me.revealed, me.email, me.instanceAdmin], ['Alice B.', 'economiste', ['conflits'], 'alice@exemple.fr', false]);
+  assert.equal((await alice.ok<Me>('PATCH', '/me', { profile: null })).profile, null);
+  await alice.refused('invalid', 'PATCH', '/me', { revealed: ['inconnu'] });
+  await alice.refused('invalid', 'PATCH', '/me', { displayName: '' });
+  // Ce qu'on ne sait pas changer est ignoré, jamais écrit.
+  assert.equal((await alice.ok<Me>('PATCH', '/me', { instanceAdmin: true, email: 'autre@exemple.fr' })).instanceAdmin, false);
+});
+
+test('tout ce qui n’est pas ouvert demande une session, même une adresse qui n’existe pas', async () => {
+  const server = await testServer();
+  const id = unknownId();
+  for (const [method, path] of [['GET', '/me'], ['PATCH', '/me'], ['DELETE', '/me'], ['GET', '/projects'], ['POST', '/companies'], ['GET', `/companies/${id}`], ['GET', `/companies/${id}/activity.csv`], ['PATCH', `/teams/${id}`],
+    ['DELETE', `/projects/${id}`], ['GET', '/chantier/topics'], ['POST', '/chantier/push'], ['GET', '/instance/users'], ['PATCH', `/instance/companies/${id}`], ['GET', '/inconnue']] as const) {
+    await server.browser().refused('auth', method, path, method === 'GET' ? undefined : {});
+  }
+});
+
+test('le journal n’a ni mot de passe, ni jeton, ni cookie, ni paramètre d’adresse', async () => {
+  const server = await testServer({ mail: 'fails' });
+  const admin = await server.admin();
+  await admin.ok('GET', `/companies/${companyOf(admin)}/activity?action=sign-in`);
+  await admin.send('POST', '/auth/login', { email: 'admin@exemple.fr', password: PASSWORD });
+  await admin.send('POST', '/auth/forgot', { email: 'admin@exemple.fr' });
+  const lines = JSON.stringify(server.lines.filter((line) => line.event !== 'setup'));
+  assert.ok(lines.includes('/api/auth/login') && lines.includes(personalOf(admin)) === false);
+  for (const secret of [PASSWORD, ...admin.cookies.values(), 'action=sign-in', 'scrypt$']) assert.ok(!lines.includes(secret), secret);
+});
+
+test('les réglages contradictoires arrêtent le serveur avec une phrase claire', () => {
+  const base = { DATABASE_URL: 'postgres://u:p@h/b', API_DB_PASSWORD: 'x' };
+  const refuse = (env: Record<string, string>, pattern: RegExp) => assert.throws(() => readConfig(env), (error) => error instanceof ConfigError && pattern.test(error.message));
+  refuse({}, /DATABASE_URL/);
+  refuse({ DATABASE_URL: base.DATABASE_URL }, /API_DB_PASSWORD/);
+  refuse({ ...base, SMTP_URL: 'smtp://x' }, /PUBLIC_URL/);
+  refuse({ ...base, REGISTRATION: 'open' }, /SMTP_URL/);
+  refuse({ ...base, REGISTRATION: 'oui' }, /REGISTRATION/);
+  refuse({ ...base, PUBLIC_URL: 'bim.exemple.fr' }, /PUBLIC_URL/);
+  refuse({ ...base, DEFAULT_STORAGE_GB: 'beaucoup' }, /DEFAULT_STORAGE_GB/);
+  refuse({ ...base, API_DB_PASSWORD_FILE: '/nulle/part' }, /illisible/);
+  const config = readConfig({ PGHOST: 'db', PGUSER: 'viewer', PGPASSWORD: 'a/b@c', PGDATABASE: 'bim', API_DB_PASSWORD: 'd:e', SMTP_URL: 'smtp://x', PUBLIC_URL: 'https://bim.exemple.fr/', DEFAULT_PERSONAL_STORAGE_GB: '0,5' });
+  assert.deepEqual([config.registration, config.publicUrl, config.personalLimits], ['open', 'https://bim.exemple.fr', { tokens: 0, storage: 512 * 1024 ** 2 }]);
+  assert.equal(new URL(config.ownerUrl).password, 'a%2Fb%40c');
+  assert.equal(new URL(config.apiUrl).username, 'api');
+});
