@@ -118,6 +118,10 @@ export interface IdsMapping {
   predefinedTypeProperty?: string;
   /** Attribut IFC → propriété du viewer (`#nom` pour le nom affiché). */
   attributes?: Record<string, string>;
+  /** Propriété qui porte les matériaux, si l'appelant sait les vérifier ; sans elle, une facette matériau est listée comme non lue. */
+  materialProperty?: string;
+  /** Groupe qui porte les classifications (« groupe / système » = code), aux mêmes conditions. */
+  classificationProperty?: string;
 }
 
 /**
@@ -179,6 +183,15 @@ export function parseIds(xml: string, mapping: IdsMapping): { title: string; rul
         if (!set || !base) return null;
         property = `${set}${PATH_SEP}${base}`;
         if (node.attributes.dataType) unsupported.add(`« ${name} » : type de données (${node.attributes.dataType}) non vérifié`);
+      } else if (node.name === 'material' && mapping.materialProperty) {
+        property = mapping.materialProperty;
+      } else if (node.name === 'classification' && mapping.classificationProperty) {
+        const system = simple(child(node, 'system'), 'le système de classification');
+        if (!system) {
+          if (system === undefined) unsupported.add(`« ${name} » : classification demandée sans dire laquelle, non vérifiée`);
+          return null;
+        }
+        property = `${mapping.classificationProperty}${PATH_SEP}${system}`;
       } else {
         unsupported.add(`« ${name} » : facette « ${node.name} » non prise en charge`);
         return null;
