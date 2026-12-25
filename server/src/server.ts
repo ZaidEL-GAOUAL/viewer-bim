@@ -5,6 +5,7 @@ import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { activityRoutes } from './activity.ts';
+import { aiRoutes } from './ai.ts';
 import { authRoutes } from './auth.ts';
 import { chantierRoutes } from './chantier.ts';
 import { companyRoutes } from './companies.ts';
@@ -40,7 +41,7 @@ export function createApp(services: Services): App {
 
   const signedIn: App = new Hono<Env>();
   signedIn.use(requireSession(services));
-  for (const routes of [meRoutes, companyRoutes, invitationRoutes, teamRoutes, activityRoutes, projectRoutes, fileRoutes, uploadRoutes, usageRoutes, photoRoutes, chantierRoutes, instanceRoutes]) routes(signedIn, services);
+  for (const routes of [meRoutes, companyRoutes, invitationRoutes, teamRoutes, activityRoutes, projectRoutes, fileRoutes, uploadRoutes, usageRoutes, aiRoutes, photoRoutes, chantierRoutes, instanceRoutes]) routes(signedIn, services);
   app.route('/api', signedIn);
   return app;
 }
