@@ -164,6 +164,10 @@ export interface Comparable {
   items?: readonly Comparable[];
   /** La valeur est là mais ne peut pas être comparée : pourquoi. */
   opaque?: string;
+  /** Le type écrit dans l'IFC (« IFCLABEL ») ; `types` : ceux des bornes d'une plage ou des colonnes d'un tableau, `either` s'il suffit que l'un d'eux convienne. */
+  type?: string;
+  types?: readonly (string | undefined)[];
+  either?: true;
 }
 
 const TRUE_WORDS = new Set(['oui', 'vrai', 'true', 'yes', '.t.', 't']);

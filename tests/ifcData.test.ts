@@ -103,7 +103,7 @@ test('les propriétés de l’élément complètent et remplacent celles de son 
     'Autres / divers / Volume': 2500,
   });
   const [length, feet, volume, missing] = data.columns(['Autres / divers / Longueur', 'Autres / divers / En pieds', 'Autres / divers / Volume', 'Autres / rien']);
-  assert.deepEqual([length.codes[0], length.values], [1, [{ value: 5600, kind: 'length', si: 5.6 }]]);
+  assert.deepEqual([length.codes[0], length.values], [1, [{ value: 5600, type: 'IFCLENGTHMEASURE', kind: 'length', si: 5.6 }]]);
   assert.ok(Math.abs(feet.values[0].si! - 3.048) < 1e-12);
   assert.ok(Math.abs(volume.values[0].si! - 2.5) < 1e-12);
   assert.deepEqual([missing.codes[0], missing.values], [0, []]);
@@ -212,7 +212,7 @@ test('toute mesure dont l’unité est écrite est ramenée au système internat
   assert.deepEqual(read, [
     { value: 1.5, kind: 'power', si: 1500 }, { value: 20, kind: 'thermodynamictemperature', si: 293.15 }, { value: 2e-10, kind: 'thermaltransmittance', si: 0.2 },
     { value: 2.4, kind: 'massdensity', si: 2400 }, { value: 12, kind: 'mass', si: 12 }, { value: 5, kind: 'pressure' }, { value: 5 }, { value: 0.5 }, { value: '5' },
-  ]);
+  ].map((value, i) => ({ ...value, type: values[i].split('(')[0] })));
 });
 
 test('une propriété à plusieurs valeurs garde chacune d’elles ; un matériau, ses couches et leurs catégories ; un élément, la présence de ses jeux', async () => {
@@ -230,8 +230,8 @@ test('une propriété à plusieurs valeurs garde chacune d’elles ; un matéria
     const [column] = data.columns([path]);
     return [...column.codes].map((code) => (code ? column.values[code - 1] : undefined));
   };
-  assert.deepEqual(read('Jeu / Etat')[0], { value: 'NEW, A, B', items: [{ value: 'NEW' }, { value: 'A, B' }] });
-  assert.deepEqual(read('Jeu / Longueurs')[0]!.items, [{ value: 200, kind: 'length', si: 0.2 }, { value: 300, kind: 'length', si: 0.3 }]);
+  assert.deepEqual(read('Jeu / Etat')[0], { value: 'NEW, A, B', items: [{ value: 'NEW', type: 'IFCLABEL' }, { value: 'A, B', type: 'IFCLABEL' }] });
+  assert.deepEqual(read('Jeu / Longueurs')[0]!.items, [{ value: 200, type: 'IFCLENGTHMEASURE', kind: 'length', si: 0.2 }, { value: 300, type: 'IFCLENGTHMEASURE', kind: 'length', si: 0.3 }]);
   assert.equal(read('Matériaux')[0]!.value, 'C25/30');
   assert.deepEqual(read('Matériaux')[0]!.items!.map(({ value }) => value).sort(), ['C25/30', 'LoadBearing', 'Paroi', 'Porteur', 'concrete']);
   assert.deepEqual(read('Jeu / ').map((value) => value !== undefined), [true, false]);

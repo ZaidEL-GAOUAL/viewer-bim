@@ -69,6 +69,7 @@ test('an IDS with entity and property facets parses to the expected rules; unsup
     '« Murs coupe-feu » : facette « material » non prise en charge',
     '« Classées » : facette « classification » non prise en charge',
     '« Classées » : spécification non vérifiée, son applicabilité utilise ce que le viewer ne sait pas lire',
+    'version d’IFC prévue par les règles (IFC4) non comparée ici à celle du modèle : voir « Contrôle avant livraison »',
   ]);
   // The class matches whatever its case; the name comes from the element's label.
   const failures = checkRequirements(store(), rules, { keys: ['a', 'b', 'c', 'd'], label: (i) => store().labelOf(i) ?? '' });
@@ -187,5 +188,8 @@ test('un IDS sans restriction donne exactement les mêmes règles qu’avant', (
     applies: [{ property: 'Classe IFC', op: 'equals', value: 'IFCWALL' }, { property: 'Type prédéfini', op: 'equals', value: 'SOLIDWALL' }, { property: 'P / A', op: 'equals', value: '1' }],
     requirements: [{ property: 'P / L', value: '0.2', cardinality: 'optional' }],
   }]);
-  assert.deepEqual(unsupported, ['« Règle » : type de données (IFCLENGTHMEASURE) non vérifié']);
+  assert.deepEqual(unsupported, [
+    '« Règle » : type de données (IFCLENGTHMEASURE) non vérifié',
+    'version d’IFC prévue par les règles (IFC4) non comparée ici à celle du modèle : voir « Contrôle avant livraison »',
+  ]);
 });

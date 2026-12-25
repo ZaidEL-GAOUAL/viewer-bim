@@ -5,6 +5,7 @@
 // Ce qui ne peut pas être évalué (un motif hors syntaxe, une facette inconnue, une unité qui n'est pas dite) n'est jamais jugé : la
 // règle ou le verdict porte sa raison.
 
+import { isValueType, typeText } from '../ifc/dataTypes.ts';
 import { isPlainType, isTextType, measureKind, SI_SYMBOLS } from '../ifc/measures.ts';
 import { measure, sameText, sameValue, type Comparable } from './propertyNames.ts';
 import { fold } from './text.ts';
@@ -183,6 +184,27 @@ export function testValue(rule: ValueRule, found: Comparable, any = false): Valu
   if (undecided) return undecided;
   return same === 0 ? DIFFERENT : { verdict: 'unknown', why: 'propriété à plusieurs valeurs : certaines seulement conviennent' };
 }
+
+/** `found` : le ou les types écrits dans l'IFC, en clair. */
+export interface TypeVerdict {
+  verdict: 'same' | 'different' | 'unknown';
+  found?: string;
+  why?: string;
+}
+
+/**
+ * La valeur a-t-elle le type demandé (`dataType` d'un IDS) ? Le même nom exactement : une « longueur positive » n'est pas une
+ * « longueur ». Toutes les valeurs d'une liste ou d'une plage doivent l'avoir ; pour un tableau, une de ses deux colonnes suffit.
+ */
+export function testType(asked: string, found: Comparable): TypeVerdict {
+  const wanted = asked.toUpperCase(), types: readonly (string | undefined)[] = found.types ?? (found.items?.length ? found.items.map(({ type }) => type) : [found.type]);
+  const known = [...new Set(types.filter((type): type is string => type !== undefined))], written = known.length > 0 ? { found: known.map(typeText).join(' et ') } : {};
+  if (!isValueType(asked)) return { verdict: 'unknown', ...written, why: unknownType(asked) };
+  if (found.either ? known.includes(wanted) : types.every((type) => type === wanted)) return { verdict: 'same', ...written };
+  if (found.either ? known.length > 0 && !types.includes(undefined) : known.some((type) => type !== wanted)) return { verdict: 'different', ...written };
+  return { verdict: 'unknown', why: `l’IFC ne donne pas le type de cette valeur : rien ne dit si c’est celui demandé, ${typeText(asked)}` };
+}
+export const unknownType = (asked: string): string => `le type de donnée demandé, « ${asked} », n’est pas un type de valeur connu de l’IFC`;
 
 /** Un nom (de jeu, de propriété, de classe) répond-il à la règle ? Comme ailleurs dans le contrôle, un nom écrit en toutes lettres ne tient pas compte de la casse. */
 export function matchesName(rule: ValueRule, name: string): boolean {

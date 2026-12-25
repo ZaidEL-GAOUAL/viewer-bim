@@ -7,7 +7,8 @@ import { isMissing, matchesCondition, valueAt, type ElementIdentity, type RuleCo
 import { PATH_SEP, formatValue, type PropValue, type PropertyStore } from './metadata.ts';
 import { unitOf, type Comparable } from './propertyNames.ts';
 import { csvCell } from './text.ts';
-import { isNumeric, isOpen, matchesName, readRule, ruleText, testValue, type ValueRule, type ValueVerdict } from './valueRule.ts';
+import { isValueType } from '../ifc/dataTypes.ts';
+import { isNumeric, isOpen, matchesName, readRule, ruleText, testType, testValue, unknownType, type ValueRule, type ValueVerdict } from './valueRule.ts';
 import { child, parseXml, type XmlNode } from './xml.ts';
 import { patternWork } from './xsdPattern.ts';
 
@@ -35,6 +36,8 @@ interface Facet {
   names?: NameRule;
   /** Une valeur conforme suffit, parmi celles de l'élément (ses matériaux, ses classifications). */
   any?: true;
+  /** Le type que la valeur doit avoir dans l'IFC (« IFCLABEL »). Une propriété de la maquette n'en a pas. */
+  dataType?: string;
 }
 
 export interface Requirement extends Facet {
@@ -56,6 +59,8 @@ export interface RequirementRule {
   requirements: Requirement[];
   /** Combien d'éléments la règle doit concerner ; `max` à null : sans limite, à 0 : aucun ne doit exister. */
   occurs?: { min: number; max: number | null };
+  /** Les versions d'IFC pour lesquelles l'IDS a écrit la règle (« IFC2X3 », « IFC4X3_ADD2 ») ; rien s'il ne le dit pas. */
+  versions?: string[];
 }
 
 /** Un manquement : la règle (son rang), l'élément, la propriété, ce qui est requis et ce qui est en place. */
@@ -125,19 +130,26 @@ export interface FacetVerdict extends Omit<ValueVerdict, 'verdict'> {
   /** Vrai si l'élément porte au moins une des propriétés désignées. */
   present: boolean;
   unit?: boolean;
+  /** Seul le type de la valeur ne convient pas : celui qui est écrit. */
+  typed?: string;
   /** La valeur qui décide. */
   value?: Comparable;
 }
 
 /** Une facette sur un élément : les propriétés désignées qu'il porte, et leur valeur. */
-export function judgeFacet({ expected = {}, any }: Facet, { paths, sets }: Named, read: (path: string) => Comparable | undefined, hasSet: (set: string) => boolean): FacetVerdict {
+export function judgeFacet({ expected = {}, any, dataType }: Facet, { paths, sets }: Named, read: (path: string) => Comparable | undefined, hasSet: (set: string) => boolean): FacetVerdict {
   const found = paths.flatMap((path) => {
     const value = read(path);
-    return value && !isMissing(value.value) ? [{ path, value, ...testValue(expected, value, any) }] : [];
+    if (!value || isMissing(value.value)) return [];
+    const verdict: ValueVerdict & { typed?: string } = testValue(expected, value, any);
+    if (!dataType || verdict.verdict === 'different') return [{ path, value, ...verdict }];
+    const type = testType(dataType, value);
+    if (type.verdict === 'different') return [{ path, value, verdict: 'different' as const, typed: type.found }];
+    return [{ path, value, ...(type.verdict === 'unknown' ? { verdict: 'unknown' as const, why: type.why } : verdict) }];
   });
   if (found.length === 0) return { met: 'no', present: false };
-  const say = (item: (typeof found)[number], met: FacetVerdict['met']): FacetVerdict => ({ met, present: true, value: item.value, ...(item.verdict === 'unit' ? { unit: true } : {}), ...(item.why ? { why: item.why } : {}) });
-  const same = found.find(({ verdict }) => verdict === 'same'), different = found.find(({ verdict }) => verdict === 'different'), undecided = found.find(({ verdict }) => verdict === 'unit' || verdict === 'unknown');
+  const say = (item: (typeof found)[number], met: FacetVerdict['met']): FacetVerdict => ({ met, present: true, value: item.value, ...(item.verdict === 'unit' ? { unit: true } : {}), ...(item.why ? { why: item.why } : {}), ...(item.typed ? { typed: item.typed } : {}) });
+  const same = found.find(({ verdict }) => verdict === 'same'), different = found.find(({ verdict, typed }) => verdict === 'different' && !typed) ?? found.find(({ verdict }) => verdict === 'different'), undecided = found.find(({ verdict }) => verdict === 'unit' || verdict === 'unknown');
   if (any) return same ? say(same, 'yes') : undecided ? say(undecided, 'unknown') : say(found[0], 'no');
   if (different) return say(different, 'no');
   if (sets.some((set) => hasSet(set) && !found.some(({ path }) => path.startsWith(set + PATH_SEP)))) return { met: 'no', present: true };
@@ -270,9 +282,9 @@ const ATTRIBUTES = ['GlobalId', 'OwnerHistory', 'Name', 'Description', 'ObjectTy
   'UserDefinedOperationType', 'UserDefinedPartitioningType', 'ElevationWithFlooring', 'NumberOfRisers', 'NumberOfTreads', 'RiserHeight', 'TreadLength', 'NumberOfRiser', 'SteelGrade', 'NominalDiameter', 'NominalLength', 'CrossSectionArea', 'BarLength', 'AssemblyPlace'];
 
 /**
- * Ce que sait faire un appelant qui contrôle élément par élément : dire « non vérifié » pour l'un d'eux, connaître l'unité de chaque
- * mesure, compter les éléments d'une règle. Tout ce que l'IDS demande lui est alors rendu ; sans cela, ce qui ne se vérifie pas dans
- * les propriétés affichées est listé dans `unsupported`.
+ * Ce que sait faire un appelant qui contrôle élément par élément : dire « non vérifié » pour l'un d'eux, connaître l'unité et le type
+ * de chaque valeur, la version de l'IFC, compter les éléments d'une règle. Tout ce que l'IDS demande lui est alors rendu ; sans
+ * cela, ce qui ne se vérifie pas dans les propriétés affichées est listé dans `unsupported`.
  */
 export interface IdsScope {
   /** Les classes IFC connues ; `seen` : ses objets font partie de ceux que l'appelant contrôle. */
@@ -281,7 +293,7 @@ export interface IdsScope {
 
 /**
  * Lit un fichier IDS 1.0 : une règle par spécification. Les facettes entité, attribut et propriété sont reprises, noms et valeurs
- * donnés simplement ou par une restriction ; le reste (partOf, type de données, ce qui ne s'évalue pas) est listé dans
+ * donnés simplement ou par une restriction ; le reste (partOf, ce qui ne s'évalue pas) est listé dans
  * `unsupported`. Une spécification dont l'applicabilité ne peut pas être lue est écartée, listée et comptée dans `skipped`.
  */
 export function parseIds(xml: string, mapping: IdsMapping, scope?: IdsScope): { title: string; rules: RequirementRule[]; unsupported: string[]; skipped: number } {
@@ -289,10 +301,14 @@ export function parseIds(xml: string, mapping: IdsMapping, scope?: IdsScope): { 
   if (!root) throw new Error('Ce fichier n’est pas un IDS : l’élément <ids> manque.');
   const unsupported = new Set<string>();
   const rules: RequirementRule[] = [];
+  const announced = new Set<string>();
   let skipped = 0;
   const specifications = child(root, 'specifications')?.children.filter((node) => node.name === 'specification') ?? [];
   for (const [index, specification] of specifications.entries()) {
     const name = specification.attributes.name || `Spécification ${index + 1}`;
+    const versions = (specification.attributes.ifcVersion ?? '').toUpperCase().split(/\s+/).filter(Boolean);
+    versions.forEach((version) => announced.add(version));
+    if (scope && versions.length === 0) unsupported.add(`« ${name} » : la règle ne dit pas pour quelle version d’IFC elle est prévue ; elle est appliquée`);
     /** Une facette ne se lit pas : la raison remplace l'exigence, ou rejoint la liste. */
     class Unread extends Error {
       readonly property: string;
@@ -359,7 +375,6 @@ export function parseIds(xml: string, mapping: IdsMapping, scope?: IdsScope): { 
         const set = named(child(node, 'propertySet'), 'le jeu de propriétés'), base = named(child(node, 'baseName'), 'le nom de propriété');
         const property = `${ruleText(set)}${PATH_SEP}${ruleText(base)}`, { dataType } = node.attributes;
         const restricted = !set.simple || !base.simple, value = valued(child(node, 'value'), property, dataType, restricted);
-        if (dataType) unsupported.add(`« ${name} » : type de données (${dataType}) non vérifié`);
         return [{ property, ...(restricted ? { names: { set, name: base, ...(mapping.classificationProperty ? { except: mapping.classificationProperty } : {}) } } : {}), ...value, cardinality }];
       }
       if (node.name === 'material' && mapping.materialProperty) {
@@ -376,6 +391,14 @@ export function parseIds(xml: string, mapping: IdsMapping, scope?: IdsScope): { 
       }
       throw new Unread(node.name === 'partOf' ? 'Lien avec un autre objet (partOf)' : node.name, `facette « ${node.name} » non prise en charge`);
     };
+    /** La même, avec le type de donnée demandé : seul un appelant qui lit l'IFC peut le vérifier. */
+    const typedFacet = (node: XmlNode, applicability: boolean): Requirement[] => {
+      const found = facet(node, applicability), dataType = node.attributes.dataType?.trim().toUpperCase();
+      if (!dataType) return found;
+      if (!scope) unsupported.add(`« ${name} » : type de données (${node.attributes.dataType}) non vérifié`);
+      else if (!isValueType(dataType)) unsupported.add(`« ${name} » : ${unknownType(dataType)}`);
+      return scope ? found.map((item) => ({ ...item, dataType })) : found;
+    };
     const refuse = (error: unknown): Unread => {
       if (!(error instanceof Unread)) throw error;
       return error;
@@ -387,11 +410,11 @@ export function parseIds(xml: string, mapping: IdsMapping, scope?: IdsScope): { 
     let readable = true;
     for (const node of applicability?.children ?? []) {
       try {
-        for (const { property, value, expected, names, any, unverified } of facet(node, true)) {
+        for (const { property, value, expected, names, any, dataType, unverified } of typedFacet(node, true)) {
           if (unverified) throw new Unread(property, unverified);
           // Avec les unités, une condition simple sur une propriété se compare comme une exigence ; la classe reste comparée par son nom.
           const rule = expected ?? (names || scope && property !== mapping.classProperty && value === undefined ? {} : undefined);
-          applies.push({ property, op: value === undefined ? 'present' : 'equals', ...(value === undefined ? {} : { value }), ...(rule ? { expected: rule } : {}), ...(names ? { names } : {}), ...(any ? { any } : {}) });
+          applies.push({ property, op: value === undefined ? 'present' : 'equals', ...(value === undefined ? {} : { value }), ...(rule ? { expected: rule } : {}), ...(names ? { names } : {}), ...(any ? { any } : {}), ...(dataType ? { dataType } : {}) });
         }
       } catch (error) {
         list(refuse(error));
@@ -414,15 +437,16 @@ export function parseIds(xml: string, mapping: IdsMapping, scope?: IdsScope): { 
     // Aucun élément ne doit exister : la documentation d'IDS dit que les exigences sont alors ignorées.
     for (const node of scope && max === 0 ? [] : child(specification, 'requirements')?.children ?? []) {
       try {
-        requirements.push(...facet(node, false));
+        requirements.push(...typedFacet(node, false));
       } catch (error) {
         const { property, message } = refuse(error);
         if (scope) requirements.push({ property: property || node.name, cardinality: 'required', unverified: message });
         else list(error as Unread);
       }
     }
-    if (requirements.length > 0 || scope && occurs) rules.push({ name, applies, requirements, ...(scope && occurs ? { occurs } : {}) });
+    if (requirements.length > 0 || scope && occurs) rules.push({ name, applies, requirements, ...(scope && occurs ? { occurs } : {}), ...(scope && versions.length > 0 ? { versions } : {}) });
   }
+  if (!scope && announced.size > 0) unsupported.add(`version d’IFC prévue par les règles (${[...announced].join(', ')}) non comparée ici à celle du modèle : voir « Contrôle avant livraison »`);
   return { title: child(child(root, 'info'), 'title')?.text.trim() ?? '', rules, unsupported: [...unsupported], skipped };
 }
 
