@@ -195,7 +195,7 @@ the project or the person's profile closes them.
 
 ## Design system
 
-The current direction is kept: Barlow, blueprint blue, the title-block status line, light and dark.
+The direction written here first (Barlow, blueprint blue, title-block status line) was replaced after the owner's review: see `docs/design.md`.
 
 - Tokens for colour, type (6 sizes instead of 16), spacing (4 px grid), radius (3 instead of 13), heights.
 - One set of components used by the three pages, the account screens and the landing page: button, field,

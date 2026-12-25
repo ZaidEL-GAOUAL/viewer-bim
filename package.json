@@ -19,7 +19,6 @@
   },
   "dependencies": {
     "@fontsource-variable/public-sans": "6.0.0",
-    "@fontsource/barlow": "5.2.8",
     "@supabase/supabase-js": "2.119.0",
     "cesium": "^1.146.0",
     "jspdf": "4.2.1",
