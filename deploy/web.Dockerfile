@@ -6,6 +6,8 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 # Le site public se construit sans cela : l'écran des comptes n'existe que sur une installation avec serveur.
 ENV VITE_PLATFORM=1
+# Les adresses du site public (.env.production) n'ont rien à faire ici : tout passe par l'API de ce serveur.
+ENV VITE_ASSISTANT_URL= VITE_SUPABASE_URL= VITE_SUPABASE_KEY=
 RUN npm run build:platform
 
 FROM caddy:2-alpine

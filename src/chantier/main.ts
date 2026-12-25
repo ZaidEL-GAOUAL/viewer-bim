@@ -25,7 +25,7 @@ void (async () => {
   // Une installation avec serveur : le compte est celui de toute l'application.
   if (import.meta.env.VITE_PLATFORM === '1') {
     const { connectAccount } = await import('../platform/header.ts');
-    connectAccount(page.header, { onSignOut: () => page.signOut(), onAccount: () => void store.rejoin().catch((error: unknown) => page.toast(error instanceof Error ? error.message : String(error), true)) });
+    connectAccount(page.header, { onSignOut: () => page.signOut(), onAccount: () => void store.rejoin().catch((error: unknown) => { if (!store.held) page.toast(error instanceof Error ? error.message : String(error), true); }) });
   }
   // Demander un stockage durable (sinon le navigateur peut effacer un site peu utilisé, surtout sur iPhone).
   void navigator.storage?.persist?.().catch(() => false);

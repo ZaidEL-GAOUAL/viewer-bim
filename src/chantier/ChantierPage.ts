@@ -689,7 +689,7 @@ export class ChantierPage {
     if (hasPlatform()) {
       return [
         h('h1', { text: 'Cet appareil' }),
-        h('p', { class: store.held ? 'ch-note warning' : 'ch-hint', text: store.held ?? (store.account ? `Connecté avec ${store.account.email}. Vos observations sont gardées sur cet appareil et envoyées au serveur.` : 'Sans compte, vos observations restent sur cet appareil. Connecté, vous les retrouvez ailleurs et les partagez avec votre équipe.') }),
+        h('p', { class: 'ch-hint', text: store.held ? 'Pour envoyer ces modifications, déconnectez-vous puis connectez-vous avec cet autre compte. Pour travailler ici avec le vôtre, effacez les données de cet appareil : elles seront perdues.' : (store.account ? `Connecté avec ${store.account.email}. Vos observations sont gardées sur cet appareil et envoyées au serveur.` : 'Sans compte, vos observations restent sur cet appareil. Connecté, vous les retrouvez ailleurs et les partagez avec votre équipe.') }),
         h('div', { class: 'ch-row' },
           store.account || store.held ? h('a', { class: 'button-link', text: 'Mon compte', attrs: { href: 'compte.html#/compte' } }) : h('a', { class: 'button-link primary', text: 'Se connecter', attrs: { href: 'compte.html?retour=chantier.html#connexion' } }),
           button('Effacer les données de cet appareil', () => void this.clearDevice())),
