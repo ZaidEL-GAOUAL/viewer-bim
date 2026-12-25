@@ -22,3 +22,5 @@ output/
 sauvegardes/
 server/node_modules
 .superpowers/
+deploy/certificats/*
+!deploy/certificats/LISEZ-MOI.md

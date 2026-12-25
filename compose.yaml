@@ -1,0 +1,162 @@
+# Viewer BIM chez soi : « docker compose up -d », puis http://localhost
+# Le lien pour créer le premier administrateur est dans le journal : docker compose logs api
+#
+# Aucun réglage n'est obligatoire. Pour un nom de domaine, des e-mails ou l'assistant IA, copier .env.example en .env.
+# Guide complet : docs/installation.md
+
+name: viewer-bim
+
+services:
+  # La seule porte d'entrée : la page d'accueil (/), l'application (/app/), l'API (/api/) et les fichiers (liens signés).
+  web:
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    environment:
+      # Sans DOMAIN, une adresse qui n'existe pas : seul http://localhost répond.
+      SITE_ADDRESS: ${DOMAIN:-http://sans-domaine.invalid}
+      SITE_URL: ${DOMAIN:+https://}${DOMAIN:-http://localhost}
+      DOMAIN: ${DOMAIN:-}
+      # « auto » : certificat public gratuit ; « interne » : certificat fait par ce serveur ; « fichier » : le vôtre, dans deploy/certificats/.
+      HTTPS: ${HTTPS:-auto}
+      S3_BUCKET: ${S3_BUCKET:-viewer-bim}
+      S3_UPSTREAM: ${S3_UPSTREAM:-storage:8333}
+      INDEXATION: ${INDEXATION:-oui}
+      EDITEUR: ${EDITEUR:-}
+      EDITEUR_ADRESSE: ${EDITEUR_ADRESSE:-}
+      EDITEUR_CONTACT: ${EDITEUR_CONTACT:-}
+      EDITEUR_DIRECTEUR: ${EDITEUR_DIRECTEUR:-}
+      HEBERGEUR: ${HEBERGEUR:-}
+    volumes:
+      - certificats:/data
+      - ./deploy/certificats:/certificats:ro
+    networks: [devant, fichiers]
+    depends_on:
+      api:
+        condition: service_healthy
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2020/sante"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+
+  # Comptes, entreprises, projets, droits, consommation.
+  api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      DOMAIN: ${DOMAIN:-}
+      TRUST_PROXY: "1"
+      DATABASE_URL: ${DATABASE_URL:-}
+      PGHOST: db
+      PGDATABASE: viewer
+      PGUSER: viewer
+      PGPASSWORD_FILE: /secrets/base
+      API_DB_PASSWORD_FILE: /secrets/base_api
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://storage:8333}
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-viewer-bim}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_ACCESS_KEY_FILE: /secrets/stockage_cle
+      S3_SECRET_KEY_FILE: /secrets/stockage_secret
+      REGISTRATION: ${REGISTRATION:-}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      AI_URL: ${AI_URL:-}
+      AI_KEY: ${AI_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_NAME: ${AI_NAME:-}
+      DEFAULT_TOKENS_MONTH: ${DEFAULT_TOKENS_MONTH:-500000}
+      DEFAULT_STORAGE_GB: ${DEFAULT_STORAGE_GB:-5}
+      DEFAULT_PERSONAL_STORAGE_GB: ${DEFAULT_PERSONAL_STORAGE_GB:-1}
+      MAX_FILE_GB: ${MAX_FILE_GB:-2}
+    volumes:
+      - secrets:/secrets:ro
+      - ${BACKUP_DIR:-./sauvegardes}:/sauvegardes
+    networks: [devant, donnees, fichiers]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      storage:
+        condition: service_started
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Base de données : jamais joignable de l'extérieur.
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: viewer
+      POSTGRES_USER: viewer
+      POSTGRES_PASSWORD_FILE: /secrets/base
+    volumes:
+      - base:/var/lib/postgresql
+      - secrets:/secrets:ro
+    networks: [donnees]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    shm_size: 128mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U viewer -d viewer"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 60s
+
+  # Stockage des fichiers, compatible S3 (SeaweedFS, licence Apache 2.0) : jamais joignable directement de l'extérieur.
+  storage:
+    image: chrislusf/seaweedfs:4.59
+    restart: unless-stopped
+    command: >-
+      mini -dir=/data -ip=storage -ip.bind=0.0.0.0 -s3.config=/secrets/stockage.json
+      -bucket=${S3_BUCKET:-viewer-bim} -admin.ui=false -webdav=false -s3.autoCreateBucket=false
+    volumes:
+      - fichiers:/data
+      - secrets:/secrets:ro
+    networks: [fichiers]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  # Au premier démarrage : crée les mots de passe internes et les garde dans un volume. Ne remplace jamais ceux qui existent.
+  init:
+    image: postgres:18-alpine
+    entrypoint: ["/bin/sh", "/init.sh"]
+    environment:
+      S3_BUCKET: ${S3_BUCKET:-viewer-bim}
+    volumes:
+      - secrets:/secrets
+      - ./deploy/init.sh:/init.sh:ro
+    network_mode: none
+
+networks:
+  devant:
+  donnees:
+    internal: true
+  fichiers:
+    internal: true
+
+volumes:
+  base:
+  fichiers:
+  certificats:
+  secrets:

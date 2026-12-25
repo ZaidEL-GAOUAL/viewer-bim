@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Confidentialité · Viewer BIM</title>
+  <meta name="description" content="Ce qui reste sur votre poste, ce qui est enregistré sur le serveur, et pour combien de temps.">
+  <link rel="canonical" href="{{env "SITE_URL"}}/confidentialite">
+  <link rel="icon" href="/images/icone.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="evitement" href="#contenu">Aller au contenu</a>
+  <header class="entete">
+    <a class="marque" href="/"><img src="/images/icone.svg" alt="" width="26" height="26">Viewer BIM</a>
+    <div class="entete-actions"><a class="bouton" href="/app/">Ouvrir une maquette</a></div>
+  </header>
+  <main id="contenu"><section class="texte">
+    <h1>Confidentialité</h1>
+    <h2>Sans compte</h2>
+    <p>Les fichiers que vous ouvrez sont lus par votre navigateur et ne sont pas envoyés au serveur. Vos réglages d’affichage sont gardés sur votre appareil. Ce site n’utilise ni publicité ni mesure d’audience.</p>
+    <h2>Avec un compte</h2>
+    <p>Le serveur enregistre :</p>
+    <ul>
+      <li>votre nom, votre adresse e-mail et une empreinte de votre mot de passe, jamais le mot de passe lui-même ;</li>
+      <li>vos entreprises, équipes, projets et rôles ;</li>
+      <li>les fichiers que vous choisissez d’enregistrer dans un projet, et les observations du suivi de chantier ;</li>
+      <li>l’historique des actions sur les projets, visible par les administrateurs de l’entreprise pendant 12 mois ;</li>
+      <li>le nombre de jetons utilisés par l’assistant IA, jamais le texte des questions.</li>
+    </ul>
+    <p>Un fichier supprimé reste 30 jours dans la corbeille, puis il est effacé. Un seul cookie est posé : il garde votre session ouverte.</p>
+    <h2>Services extérieurs</h2>
+    <ul>
+      <li>Les cartes et le relief viennent de services publics de cartographie, qui voient l’adresse IP de votre connexion quand vous les affichez.</li>
+      <li>À la première ouverture d’un IFC en 3D, le convertisseur est téléchargé depuis le site de ses auteurs. Votre fichier, lui, ne part pas.</li>
+      <li>L’assistant IA transmet votre question, et les propriétés de la maquette dont il a besoin pour y répondre, au fournisseur choisi par l’administrateur du serveur.</li>
+    </ul>
+    <h2>Vos droits</h2>
+    <p>Vous pouvez corriger ou supprimer votre compte depuis « Mon compte ». Les projets d’une entreprise lui appartiennent et y restent. {{if env "EDITEUR_CONTACT"}}Pour toute demande : {{env "EDITEUR_CONTACT" | html}}.{{else}}Pour toute demande, adressez-vous à l’administrateur de ce serveur.{{end}}</p>
+  </section></main>
+  <footer class="pied"><span>Viewer BIM</span><nav aria-label="Informations"><a href="/mentions-legales">Mentions légales</a><a href="/confidentialite">Confidentialité</a><a href="/app/licences/">Licences des composants</a></nav></footer>
+</body>
+</html>

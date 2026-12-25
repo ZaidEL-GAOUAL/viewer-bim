@@ -1,0 +1,14 @@
+.git
+.claude
+.superpowers
+**/node_modules
+dist
+output
+sauvegardes
+.env
+deploy/certificats
+revit/target
+revit/samples
+tests
+pipeline
+docs

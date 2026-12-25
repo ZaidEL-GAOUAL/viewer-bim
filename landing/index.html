@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Viewer BIM : contrôler un IFC face à son fichier Revit, dans le navigateur</title>
+  <meta name="description" content="Ouvrez une maquette Revit ou IFC dans le navigateur, sans installation. Voyez les propriétés absentes de la maquette ou perdues à l’export IFC, et sortez un rapport daté à joindre à votre livraison.">
+  {{if eq (env "INDEXATION") "non"}}<meta name="robots" content="noindex">{{end}}
+  <link rel="canonical" href="{{env "SITE_URL"}}/">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#2647c8">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:site_name" content="Viewer BIM">
+  <meta property="og:title" content="Avant d’envoyer l’IFC, voyez ce qu’il y manque">
+  <meta property="og:description" content="Le fichier Revit d’un côté, son export IFC de l’autre : les valeurs absentes, les valeurs perdues, et un rapport daté.">
+  <meta property="og:url" content="{{env "SITE_URL"}}/">
+  <meta property="og:image" content="{{env "SITE_URL"}}/images/partage.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/images/icone.svg" type="image/svg+xml">
+  <link rel="preload" href="/polices/barlow-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "Viewer BIM",
+        "url": "{{env "SITE_URL"}}/",
+        "applicationCategory": "DesignApplication",
+        "operatingSystem": "Navigateur web récent",
+        "inLanguage": "fr",
+        "description": "Visionneuse de maquettes Revit et IFC dans le navigateur, avec contrôle des propriétés avant livraison, comparaison, quantités et suivi de chantier.",
+        "featureList": ["Lecture des fichiers Revit et IFC", "Contrôle de livraison Revit et IFC", "Vérification d’un fichier IDS", "Comparaison de deux versions", "Quantités vers Excel", "Suivi de chantier et export BCF"]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          { "@type": "Question", "name": "Faut-il Revit pour ouvrir un fichier .rvt ?", "acceptedAnswer": { "@type": "Answer", "text": "Non. Le fichier est lu directement dans le navigateur, sans Revit et sans compte Autodesk. Il n’est jamais modifié." } },
+          { "@type": "Question", "name": "Mes maquettes sont-elles envoyées sur un serveur ?", "acceptedAnswer": { "@type": "Answer", "text": "Ouvrir et contrôler un fichier se fait sur votre poste : rien n’est envoyé. Un fichier part sur le serveur seulement si vous choisissez de l’enregistrer dans un projet." } },
+          { "@type": "Question", "name": "Comment savoir si une propriété manque dans Revit ou s’est perdue à l’export IFC ?", "acceptedAnswer": { "@type": "Answer", "text": "Ouvrez le fichier Revit, puis son export IFC. Le contrôle rapproche les éléments par leur identifiant IFC et dit, pour chaque valeur demandée, si elle est absente ou vide dans Revit, présente dans Revit mais absente de l’IFC, ou différente entre les deux." } },
+          { "@type": "Question", "name": "Peut-on contrôler un IFC seul ?", "acceptedAnswer": { "@type": "Answer", "text": "Oui. Le contrôle vérifie alors ce que contient l’IFC : valeurs demandées, identifiants en double, éléments sans niveau et classes génériques." } }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="evitement" href="#contenu">Aller au contenu</a>
+  <header class="entete">
+    <a class="marque" href="/"><img src="/images/icone.svg" alt="" width="26" height="26">Viewer BIM</a>
+    <nav aria-label="Principale">
+      <a href="#controle">Le contrôle</a>
+      <a href="#fonctions">Fonctions</a>
+      <a href="#metiers">Par métier</a>
+      <a href="#entreprise">En entreprise</a>
+    </nav>
+    <div class="entete-actions">
+      <a href="/app/compte.html">Se connecter</a>
+      <a class="bouton" href="/app/compte.html#inscription">Créer un compte</a>
+    </div>
+  </header>
+
+  <main id="contenu">
+    <section class="ouverture">
+      <div class="ouverture-texte">
+        <h1>Avant d’envoyer l’IFC, voyez ce qu’il y manque.</h1>
+        <p class="chapeau">Ouvrez le fichier Revit et son export IFC dans le navigateur. Pour chaque valeur demandée, vous savez si elle est à remplir dans la maquette ou si elle s’est perdue à l’export.</p>
+        <p class="actions">
+          <a class="bouton grand" href="/app/">Ouvrir une maquette</a>
+          <a class="bouton grand discret" href="/app/compte.html#inscription">Créer un compte</a>
+        </p>
+        <p class="note">Rien à installer. Pas de compte pour ouvrir un fichier. Il reste sur votre poste tant que vous ne l’enregistrez pas dans un projet.</p>
+      </div>
+
+      <figure class="planche">
+        <div class="planche-table" role="region" aria-label="Exemple de contrôle" tabindex="0">
+          <table>
+            <thead><tr><th scope="col">Valeur demandée</th><th scope="col">Dans Revit</th><th scope="col">Dans l’IFC</th><th scope="col">Résultat</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Résistance au feu</th><td>REI 120</td><td>REI 120</td><td><span class="etat ok">Conforme</span></td></tr>
+              <tr><th scope="row">Mur extérieur</th><td>Extérieur</td><td class="vide">aucune valeur</td><td><span class="etat perdu">Perdue à l’export</span></td></tr>
+              <tr><th scope="row">Repère de porte</th><td class="vide">absent ou vide</td><td class="vide">aucune valeur</td><td><span class="etat manque">À remplir dans Revit</span></td></tr>
+              <tr><th scope="row">Épaisseur</th><td>0,20 m</td><td>200 mm</td><td><span class="etat ok">Conforme</span></td></tr>
+              <tr><th scope="row">Élément</th><td>présent</td><td class="vide">absent</td><td><span class="etat perdu">Non exporté</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <figcaption class="cartouche"><span>Exemple de lecture</span><span>Contrôle de livraison</span><span>Revit et IFC</span></figcaption>
+      </figure>
+    </section>
+
+    <section id="controle" class="bloc">
+      <h2>Un contrôle en trois gestes</h2>
+      <ol class="etapes">
+        <li><h3>Ouvrez la maquette</h3><p>Déposez le fichier <strong>.rvt</strong> dans la page, puis son export <strong>.ifc</strong>. Un IFC seul se contrôle aussi.</p></li>
+        <li><h3>Choisissez les exigences</h3><p>Un fichier IDS, la liste de votre cahier des charges, ou la liste de départ fournie, à adapter.</p></li>
+        <li><h3>Envoyez le rapport</h3><p>Un PDF daté avec les noms des fichiers, la version utilisée, une image de la maquette et les écarts. Un tableau Excel donne le détail, élément par élément.</p></li>
+      </ol>
+      <!-- captures:controle -->
+      <p class="precision">Le contrôle décrit ce qu’il observe. Il n’affirme pas la cause d’un écart, et il dit ce qu’il n’a pas pu vérifier.</p>
+    </section>
+
+    <section id="fonctions" class="bloc">
+      <h2>Ce que vous pouvez faire avec une maquette</h2>
+      <div class="fonctions">
+        <div><h3>Ouvrir Revit, IFC, GLB et USD</h3><p>Les fichiers <strong>.rvt</strong> et <strong>.rfa</strong> se lisent sans Revit. Coupes, mesures, vues, couleurs par propriété.</p></div>
+        <div><h3>Réunir et comparer</h3><p>Plusieurs maquettes dans la même vue. Ce qui a été ajouté, supprimé ou modifié entre deux versions. Les éléments qui se croisent.</p></div>
+        <div><h3>Sortir les quantités</h3><p>Longueurs, surfaces et volumes par niveau et par type, dans un fichier Excel prêt à trier.</p></div>
+        <div><h3>Suivre le chantier</h3><p>Observations placées dans la maquette, photos, plans, échéances. Échange avec les autres logiciels au format BCF.</p></div>
+        <div><h3>Dérouler le planning</h3><p>Reliez les éléments aux tâches et voyez l’avancement semaine après semaine.</p></div>
+        <div><h3>Imprimer et étudier le site</h3><p>PDF à l’échelle, lignes de coupe en DXF. Implantation sur le terrain, bâtiments voisins, ombres.</p></div>
+      </div>
+      <!-- captures:fonctions -->
+    </section>
+
+    <section id="metiers" class="bloc">
+      <h2>Chacun voit d’abord ses outils</h2>
+      <p class="intro">Choisissez votre métier : les outils utiles passent devant, les autres restent à un clic.</p>
+      <dl class="metiers">
+        <div><dt>BIM manager, coordinateur</dt><dd>Contrôle des livraisons, exigences IDS, conflits, comparaison de versions.</dd></div>
+        <div><dt>Architecte</dt><dd>Relecture de la maquette, étude de site, impression à l’échelle, contrôle avant envoi.</dd></div>
+        <div><dt>Ingénieur structure ou fluides</dt><dd>Croisement avec les autres lots, propriétés requises, quantités.</dd></div>
+        <div><dt>Conducteur de travaux</dt><dd>Observations et photos sur tablette ou téléphone, plans, planning.</dd></div>
+        <div><dt>Économiste</dt><dd>Quantités vers Excel, filtres par propriété, écarts entre deux versions.</dd></div>
+        <div><dt>Maître d’ouvrage, AMO</dt><dd>Vérification de ce qui est livré, sans logiciel de modélisation.</dd></div>
+        <div><dt>Exploitant</dt><dd>Recherche d’un équipement et de ses propriétés dans la maquette.</dd></div>
+      </dl>
+    </section>
+
+    <section id="entreprise" class="bloc">
+      <h2>Pour travailler à plusieurs</h2>
+      <div class="deux">
+        <ul class="liste">
+          <li><strong>Projets et versions.</strong> Les maquettes et documents rangés par projet. Enregistrer le même nom ajoute une version.</li>
+          <li><strong>Accès par personne ou par équipe.</strong> Administrateur, éditeur ou invité, projet par projet, y compris pour vos partenaires.</li>
+          <li><strong>Outils au choix.</strong> L’entreprise active ou masque les outils, pour tous ou pour un projet.</li>
+          <li><strong>Consommation visible.</strong> Espace utilisé et assistant IA, par personne et par projet, avec des limites.</li>
+        </ul>
+        <div class="encadre">
+          <h3>Sur votre propre serveur</h3>
+          <p>L’ensemble s’installe avec Docker, sur une machine du bureau ou dans le cloud. La base de données et les fichiers restent chez vous.</p>
+          <p>L’assistant IA est désactivé tant que l’administrateur de l’entreprise ne l’active pas.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="questions" class="bloc">
+      <h2>Questions fréquentes</h2>
+      <div class="questions">
+        <details><summary>Faut-il Revit pour ouvrir un fichier .rvt ?</summary><p>Non. Le fichier est lu directement dans le navigateur, sans Revit et sans compte Autodesk. Il n’est jamais modifié.</p></details>
+        <details><summary>Mes maquettes sont-elles envoyées sur un serveur ?</summary><p>Ouvrir et contrôler un fichier se fait sur votre poste : rien n’est envoyé. Un fichier part sur le serveur seulement si vous choisissez de l’enregistrer dans un projet.</p><p>Deux fonctions font appel à l’extérieur quand vous les utilisez : les fonds de carte, et l’assistant IA, qui reçoit votre question et les propriétés qu’elle concerne.</p></details>
+        <details><summary>Comment savoir si une propriété manque dans Revit ou s’est perdue à l’export IFC ?</summary><p>Ouvrez le fichier Revit, puis son export IFC. Le contrôle rapproche les éléments par leur identifiant IFC et dit, pour chaque valeur demandée, si elle est absente ou vide dans Revit, présente dans Revit mais absente de l’IFC, ou différente entre les deux.</p></details>
+        <details><summary>Peut-on contrôler un IFC seul ?</summary><p>Oui. Le contrôle vérifie alors ce que contient l’IFC : valeurs demandées, identifiants en double, éléments sans niveau et classes génériques.</p></details>
+        <details><summary>Quelles versions de Revit et d’IFC sont lues ?</summary><p>Les fichiers Revit de 2012 à 2027, et les IFC 2x3, 4 et 4.3. Quand une forme n’a pas pu être lue entièrement, l’application le signale.</p></details>
+        <details><summary>Est-ce que cela remplace Revit ou un logiciel de synthèse ?</summary><p>Non. Viewer BIM sert à ouvrir, contrôler, annoter et transmettre. La maquette se corrige dans le logiciel qui l’a créée.</p></details>
+      </div>
+    </section>
+
+    <section class="appel">
+      <h2>Essayez avec votre prochain export.</h2>
+      <p class="actions"><a class="bouton grand" href="/app/">Ouvrir une maquette</a><a class="bouton grand discret" href="/app/compte.html#inscription">Créer un compte</a></p>
+    </section>
+  </main>
+
+  <footer class="pied">
+    <span>Viewer BIM</span>
+    <nav aria-label="Informations">
+      <a href="/mentions-legales">Mentions légales</a>
+      <a href="/confidentialite">Confidentialité</a>
+      <a href="/app/licences/">Licences des composants</a>
+    </nav>
+  </footer>
+</body>
+</html>

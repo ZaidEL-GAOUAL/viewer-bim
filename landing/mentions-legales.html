@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mentions légales · Viewer BIM</title>
+  <meta name="description" content="Éditeur et hébergeur de ce site Viewer BIM.">
+  <link rel="canonical" href="{{env "SITE_URL"}}/mentions-legales">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/images/icone.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="evitement" href="#contenu">Aller au contenu</a>
+  <header class="entete">
+    <a class="marque" href="/"><img src="/images/icone.svg" alt="" width="26" height="26">Viewer BIM</a>
+    <div class="entete-actions"><a class="bouton" href="/app/">Ouvrir une maquette</a></div>
+  </header>
+  <main id="contenu"><section class="texte">
+    <h1>Mentions légales</h1>
+    {{if env "EDITEUR"}}
+    <dl>
+      <dt>Éditeur</dt><dd>{{env "EDITEUR" | html}}</dd>
+      {{with env "EDITEUR_ADRESSE"}}<dt>Adresse</dt><dd>{{. | html}}</dd>{{end}}
+      {{with env "EDITEUR_CONTACT"}}<dt>Contact</dt><dd>{{. | html}}</dd>{{end}}
+      {{with env "EDITEUR_DIRECTEUR"}}<dt>Directeur de la publication</dt><dd>{{. | html}}</dd>{{end}}
+      {{with env "HEBERGEUR"}}<dt>Hébergeur</dt><dd>{{. | html}}</dd>{{end}}
+    </dl>
+    {{else}}
+    <p class="manque-reglage">L’administrateur de ce serveur n’a pas encore indiqué qui publie ce site. Il peut le faire avec les réglages EDITEUR, EDITEUR_ADRESSE, EDITEUR_CONTACT, EDITEUR_DIRECTEUR et HEBERGEUR.</p>
+    {{end}}
+    <h2>Composants utilisés</h2>
+    <p>Viewer BIM s’appuie sur des composants d’autres auteurs, publiés sous leurs propres licences : <a href="/app/licences/">voir la liste</a>. Revit est une marque d’Autodesk, Inc. Viewer BIM n’est ni affilié à Autodesk ni approuvé par elle.</p>
+  </section></main>
+  <footer class="pied"><span>Viewer BIM</span><nav aria-label="Informations"><a href="/mentions-legales">Mentions légales</a><a href="/confidentialite">Confidentialité</a><a href="/app/licences/">Licences des composants</a></nav></footer>
+</body>
+</html>

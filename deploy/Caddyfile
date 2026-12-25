@@ -1,0 +1,145 @@
+# Une seule adresse pour tout : / la page d'accueil, /app/ l'application, /api/ l'API, /<dossier S3>/ les fichiers (liens signés).
+{
+	admin off
+	persist_config off
+	servers {
+		# Un envoi de plusieurs gigaoctets ne doit pas être coupé ; une requête qui n'arrive jamais, si.
+		timeouts {
+			read_header 15s
+			idle 2m
+		}
+	}
+	log {
+		format filter {
+			wrap json
+			# Un lien signé donne accès à un fichier : sa signature n'entre pas dans le journal.
+			fields {
+				request>uri query {
+					delete X-Amz-Signature
+					delete X-Amz-Credential
+				}
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+}
+
+(https_auto) {
+}
+(https_interne) {
+	tls internal
+}
+(https_fichier) {
+	tls /certificats/certificat.pem /certificats/cle.pem
+}
+
+(entetes) {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(self), geolocation=(self), microphone=(), payment=(), usb=()"
+		X-Frame-Options SAMEORIGIN
+		-Server
+	}
+}
+
+(routes) {
+	import entetes
+
+	handle /api/* {
+		request_body {
+			max_size 20MB
+		}
+		reverse_proxy api:3000 {
+			# L'adresse du visiteur vient de Caddy seul : ce que le client écrit dans cet en-tête est ignoré.
+			header_up X-Forwarded-For {remote_host}
+			transport http {
+				response_header_timeout 120s
+			}
+		}
+	}
+
+	# Les fichiers : seulement lire ou déposer, et seulement avec une adresse signée par l'API. Jamais affichés comme une page.
+	@fichiers {
+		path /{$S3_BUCKET}/*
+		method GET HEAD PUT
+		query X-Amz-Signature=*
+	}
+	handle @fichiers {
+		header Content-Security-Policy "sandbox; default-src 'none'"
+		header Cache-Control "private, no-store"
+		reverse_proxy {$S3_UPSTREAM} {
+			# L'adresse signée contient le nom du site : le stockage doit recevoir le même.
+			header_up Host {hostport}
+			flush_interval -1
+		}
+	}
+	handle /{$S3_BUCKET}/* {
+		respond "Accès refusé" 403
+	}
+
+	redir /app /app/ 308
+	handle_path /app/* {
+		root * /site/app
+		encode zstd gzip
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' blob: https://cdn.jsdelivr.net; worker-src 'self' blob:; connect-src 'self' https: data: blob:; img-src 'self' https: data: blob:; media-src 'self' blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+		header X-Robots-Tag noindex
+		@nommes path /assets/*
+		header @nommes Cache-Control "public, max-age=31536000, immutable"
+		@pages not path /assets/*
+		header @pages Cache-Control "no-cache"
+		file_server {
+			precompressed zstd gzip
+		}
+	}
+
+	handle {
+		root * /site/accueil
+		encode zstd gzip
+		header Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		header Cache-Control "public, max-age=300"
+		templates {
+			mime text/html text/plain text/xml application/xml
+		}
+		try_files {path} {path}.html {path}/index.html
+		file_server
+	}
+
+	handle_errors {
+		@api path /api/*
+		handle @api {
+			header Content-Type "application/json; charset=utf-8"
+			respond `{"error":"Le serveur ne répond pas. Réessayez dans un instant.","code":"unavailable"}` {err.status_code}
+		}
+		handle {
+			root * /site/accueil
+			rewrite * /erreur.html
+			templates
+			file_server
+		}
+	}
+}
+
+# Contrôle de santé du conteneur, jamais publié.
+http://127.0.0.1:2020 {
+	respond /sante "ok" 200
+}
+
+# Sans nom de domaine : cet ordinateur seulement. Ailleurs, un mot de passe voyagerait en clair et le navigateur bloquerait
+# une partie de l'application : on explique plutôt quoi régler.
+http://localhost, http://127.0.0.1 {
+	import routes
+}
+# Avec un nom de domaine (DOMAIN) : le même site en HTTPS ; Caddy y renvoie de lui-même les visites en http.
+{$SITE_ADDRESS} {
+	import https_{$HTTPS}
+	import routes
+	header Strict-Transport-Security "max-age=31536000"
+}
+http:// {
+	import entetes
+	header Content-Type "text/plain; charset=utf-8"
+	respond "Viewer BIM fonctionne, mais ce serveur n'a pas encore d'adresse. Mettez DOMAIN=votre-domaine.fr dans le fichier .env, puis relancez « docker compose up -d ». Voir docs/installation.md." 421
+}
