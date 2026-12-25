@@ -27,8 +27,7 @@ export function publicInstanceRoutes(app: App, { config, database, mailer }: Ser
     const admin = await database.system((db) => db.first('select 1 from auth.users where instance_admin'));
     return c.json({
       name: 'viewer-bim', version: pkg.version, registration: config.registration, needsSetup: !admin, email: mailer.enabled,
-      // shortcut: l'IA arrive avec la tâche 5.
-      ai: { available: false, provider: '', model: '' },
+      ai: { available: config.ai !== null, provider: config.ai?.name ?? '', model: config.ai?.model ?? '' },
     } satisfies Instance);
   });
 }
@@ -46,17 +45,18 @@ const readUsers = (db: Db, id: string | null = null): Promise<InstanceUser[]> =>
    from auth.users u join public.profiles p on p.id = u.id
    where $1::uuid is null or u.id = $1 order by (u.email_confirmed_at is null) desc, u.created_at desc, u.id`, [id]);
 
-// shortcut: l'espace et les jetons utilisés valent 0 tant que les fichiers et l'IA ne sont pas gérés (tâche 5).
 async function readCompanies(db: Db, config: Services['config'], id: string | null = null): Promise<InstanceCompany[]> {
-  const rows = await db.rows<Omit<InstanceCompany, 'storage' | 'tokens' | 'tokensMax' | 'storageMax'> & LimitColumns>(
+  const rows = await db.rows<Omit<InstanceCompany, 'storage' | 'tokens' | 'tokensMax' | 'storageMax'> & LimitColumns & { usedStorage: number; usedTokens: number }>(
     `select o.id, o.name, o.type, o.kind, o.tokens_limit, o.storage_limit, o.tokens_max, o.storage_max, o.suspended_at is not null as suspended, o.created_at as "createdAt",
        (select count(*) from public.organisation_members m where m.organisation_id = o.id) as members,
-       (select count(*) from public.projects p where p.organisation_id = o.id and p.deleted_at is null) as projects
+       (select count(*) from public.projects p where p.organisation_id = o.id and p.deleted_at is null) as projects,
+       (select coalesce(sum(s.size), 0)::bigint from public.stored_objects s join public.projects p on p.id = s.project_id where p.organisation_id = o.id) as "usedStorage",
+       (select coalesce(sum(a.input + a.output), 0)::bigint from public.ai_calls a where a.organisation_id = o.id and a.at >= private.month_start() and not a.own_key) as "usedTokens"
      from public.organisations o where o.kind = 'company' and ($1::uuid is null or o.id = $1) order by lower(o.name), o.id`, [id]);
   return rows.map((row) => {
     const { tokens, storage, tokensMax, storageMax } = limitsOf(row, config);
-    const { id: companyId, name, type, members, projects, suspended, createdAt } = row;
-    return { id: companyId, name, type, members, projects, storage: { used: 0, limit: storage }, tokens: { used: 0, limit: tokens }, tokensMax, storageMax, suspended, createdAt };
+    const { id: companyId, name, type, members, projects, suspended, createdAt, usedStorage, usedTokens } = row;
+    return { id: companyId, name, type, members, projects, storage: { used: usedStorage, limit: storage }, tokens: { used: usedTokens, limit: tokens }, tokensMax, storageMax, suspended, createdAt };
   });
 }
 

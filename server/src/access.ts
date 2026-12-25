@@ -2,8 +2,10 @@
 // donnent la bonne réponse (404 pour qui n'a rien à y voir, 403 pour qui n'a pas ce droit) et une phrase qui l'explique.
 
 import type { CompanyRole, ProjectRole } from '../../src/platform/contract.ts';
+import type { ModuleId } from '../../src/platform/modules.ts';
 import type { Db } from './db.ts';
-import { forbidden, notFound } from './errors.ts';
+import { forbidden, notFound, Refusal } from './errors.ts';
+import { isUuid } from './validate.ts';
 
 export interface MyCompany { id: string; name: string; kind: 'personal' | 'company'; role: CompanyRole; suspended: boolean }
 
@@ -35,6 +37,24 @@ export async function projectFor(db: Db, id: string, need: ProjectRole): Promise
   const project = await db.first<MyProject>(
     `select id, name, organisation_id as "companyId", private.project_role(id) as role from public.projects where id = $1 and deleted_at is null and private.project_role(id) is not null`, [id]);
   if (!project) throw notFound();
-  if (PROJECT_RANK[project.role] < PROJECT_RANK[need]) throw forbidden(need === 'admin' ? 'Réservé aux administrateurs du projet.' : 'Un invité ne peut pas faire cela dans ce projet.');
+  needRole(project.role, need);
   return project;
+}
+
+export function needRole(role: ProjectRole, need: ProjectRole): void {
+  if (PROJECT_RANK[role] < PROJECT_RANK[need]) throw forbidden(need === 'admin' ? 'Réservé aux administrateurs du projet.' : 'Un invité ne peut pas faire cela dans ce projet.');
+}
+
+/** Les modules que le serveur ferme lui-même, et ce qu'il en dit. */
+export const MODULE_CLOSED = {
+  chantier: 'Le suivi de chantier est désactivé pour ce projet.',
+  fichiers: 'Les fichiers de projet sont désactivés pour ce projet.',
+  assistant: 'L’assistant IA est désactivé pour ce projet.',
+} as const satisfies Partial<Record<ModuleId, string>>;
+
+/** Le projet est-il visible, et ce module ouvert par l'entreprise et par le projet ? */
+export async function moduleOpen(db: Db, projectId: unknown, module: keyof typeof MODULE_CLOSED): Promise<void> {
+  const row = isUuid(projectId) ? await db.first<{ off: boolean | null }>('select private.module_off($1, $2) as off', [projectId, module]) : undefined;
+  if (row?.off === null || row === undefined) throw notFound();
+  if (row.off) throw new Refusal('module-off', MODULE_CLOSED[module]);
 }

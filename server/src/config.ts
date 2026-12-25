@@ -1,12 +1,18 @@
 // Les réglages du serveur, lus une fois au démarrage dans les variables d'environnement. Chacune existe aussi en `<NOM>_FILE` : le
-// chemin d'un fichier qui contient la valeur (secrets de Docker, mots de passe créés au premier démarrage). Un réglage illisible
-// arrête le serveur avec une phrase claire, plutôt que de le laisser tourner autrement que prévu.
+// chemin d'un fichier qui contient la valeur (secrets de Docker, mots de passe créés au premier démarrage). Une valeur vide compte comme
+// absente, et une valeur donnée directement passe avant le fichier : compose.yaml désigne toujours les deux, .env n'en remplit qu'une.
+// Un réglage illisible arrête le serveur avec une phrase claire, plutôt que de le laisser tourner autrement que prévu.
 
 import { readFileSync } from 'node:fs';
 import type { RegistrationMode } from '../../src/platform/contract.ts';
 import { DEFAULT_LIMITS, GIB, PERSONAL_LIMITS } from '../../src/platform/contract.ts';
 
 export interface Limits { tokens: number; storage: number }
+
+/** Le stockage S3. `endpoint` : l'adresse que ce serveur appelle ; `publicUrl` : celle des liens signés, null pour l'adresse visitée. */
+export interface StorageConfig { endpoint: string; publicUrl: string | null; region: string; bucket: string; accessKey: string; secretKey: string }
+/** L'assistant IA. `url` : l'adresse complète des « chat completions » ; `key` vide : un modèle local n'en demande pas toujours. */
+export interface AiConfig { url: string; key: string; model: string; name: string }
 
 export interface Config {
   port: number;
@@ -26,6 +32,14 @@ export interface Config {
   companyLimits: Limits;
   personalLimits: Limits;
   maxFile: number;
+  /** Null : pas de stockage réglé, les fichiers sont refusés avec une phrase claire. */
+  storage: StorageConfig | null;
+  /** Null : pas d'assistant sur ce serveur. */
+  ai: AiConfig | null;
+  /** Les adresses d'API, en plus des trois du relais public, où une personne peut utiliser sa propre clé. */
+  aiEndpoints: string;
+  /** Le dossier des sauvegardes. */
+  backupFolder: string;
 }
 
 export class ConfigError extends Error {}
@@ -33,15 +47,21 @@ export class ConfigError extends Error {}
 type Env = Readonly<Record<string, string | undefined>>;
 
 function setting(env: Env, name: string): string | undefined {
-  const path = env[`${name}_FILE`];
-  if (path) {
-    try {
-      return readFileSync(path, 'utf8').trim() || undefined;
-    } catch {
-      throw new ConfigError(`${name}_FILE : le fichier « ${path} » est illisible.`);
-    }
+  const value = env[name]?.trim();
+  if (value) return value;
+  const path = env[`${name}_FILE`]?.trim();
+  if (!path) return undefined;
+  try {
+    return readFileSync(path, 'utf8').trim() || undefined;
+  } catch {
+    throw new ConfigError(`${name}_FILE : le fichier « ${path} » est illisible.`);
   }
-  return env[name]?.trim() || undefined;
+}
+
+function required(env: Env, name: string, why: string): string {
+  const value = setting(env, name);
+  if (!value) throw new ConfigError(`${name} manque : ${why}`);
+  return value;
 }
 
 function number(env: Env, name: string, fallback: number, unit = 1): number {
@@ -82,10 +102,31 @@ function databaseUrl(env: Env): URL {
   return url;
 }
 
+function storageOf(env: Env): StorageConfig | null {
+  const endpoint = address(env, 'S3_ENDPOINT');
+  if (!endpoint) return null;
+  const bucket = setting(env, 'S3_BUCKET') ?? 'viewer-bim';
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new ConfigError(`S3_BUCKET : « ${bucket} » n’est pas un nom de compartiment S3 (minuscules, chiffres, tirets).`);
+  return {
+    endpoint, publicUrl: address(env, 'S3_PUBLIC_URL'), region: setting(env, 'S3_REGION') ?? 'us-east-1', bucket,
+    accessKey: required(env, 'S3_ACCESS_KEY', 'S3_ENDPOINT est réglé, le stockage demande une clé.'),
+    secretKey: required(env, 'S3_SECRET_KEY', 'S3_ENDPOINT est réglé, le stockage demande une clé.'),
+  };
+}
+
+function aiOf(env: Env): AiConfig | null {
+  const text = setting(env, 'AI_URL');
+  if (!text) return null;
+  const url = URL.canParse(text) ? new URL(text) : null;
+  // La valeur n'est pas répétée : une adresse peut porter un mot de passe.
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || url.hash) throw new ConfigError('AI_URL : une adresse comme https://api.exemple.fr/v1 est attendue, sans identifiants.');
+  url.pathname = url.pathname.replace(/\/+$/, '').replace(/(\/chat\/completions)?$/, '/chat/completions');
+  return { url: url.href, key: setting(env, 'AI_KEY') ?? '', model: required(env, 'AI_MODEL', 'AI_URL est réglé, dites aussi quel modèle appeler.'), name: setting(env, 'AI_NAME') ?? url.hostname };
+}
+
 export function readConfig(env: Env): Config {
   const owner = databaseUrl(env);
-  const apiPassword = setting(env, 'API_DB_PASSWORD');
-  if (!apiPassword) throw new ConfigError('API_DB_PASSWORD manque : le mot de passe du rôle « api » de la base, choisi par vous (long, au hasard).');
+  const apiPassword = required(env, 'API_DB_PASSWORD', 'le mot de passe du rôle « api » de la base, choisi par vous (long, au hasard).');
   const api = new URL(owner);
   api.username = 'api';
   api.password = encodeURIComponent(apiPassword);
@@ -114,5 +155,9 @@ export function readConfig(env: Env): Config {
     companyLimits: { tokens: number(env, 'DEFAULT_TOKENS_MONTH', DEFAULT_LIMITS.tokens), storage: number(env, 'DEFAULT_STORAGE_GB', DEFAULT_LIMITS.storage, GIB) },
     personalLimits: { tokens: PERSONAL_LIMITS.tokens, storage: number(env, 'DEFAULT_PERSONAL_STORAGE_GB', PERSONAL_LIMITS.storage, GIB) },
     maxFile: number(env, 'MAX_FILE_GB', DEFAULT_LIMITS.file, GIB),
+    storage: storageOf(env),
+    ai: aiOf(env),
+    aiEndpoints: setting(env, 'AI_ALLOWED_ENDPOINTS') ?? '',
+    backupFolder: setting(env, 'BACKUP_FOLDER') ?? '/sauvegardes',
   };
 }

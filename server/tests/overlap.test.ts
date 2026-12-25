@@ -1,29 +1,11 @@
-// Deux demandes au même moment. La première transaction est gardée ouverte jusqu'à ce que la seconde attende derrière elle : le
-// chevauchement est certain, pas laissé au hasard d'un `Promise.all`.
+// Deux demandes au même moment (voir `overlap` dans helpers.ts).
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCompany } from '../src/accounts.ts';
 import { openDatabase, type Db } from '../src/db.ts';
 import { issueToken, useToken } from '../src/tokens.ts';
-import { atEnd, companyOf, testConfig, testServer, type TestServer } from './helpers.ts';
-
-type Transaction = (work: (db: Db) => Promise<unknown>) => Promise<unknown>;
-
-/** Lance `second` pendant que `first` a fait son travail sans l'avoir validé. Rend ce qu'il advient de `second`. */
-async function overlap(server: TestServer, first: [Transaction, (db: Db) => Promise<unknown>], second: [Transaction, (db: Db) => Promise<unknown>]): Promise<PromiseSettledResult<unknown>> {
-  let done!: () => void, release!: () => void;
-  const worked = new Promise<void>((resolve) => { done = resolve; }), gate = new Promise<void>((resolve) => { release = resolve; });
-  const one = first[0](async (db) => { await first[1](db); done(); await gate; });
-  await Promise.race([worked, one]);
-  let settled = false;
-  const two = Promise.allSettled([second[0](second[1])]).then(([result]) => { settled = true; return result!; });
-  const blocked = async () => (await server.sql(`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)).length > 0;
-  while (!settled && !await blocked());
-  release();
-  await one;
-  return two;
-}
+import { atEnd, companyOf, overlap, testConfig, testServer, type Transaction } from './helpers.ts';
 
 test('deux propriétaires se retirent l’un l’autre : le second attend, puis est refusé', async () => {
   const server = await testServer();

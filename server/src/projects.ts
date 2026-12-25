@@ -1,4 +1,4 @@
-// Les projets et les personnes qui y ont accès. Leurs fichiers viennent avec la gestion des fichiers.
+// Les projets et les personnes qui y ont accès. Leurs fichiers sont dans files.ts et uploads.ts.
 
 import type { ProjectMember, ProjectSummary } from '../../src/platform/contract.ts';
 import { companyFor, isProjectRole, projectFor } from './access.ts';
@@ -8,10 +8,9 @@ import { conflict, forbidden, notFound } from './errors.ts';
 import { asMe, ok, readBody, type App, type Services } from './http.ts';
 import { email, given, idOf, limit, oneOf, text, type Body } from './validate.ts';
 
-// shortcut: `files` et `bytes` valent 0 tant que les fichiers ne sont pas gérés (tâche 5).
 const readProjects = (db: Db, id: string | null = null): Promise<ProjectSummary[]> => db.rows<ProjectSummary>(
-  `select p.id, p.name, o.id as "companyId", o.name as "companyName", private.project_role(p.id) as role, p.modules_off as "modulesOff", 0 as files, 0 as bytes, p.updated_at as "updatedAt"
-   from public.projects p join public.organisations o on o.id = p.organisation_id
+  `select p.id, p.name, o.id as "companyId", o.name as "companyName", private.project_role(p.id) as role, p.modules_off as "modulesOff", s.files, s.bytes, greatest(p.updated_at, s.changed_at) as "updatedAt"
+   from public.projects p join public.organisations o on o.id = p.organisation_id cross join lateral private.project_stats(p.id) s
    where p.deleted_at is null and ($1::uuid is null or p.id = $1) order by lower(p.name), p.id`, [id]);
 
 const readPeople = (db: Db, projectId: string): Promise<ProjectMember[]> => db.rows<ProjectMember>(
@@ -54,7 +53,8 @@ export function projectRoutes(app: App, services: Services): void {
     }));
   });
 
-  // Marqué supprimé : les appareils du suivi de chantier doivent l'apprendre avant que ses lignes disparaissent.
+  // Marqué supprimé : les appareils du suivi de chantier doivent l'apprendre avant que ses lignes disparaissent. Ses fichiers et ses photos,
+  // eux, rendent leur place tout de suite (`private.empty_project`).
   app.delete('/projects/:id', async (c) => {
     const id = idOf(c.req.param('id'));
     await asMe(c, services, async (db) => {

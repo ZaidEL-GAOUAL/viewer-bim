@@ -4,8 +4,9 @@
 // La conversion entre JSON et colonnes est faite par PostgreSQL dans les deux sens, comme le fait Supabase : dates à la microseconde,
 // `date` en AAAA-MM-JJ, tableaux, jsonb, nombres et valeurs nulles reviennent tels qu'ils sont partis.
 
+import { moduleOpen } from './access.ts';
 import type { Db } from './db.ts';
-import { forbidden, invalid, notFound, Refusal } from './errors.ts';
+import { forbidden, invalid, notFound } from './errors.ts';
 import { asMe, ok, readBody, type App, type Services } from './http.ts';
 import { isRecord, isUuid, type Body } from './validate.ts';
 
@@ -42,13 +43,6 @@ const TABLES: Readonly<Record<string, Table>> = {
 
 const quoted = (names: readonly string[], prefix = '') => names.map((name) => `${prefix}"${name}"`).join(', ');
 
-/** Le projet est-il visible, et le module Chantier ouvert ? */
-async function siteOpen(db: Db, projectId: unknown): Promise<void> {
-  const row = isUuid(projectId) ? await db.first<{ off: boolean | null }>(`select private.module_off($1, 'chantier') as off`, [projectId]) : undefined;
-  if (row?.off === null || row === undefined) throw notFound();
-  if (row.off) throw new Refusal('module-off', 'Le suivi de chantier est désactivé pour ce projet.');
-}
-
 function tableOf(name: unknown): [string, Table] {
   if (typeof name !== 'string' || !Object.hasOwn(TABLES, name)) throw notFound();
   return [name, TABLES[name]!];
@@ -71,7 +65,7 @@ export function chantierRoutes(app: App, services: Services): void {
     if (table.site && !projectId) where.push(`"project_id" = any (array(select p.id from public.projects p where not private.module_off(p.id, 'chantier')))`);
     values.push(offset);
     const rows = await asMe(c, services, async (db) => {
-      if (projectId && table.site) await siteOpen(db, projectId);
+      if (projectId && table.site) await moduleOpen(db, projectId, 'chantier');
       return db.first<{ body: string }>(
         `select coalesce(json_agg(r), '[]')::text as body from (
            select ${quoted(table.columns)} from public."${name}" ${where.length ? `where ${where.join(' and ')}` : ''} order by "${table.cursor}", "id" limit ${PAGE} offset $${values.length}) r`, values);
@@ -111,7 +105,7 @@ async function insert(db: Db, name: string, table: Table, id: string, fields: Bo
   if (!table.insert) throw forbidden();
   const columns = ['id', ...only(fields, table.columns).filter((column) => column !== 'id')];
   if (table.site || name === 'memberships') {
-    if (table.site) await siteOpen(db, fields.project_id);
+    if (table.site) await moduleOpen(db, fields.project_id, 'chantier');
     else if (!isUuid(fields.project_id)) throw invalid('Projet attendu.');
   }
   await db.run(
@@ -127,7 +121,7 @@ async function update(db: Db, name: string, table: Table, id: string, fields: Bo
   if (table.site) {
     const row = await db.first<{ project_id: string }>(`select project_id from public."${name}" where "id" = $1`, [id]);
     if (!row) throw notFound();
-    await siteOpen(db, row.project_id);
+    await moduleOpen(db, row.project_id, 'chantier');
   }
   const changed = await db.run(
     `update public."${name}" t set ${columns.map((column) => `"${column}" = r."${column}"`).join(', ')} from jsonb_populate_record(null::public."${name}", $2::jsonb) r where t."id" = $1`,

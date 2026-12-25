@@ -1,7 +1,10 @@
 // Entrer sur le serveur : inscription, confirmation, connexion, sessions, mots de passe, essais limités, requêtes d'un autre site.
 
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
 import type { ApiError, InstanceUser, Me, ProjectMember } from '../../src/platform/contract.ts';
 import { ipKey, ipLimit } from '../src/attempts.ts';
 import { ConfigError, readConfig } from '../src/config.ts';
@@ -329,9 +332,34 @@ test('les réglages contradictoires arrêtent le serveur avec une phrase claire'
   refuse({ ...base, REGISTRATION: 'oui' }, /REGISTRATION/);
   refuse({ ...base, PUBLIC_URL: 'bim.exemple.fr' }, /PUBLIC_URL/);
   refuse({ ...base, DEFAULT_STORAGE_GB: 'beaucoup' }, /DEFAULT_STORAGE_GB/);
-  refuse({ ...base, API_DB_PASSWORD_FILE: '/nulle/part' }, /illisible/);
+  refuse({ DATABASE_URL: base.DATABASE_URL, API_DB_PASSWORD_FILE: '/nulle/part' }, /illisible/);
+  refuse({ ...base, S3_ENDPOINT: 'http://storage:8333' }, /S3_ACCESS_KEY/);
+  refuse({ ...base, AI_URL: 'https://api.exemple.fr/v1' }, /AI_MODEL/);
+  refuse({ ...base, AI_URL: 'https://cle:secrete@api.exemple.fr/v1', AI_MODEL: 'm' }, /^(?!.*secrete).*AI_URL/);
   const config = readConfig({ PGHOST: 'db', PGUSER: 'viewer', PGPASSWORD: 'a/b@c', PGDATABASE: 'bim', API_DB_PASSWORD: 'd:e', SMTP_URL: 'smtp://x', PUBLIC_URL: 'https://bim.exemple.fr/', DEFAULT_PERSONAL_STORAGE_GB: '0,5' });
   assert.deepEqual([config.registration, config.publicUrl, config.personalLimits], ['open', 'https://bim.exemple.fr', { tokens: 0, storage: 512 * 1024 ** 2 }]);
   assert.equal(new URL(config.ownerUrl).password, 'a%2Fb%40c');
   assert.equal(new URL(config.apiUrl).username, 'api');
+});
+
+test('une valeur vide compte comme absente, et une valeur donnée passe avant son fichier', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'reglages-'));
+  after(() => rmSync(folder, { recursive: true }));
+  writeFileSync(join(folder, 'cle'), 'du-fichier\n');
+  // Ce que compose.yaml donne à l'API : tout est nommé, presque tout est vide.
+  const compose = {
+    PUBLIC_URL: '', DATABASE_URL: '', PGHOST: 'db', PGDATABASE: 'viewer', PGUSER: 'viewer', PGPASSWORD_FILE: join(folder, 'cle'), API_DB_PASSWORD_FILE: join(folder, 'cle'),
+    S3_ENDPOINT: 'http://storage:8333', S3_PUBLIC_URL: '', S3_ACCESS_KEY: '', S3_SECRET_KEY: ' ', S3_ACCESS_KEY_FILE: join(folder, 'cle'), S3_SECRET_KEY_FILE: join(folder, 'cle'),
+    REGISTRATION: '', SMTP_URL: '', MAIL_FROM: '', AI_URL: '', AI_KEY: '', AI_MODEL: '', AI_NAME: '',
+  };
+  const local = readConfig(compose);
+  assert.deepEqual(local.storage, { endpoint: 'http://storage:8333', publicUrl: null, region: 'us-east-1', bucket: 'viewer-bim', accessKey: 'du-fichier', secretKey: 'du-fichier' });
+  assert.deepEqual([local.ai, local.registration, local.publicUrl], [null, 'approval', null]);
+  const hosted = readConfig({ ...compose, S3_ENDPOINT: 'https://s3.exemple.fr/', S3_ACCESS_KEY: 'directe', S3_SECRET_KEY: 'directe', S3_ACCESS_KEY_FILE: '/nulle/part' });
+  assert.deepEqual([hosted.storage!.endpoint, hosted.storage!.accessKey, hosted.storage!.secretKey], ['https://s3.exemple.fr', 'directe', 'directe']);
+
+  const ai = (AI_URL: string) => readConfig({ ...compose, AI_URL, AI_MODEL: 'un-modele' }).ai!;
+  assert.deepEqual(ai('https://api.exemple.fr/v1'), { url: 'https://api.exemple.fr/v1/chat/completions', key: '', model: 'un-modele', name: 'api.exemple.fr' });
+  assert.equal(ai('http://host.docker.internal:11434/v1/').url, 'http://host.docker.internal:11434/v1/chat/completions');
+  assert.equal(ai('https://api.exemple.fr/v1/chat/completions').url, 'https://api.exemple.fr/v1/chat/completions');
 });

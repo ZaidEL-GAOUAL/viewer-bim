@@ -4,11 +4,13 @@
 import type { HttpBindings } from '@hono/node-server';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { MAX_BODY_BYTES } from '../../worker/src/providers.ts';
 import type { Config } from './config.ts';
 import type { Database, Db } from './db.ts';
 import { databaseGone, forbidden, invalid, Refusal, refusalOf } from './errors.ts';
 import { errorDetails, type Log } from './log.ts';
 import type { Mailer } from './mail.ts';
+import type { Storage } from './storage.ts';
 import { clearCookie, findSession, readCookie, writeCookie, type Session } from './sessions.ts';
 import { isRecord, type Body } from './validate.ts';
 
@@ -18,6 +20,7 @@ export interface Services {
   database: Database;
   log: Log;
   mailer: Mailer;
+  storage: Storage;
   /** Un travail qui continue après la réponse (e-mail) ; l'arrêt du serveur l'attend. */
   background(work: Promise<unknown>): void;
 }
@@ -57,9 +60,17 @@ function fromOurPages(c: Request, visit: Visit, config: Config): boolean {
   return new URL(origin).host === visit.host || origin === config.publicUrl;
 }
 
-const BODY_MAX = 256 * 1024, PUSH_MAX = 4 * 1024 * 1024;
-const tooLarge = (): never => { throw invalid('Demande trop volumineuse.'); };
-const small = bodyLimit({ maxSize: BODY_MAX, onError: tooLarge }), large = bodyLimit({ maxSize: PUSH_MAX, onError: tooLarge });
+const KIB = 1024, MIB = 1024 * KIB;
+const upTo = (maxSize: number, message = 'Demande trop volumineuse.') => bodyLimit({ maxSize, onError: () => { throw invalid(message); } });
+const usual = upTo(256 * KIB);
+/** Les demandes plus longues que les autres, par le début de leur adresse. */
+const LONGER: readonly [string, MiddlewareHandler][] = [
+  // Les données d'un point de vue du suivi de chantier (coupe, sélection, couleurs).
+  ['/api/chantier/push', upTo(4 * MIB)],
+  // Le même maximum que le compartiment des photos sur Supabase (supabase/migrations/).
+  ['/api/chantier/objects/', upTo(10 * MIB, 'Cette image est trop lourde : 10 Mio au plus.')],
+  ['/api/ai/chat', upTo(MAX_BODY_BYTES, 'Conversation trop longue : commencez une nouvelle conversation.')],
+];
 
 export function installHttp(app: App, { config, log }: Services): void {
   app.use(async (c, next) => {
@@ -82,8 +93,7 @@ export function installHttp(app: App, { config, log }: Services): void {
     if (!['GET', 'HEAD'].includes(c.req.method) && !fromOurPages(c, c.get('visit'), config)) throw forbidden('Demande refusée : elle ne vient pas de ce site.');
     await next();
   });
-  // Les données d'un point de vue du suivi de chantier (coupe, sélection, couleurs) sont plus longues que le reste.
-  app.use((c, next) => (c.req.path === '/api/chantier/push' ? large(c, next) : small(c, next)));
+  app.use((c, next) => (LONGER.find(([start]) => c.req.path.startsWith(start))?.[1] ?? usual)(c, next));
 
   app.notFound((c) => c.json({ error: 'Adresse inconnue.', code: 'not-found' }, 404));
   app.onError((error, c) => {
