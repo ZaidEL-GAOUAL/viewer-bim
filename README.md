@@ -281,10 +281,9 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
   Quick Look sur mobile nécessite alors un second clic. Le fichier reste local, sans envoi à un serveur.
 - **Panneaux repliables** : les boutons aux deux extrémités de la barre d'outils masquent ou
   affichent le panneau de gauche et celui de droite.
-- **Mon métier** : dans l'en-tête, on choisit son métier (architecte, conducteur de travaux,
-  économiste…) et la barre d'outils montre d'abord ce qui lui sert. Rien n'est retiré : le reste se
-  trouve dans « Plus d’outils », où une épingle garde un outil dans la barre. Le choix reste dans le
-  navigateur ; sans choix, tout est montré.
+- **Profils** : sur une installation avec serveur, l'entreprise donne à chacun un profil, qui dit quels outils
+  sont dans la barre, lesquels restent dans « Plus d’outils » (une épingle en garde un dans la barre) et lesquels
+  sont fermés. Sans compte ou sans profil, tout est montré.
 - **Assistant sur les données** : recherches, comptages et calculs utilisent exclusivement les
   métadonnées ; aucune géométrie n’est envoyée au modèle d’IA (seul le navigateur lit la hauteur des
   objets, pour ordonner un planning) et l’assistant ne modifie aucun objet 3D. Il peut
@@ -365,8 +364,9 @@ Ce que le serveur ajoute :
 - **Fichiers de projet** : maquettes et documents, avec leurs versions et une corbeille de 30 jours. Les modifications faites dans
   le viewer s'enregistrent à côté du fichier, jamais dedans ; si quelqu'un a enregistré entre-temps, l'application le dit avant
   de remplacer.
-- **Outils au choix** : chaque personne choisit son métier, qui met ses outils devant ; l'entreprise peut fermer des outils, pour
-  tous ou pour un projet.
+- **Profils** : un administrateur crée les profils de l'entreprise (sept sont prêts au départ : architecte, conducteur de travaux,
+  économiste…) et en donne un à chaque personne, aussi dès l'invitation. Un profil met chaque outil dans la barre, dans « Plus
+  d’outils », ou le ferme ; la personne ne peut pas le changer. L'entreprise peut aussi fermer un outil pour tous ou pour un projet.
 - **Consommation** : jetons de l'assistant et espace de stockage, par personne, par projet et par entreprise, avec des limites.
 - **Activité** : qui a ouvert, enregistré ou partagé quoi, gardée 12 mois. Les outils utilisés dans le viewer ne sont pas enregistrés.
 
@@ -386,9 +386,9 @@ src/
   usd/       lecture des fichiers USD (usda, usdz)
   assistant/ outils, message système et dialogue avec le worker de l'assistant
   ui/        interface : barre d'outils et panneaux, en DOM natif ; composants communs (`kit.ts`),
-             en-tête des trois pages (`header.ts`), modules et métier (`modules.ts`)
+             en-tête des trois pages (`header.ts`), modules et épingles (`modules.ts`)
   platform/  comptes, entreprises, projets et fichiers, sur une installation avec serveur (`compte.html`) ; `contract.ts`
-             décrit l'API, `modules.ts` les outils, métiers et types d'entreprise
+             décrit l'API, `modules.ts` les outils, profils de départ et types d'entreprise
   styles/    jetons (couleurs, tailles, espaces) et composants ; à employer plutôt que des valeurs en dur
 pipeline/    convertisseur IFC → GLB ou USD + JSON (Python, IfcOpenShell) et ses tests
 revit/       lecteur de fichiers Revit (Rust, rvt-rs) compilé en WebAssembly, ses tests et ses échantillons
