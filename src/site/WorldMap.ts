@@ -22,6 +22,10 @@ export class WorldMap {
   readonly el = h('div', { class: 'site-world', attrs: { role: 'application', 'aria-label': 'Carte : cliquez votre terrain pour y placer le projet' } });
   /** Le lieu confirmé ; `label` : le nom du résultat de recherche s'il vient de là (et que le repère n'a pas bougé). */
   onPick: (latitude: number, longitude: number, label: string | null) => void = () => {};
+  /** Un repère vient d'être posé et attend sa confirmation, ou il est retiré. */
+  onPin: (pinned: boolean) => void = () => {};
+  /** Le service du plan répond (une image est arrivée), ou plus du tout. */
+  onReach: (ok: boolean) => void = () => {};
   private readonly map: L.Map;
   private readonly plan = layer(OSM);
   private photo: L.TileLayer | null = null;
@@ -37,6 +41,11 @@ export class WorldMap {
     L.control.zoom({ position: 'topright', zoomInTitle: 'Zoomer', zoomOutTitle: 'Dézoomer' }).addTo(this.map);
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(this.map);
     L.control.attribution({ prefix: '<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>' }).addTo(this.map);
+    // Une image arrivée suffit à dire que le service répond ; il est dit muet quand toutes celles demandées ont échoué.
+    let arrived = false;
+    this.plan.on('loading', () => { arrived = false; });
+    this.plan.on('tileload', () => { arrived = true; this.onReach(true); });
+    this.plan.on('load', () => { if (!arrived) this.onReach(false); });
     this.plan.addTo(this.map);
     this.map.on('click', (event: L.LeafletMouseEvent) => {
       window.clearTimeout(this.clickTimer);
@@ -45,6 +54,11 @@ export class WorldMap {
     this.map.on('dblclick', () => window.clearTimeout(this.clickTimer));
     // Montrée après avoir été cachée, ou la fenêtre change : la carte relit sa taille.
     new ResizeObserver(() => this.map.invalidateSize()).observe(this.el);
+  }
+
+  /** Redemande les images du plan. */
+  retry(): void {
+    this.plan.redraw();
   }
 
   /** Le fond « Photo satellite » proposé en plus du plan (null : aucun). */
@@ -75,7 +89,7 @@ export class WorldMap {
     const text = h('p', { class: 'site-world-popup-text' });
     const describe = () => {
       const near = this.map.getZoom() >= PRECISE_ZOOM;
-      text.textContent = `${named ?? 'Point choisi'}${near ? '.' : ' : rapprochez-vous (molette) et glissez le repère sur votre terrain, ou confirmez tel quel.'}`;
+      text.replaceChildren(h('strong', { text: named ?? 'Point choisi' }), near ? '' : ' Zoomez, puis glissez le repère sur votre terrain.');
     };
     confirm.addEventListener('click', () => {
       const at = marker.getLatLng().wrap();
@@ -94,6 +108,7 @@ export class WorldMap {
     this.map.on('zoomend', describe);
     marker.on('remove', () => this.map.off('zoomend', describe));
     marker.openPopup();
+    this.onPin(true);
   }
 
   /** Va sur un lieu trouvé par la recherche et y pose le repère à confirmer. */
@@ -106,5 +121,6 @@ export class WorldMap {
     window.clearTimeout(this.clickTimer);
     this.proposal?.remove();
     this.proposal = null;
+    this.onPin(false);
   }
 }

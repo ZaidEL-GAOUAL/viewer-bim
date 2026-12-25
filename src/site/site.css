@@ -1,117 +1,189 @@
-/* Page « Étude de site » : ce qui s'ajoute à la feuille du viewer (mêmes jetons, mêmes cartes et champs). Structure
-   simple : la barre, le rail des étapes à gauche, la vue (carte du monde ou scène 3D) à droite. */
+/* L'étude de site : la disposition de la page Maquette (styles/shell.css), sans barre d'outils. À gauche la suite des étapes et la page
+   de l'étape ouverte, à droite la fiche de ce qu'on choisit, au milieu la vue ou la carte du monde. Ici, seulement ce que cette page a en propre. */
 
-.app.site-app { grid-template: auto minmax(0, 1fr) / var(--rail-width, 340px) minmax(0, 1fr); }
-.site-app .sidebar.left { grid-area: 2 / 1; position: static; width: auto; box-shadow: none; overflow: auto; }
-.site-app .viewport { grid-area: 2 / 2; overflow: hidden; }
-@media (max-width: 960px) { .app.site-app { --rail-width: 290px; } }
-@media (max-width: 640px) {
-  .app.site-app { grid-template: auto minmax(0, 45vh) minmax(0, 1fr) / minmax(0, 1fr); }
-  .site-app .sidebar.left { grid-area: 2 / 1; border-right: 0; border-bottom: 1px solid var(--border); }
-  .site-app .viewport { grid-area: 3 / 1; }
+.site-app { --rail: 0px; }
+
+/* ---------------------------------------------------------- les étapes */
+
+.site-steps { flex: none; padding: var(--space-4) var(--space-2) var(--space-1); container: etapes / inline-size; }
+.site-steps ol { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+.site-steps li { position: relative; }
+/* Le trait qui relie une étape à la précédente. */
+.site-steps li + li::before { content: ''; position: absolute; top: 17px; left: calc(-50% + 20px); width: calc(100% - 40px); height: 2px; border-radius: 1px; background: var(--border); }
+.site-step { flex-direction: column; gap: 5px; width: 100%; min-height: 0; padding: 4px 0; background: none; color: var(--muted); font-size: var(--size-xs); font-weight: 550; line-height: 1.2; }
+.site-step:hover:not(:disabled) { background: none; color: var(--text); }
+.site-step-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--fill); font-size: var(--size-s); font-weight: 650; }
+.site-step:hover:not(:disabled) .site-step-mark { background: var(--fill-strong); }
+.site-step[data-state='done'] { color: var(--text); }
+/* Fait : une coche. */
+.site-step[data-state='done'] .site-step-mark:empty::before { content: ''; width: 7px; height: 12px; margin-top: -3px; border: solid currentColor; border-width: 0 2.5px 2.5px 0; rotate: 45deg; }
+.site-step[data-state='failed'] .site-step-mark { background: var(--signal-soft); color: var(--signal); }
+.site-step[aria-current] { color: var(--text); font-weight: 650; }
+.site-step[aria-current] .site-step-mark, .site-step[aria-current]:hover .site-step-mark { background: var(--primary); color: var(--primary-text); }
+.site-step[data-state='busy']:not([aria-current]) .site-step-mark { position: relative; }
+.site-step[data-state='busy'] .site-step-mark::after { content: ''; position: absolute; width: 28px; height: 28px; border: 2px solid var(--muted); border-right-color: transparent; border-radius: 50%; animation: kit-turn 0.9s linear infinite; }
+/* Un panneau étroit : le seul nom utile est celui de l'étape ouverte, écrit en titre juste dessous. */
+@container etapes (max-width: 312px) {
+  .site-step-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
-.site-play { flex: 1; }
-.site-name { flex: 0 1 220px; width: 220px; min-width: 60px; }
-.site-back { color: var(--accent); font-weight: 600; }
-.site-save-state { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--size-s); text-overflow: ellipsis; }
-.site-save-state.warning { color: var(--danger); }
-.site-note { margin: 0; color: var(--muted); font-size: var(--size-xs); }
-.site-note.warning { color: var(--text); padding: var(--space-2) var(--space-2); border-left: 3px solid var(--accent); background: var(--accent-soft); font-size: var(--size-s); }
+/* --------------------------------------------------------- le panneau */
+
+.site-app .dock-title:focus { outline: none; }
+.site-app .dock-page { gap: var(--space-5); padding: var(--space-1) var(--space-5) var(--space-5); }
+.site-app .dock-page > *, .site-sheet > * { flex: none; }
+.site-block, .site-tab { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.site-tab { gap: var(--space-5); }
+.site-app .tab-panel { padding-top: var(--space-5); }
+.site-app .tabs { gap: 0; margin: -10px -20px 0; padding: 0 10px; }
+.site-app .tab { flex: 1 1 auto; justify-content: center; padding: 0 10px; }
+.site-app .key-facts { margin: 0; }
 .site-text { margin: 0; }
-.site-stack { display: flex; flex-direction: column; gap: var(--space-2); }
+.site-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: var(--space-3); }
+.site-place { display: flex; flex-direction: column; gap: var(--space-1); overflow-wrap: anywhere; }
+.site-place strong { font-weight: 600; }
 
-/* Accueil */
-.site-start { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-4); }
-.site-start h1 { margin: 0; font-size: var(--size-xxl); }
-.site-start h2 { margin: var(--space-2) 0 0; font-size: var(--size-m); }
-.site-search { display: flex; flex-direction: column; gap: var(--space-2); }
-.site-search-row { display: flex; gap: var(--space-2); }
-.site-search-input { flex: 1; min-width: 0; height: var(--control); }
-.site-results, .site-recents { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
-.site-result, .site-recent-open { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; height: auto; padding: var(--space-2) var(--space-1); border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; text-align: left; }
-.site-result:hover, .site-recent-open:hover { background: var(--panel-alt); }
-.site-result-name { font-weight: 600; }
-.site-result-label { color: var(--muted); font-size: var(--size-xs); white-space: normal; }
-.site-recent { display: flex; align-items: center; gap: var(--space-2); }
-.site-recent .site-recent-open { flex: 1; min-width: 0; }
+/* À son pied, la suite : une action principale, une seule. */
+.site-foot { display: flex; flex: none; flex-direction: column; gap: var(--space-2); padding: var(--space-4) var(--space-5); border-top: 1px solid var(--border); }
+.site-foot .primary { min-height: var(--control-l); }
+.site-sheet { gap: var(--space-5); }
+.site-sheet-foot { flex-flow: row wrap; }
+.site-sheet-foot > button { flex: 1 1 auto; }
 
-/* Rail des étapes */
-.site-step { border-bottom: 1px solid var(--border); }
-.site-step-head { display: flex; align-items: center; gap: var(--space-2); width: 100%; height: var(--control-l); padding: 0 var(--space-3); border: 0; border-radius: 0; background: transparent; text-align: left; }
-.site-step.active .site-step-head { background: var(--panel-alt); }
-.site-step-number { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--border); border-radius: 50%; font-size: var(--size-s); font-weight: 600; }
-.site-step.active .site-step-number { border-color: var(--accent); color: var(--accent); }
-.site-step-number.done, .site-step.active .site-step-number.done { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
-.site-step-title { flex: 1; font-weight: 600; }
-.site-step-status { color: var(--muted); font-size: var(--size-xs); }
-.site-step-body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-1) var(--space-3) var(--space-4); }
-.site-instruction { margin: 0; font-weight: 500; }
-.site-missing { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
-.site-place p { margin: var(--space-half) 0 0; }
-.site-progress { margin: 0; padding: var(--space-2) var(--space-2); border-radius: var(--radius); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.site-figure-line { margin: 0; }
-.site-step-body .tool-field { grid-template-columns: 116px minmax(0, 1fr); }
-.site-step-body .tool-field select, .site-step-body .tool-row select { min-width: 0; }
-.site-step-body details summary { cursor: pointer; color: var(--muted); font-size: var(--size-s); }
-.site-step-body details > *:not(summary) { margin-top: var(--space-2); }
-.site-list { border-top: 1px solid var(--border); max-height: 220px; overflow: auto; }
-.site-list .dimensions-row[aria-pressed='true'] { background: var(--accent-soft); }
-.site-uses, .site-bins { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--size-xs); color: var(--muted); }
-.site-swatch { display: inline-block; width: 10px; height: 10px; margin-right: var(--space-1); border-radius: var(--radius-s); vertical-align: -1px; }
-.site-analysis { display: flex; flex-direction: column; gap: var(--space-half); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
-.site-analysis-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.site-shown { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--accent); border-radius: var(--radius); }
-.site-use-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; }
-.site-use-row input[type='text'] { min-width: 0; }
-.site-use-row input[type='color'] { width: 32px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: none; }
-.site-table td { font-variant-numeric: tabular-nums; text-align: right; }
-.site-table tbody th { color: var(--text); font-weight: 400; }
+/* Des volets qui se suivent : un trait entre chacun. */
+.site-folds { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.site-folds > details { border-bottom: 1px solid var(--border); }
+.site-app details > summary, .dialog details > summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-l); border-radius: var(--radius); font-weight: 600; list-style: none; cursor: pointer; user-select: none; }
+.site-app details > summary::before, .dialog details > summary::before { content: ''; flex: none; width: 7px; height: 7px; margin: 0 5px 0 3px; border: solid var(--muted); border-width: 0 2px 2px 0; rotate: -45deg; transition: rotate 0.12s; }
+.site-app details[open] > summary::before, .dialog details[open] > summary::before { rotate: 45deg; }
+.site-app details[open] > .site-block, .dialog details[open] > .site-block { gap: var(--space-3); padding: var(--space-1) 0 var(--space-4); }
+.site-why { font-size: var(--size-s); }
+.site-app .site-why > summary { min-height: var(--control-s); }
+.site-why > p { overflow-wrap: anywhere; }
+
+/* Une liste à choisir ; les lignes débordent pour que leur texte s'aligne sur le reste. */
+.site-list { display: flex; flex-direction: column; margin: 0 -10px; }
+.site-list .dimensions-name:has(> .site-swatch) { display: flex; align-items: center; gap: var(--space-2); }
+.site-list .dimensions-row:has(.site-swatch) .dimensions-values { padding-left: 20px; }
+.site-swatch { flex: none; width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14); }
+.site-recent { display: flex; align-items: center; gap: var(--space-1); }
+.site-recent > .dimensions-row { flex: 1; }
+/* Une adresse complète est longue : deux lignes suffisent à la reconnaître, sa bulle la donne en entier. */
+.site-recent .dimensions-values { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.site-start-open { align-self: flex-start; }
+.site-legend-line { display: flex; align-items: center; gap: var(--space-2); }
+.site-legend-line strong { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Les formes à dessiner. */
+.site-shapes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-2); }
+.site-shape { flex-direction: column; gap: var(--space-1); min-height: 68px; padding: 0 var(--space-1); font-size: var(--size-s); }
+button.site-shape svg { width: 24px; height: 24px; }
+
+/* Pendant un tracé : les touches utiles. */
+.site-keys { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px var(--space-3); margin: 0; }
+.site-keys :is(dt, dd) { margin: 0; }
+.site-keys kbd { display: inline-block; min-width: 64px; padding: 3px var(--space-2); border-radius: var(--radius-s); background: var(--fill); font: inherit; font-size: var(--size-s); font-weight: 600; text-align: center; }
+/* Sans clavier, ces touches n'aident personne : la consigne sur la vue a ses boutons. */
+@media (hover: none) and (pointer: coarse) { .site-keys { display: none; } }
+
+/* Le soleil. */
+.site-app input[type='range'] { width: 100%; margin: 0; }
+.site-app .field-label { font-variant-numeric: tabular-nums; }
 .site-legend { display: flex; flex-direction: column; gap: var(--space-1); }
-.site-gradient { height: 10px; border-radius: var(--radius-s); }
-.site-scale { display: flex; justify-content: space-between; color: var(--muted); font-size: var(--size-xs); }
-.site-step-body input[type='range'] { flex: 1; }
-.site-step-body input[type='date'] { min-width: 140px; }
+.site-gradient { height: 12px; border-radius: var(--radius-s); }
+.site-scale { display: flex; justify-content: space-between; color: var(--muted); font-size: var(--size-s); }
+.site-bin { display: flex; align-items: center; gap: var(--space-2); }
 
-/* Vue : carte pour choisir le lieu (Leaflet) */
-.site-world { position: absolute; inset: 0; z-index: 4; background: #aad3df; }
-.site-world.leaflet-container { font: inherit; font-size: var(--size-s); }
-.site-app .site-world .leaflet-popup-content-wrapper, .site-app .site-world .leaflet-popup-tip { background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
-.site-app .site-world .leaflet-control-attribution { background: var(--panel); color: var(--muted); }
-.site-app .site-world .leaflet-control-attribution a { color: var(--accent); }
-.site-app .site-world .leaflet-bar a { background: var(--panel); color: var(--text); border-color: var(--border); }
-.site-app .site-world .leaflet-popup-content { margin: var(--space-3) var(--space-3); }
-.site-world-popup { display: flex; flex-direction: column; gap: var(--space-2); max-width: 240px; }
-.site-world-popup-text { margin: 0; font-size: var(--size-m); }
-.site-world-marker, .site-world-project { border: 3px solid #fff; border-radius: 50%; background: var(--accent); box-shadow: 0 1px 4px rgb(0 0 0 / 0.5); }
-.site-world-marker { cursor: grab; }
-.site-world-project { background: #fff; border-color: var(--accent); }
-.site-map-back { position: absolute; top: 10px; left: 10px; z-index: 5; }
+/* Les chiffres : une colonne par proposition ; s'il y en a beaucoup, le nom de la ligne reste en vue. */
+.site-table { margin-right: calc(-1 * var(--space-5)); padding-right: var(--space-5); overflow-x: auto;
+  /* Une ombre au bord droit tant qu'il reste des propositions à faire défiler. */
+  background:
+    linear-gradient(to left, var(--panel) 40%, transparent) right / 40px 100% no-repeat local,
+    linear-gradient(to left, color-mix(in srgb, var(--text) 18%, transparent), transparent) right / 14px 100% no-repeat scroll; }
+.site-table .compare-table { width: max(100%, max-content); }
+.site-table :is(th, td) { min-width: 90px; max-width: 150px; padding: 9px 0 9px var(--space-3); }
+.site-table :is(td, thead th) { text-align: right; font-variant-numeric: tabular-nums; }
+.site-table td { font-weight: 600; }
+/* Un nom trop long s'arrête à trois lignes ; sa bulle le donne en entier. */
+.site-table thead span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: break-word; hyphens: auto; }
+.site-table thead th { vertical-align: bottom; }
+.site-table :is(tbody th, thead th:first-child) { position: sticky; z-index: 1; left: 0; min-width: 130px; padding-left: 0; background: var(--panel); font-weight: 400; }
+.site-uses { display: flex; flex-direction: column; gap: var(--space-2); }
+.site-use-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.site-use-row input[type='color'] { width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--radius); background: none; cursor: pointer; }
+.site-code { display: block; padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--fill); font-size: var(--size-s); overflow-wrap: anywhere; user-select: all; }
 
-/* Vue : scène du site */
-.site-top { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 3; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2) var(--space-3); pointer-events: none; }
-.site-top > * { pointer-events: auto; }
-.site-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
-.site-tab { box-shadow: var(--shadow); }
-.site-tab[aria-selected='true'] { border-color: var(--accent); background: var(--accent); color: var(--accent-text); font-weight: 600; }
-.site-tab-actions { display: flex; gap: var(--space-1); margin-left: var(--space-2); }
-.site-tab-actions button { height: var(--control-s); padding: 0 var(--space-2); font-size: var(--size-xs); }
-.site-view-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1); margin-left: auto; }
-.site-view-tools > * { box-shadow: var(--shadow); }
-.site-measure, .site-readout { position: absolute; z-index: 3; padding: var(--space-half) var(--space-2); border-radius: var(--round); background: var(--accent); color: var(--accent-text); font-size: var(--size-s); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; transform: translate(14px, -120%); }
-.site-readout { transform: translate(14px, -50%); }
-.site-card { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-3); border-color: var(--accent); box-shadow: none; }
-.site-card .tool-field { grid-template-columns: 110px minmax(0, 1fr); }
-.site-card input[type='text'], .site-card select { min-width: 0; }
-.site-figures { position: absolute; left: 8px; right: 8px; bottom: 26px; z-index: 3; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-l); background: var(--panel); box-shadow: var(--shadow); font-variant-numeric: tabular-nums; }
-.site-figure { display: flex; align-items: baseline; gap: var(--space-1); white-space: nowrap; }
-.site-figure-label { color: var(--muted); font-size: var(--size-xs); }
-/* Sur un fond clair ou sombre : les sources d'un plan ou d'une photo doivent toujours se lire. */
-.site-credits:not(:empty) { padding: 0 var(--space-1); }
-.site-credits { position: absolute; right: 8px; bottom: 4px; z-index: 3; overflow: hidden; max-width: calc(100% - 16px); border-radius: var(--radius-s); background: color-mix(in srgb, var(--panel) 85%, transparent); color: var(--muted); font-size: var(--size-xs); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+/* -------------------------------------------------------------- la vue */
+
+.site-proposals { display: flex; align-items: center; gap: var(--space-half); padding: 3px; border-radius: var(--radius-l); background: var(--panel); box-shadow: var(--shadow); }
+.site-proposals .segmented { min-width: 0; padding: 0; overflow-x: auto; background: none; scrollbar-width: none; }
+.site-proposals .segmented button { flex: none; max-width: 22ch; overflow: hidden; }
+.site-proposals .segmented button { display: block; text-overflow: ellipsis; white-space: nowrap; }
+.site-proposals .segmented button[aria-pressed='true'], .site-proposals .segmented button[aria-pressed='true']:hover:not(:disabled) { background: var(--fill); box-shadow: none; }
+.site-app .view-hint { flex-wrap: wrap; }
+.site-app .view-hint button { padding: 0 var(--space-3); }
+.site-app .view-tools { bottom: 28px; }
+.site-app .view-notes { bottom: 106px; }
+.site-app .view-top > :empty { display: none; }
+
+/* Les cotes du tracé et la valeur d'un point suivent le curseur. */
+.site-measure, .site-readout { z-index: 3; }
+.site-readout { position: absolute; padding: 3px var(--space-2); border-radius: var(--radius-s); background: var(--primary); color: var(--primary-text); font-size: var(--size-s); font-weight: 650; font-variant-numeric: tabular-nums; pointer-events: none; }
+
+/* Les sources d'un plan ou d'une photo se lisent toujours, sur un fond clair ou sombre. */
+.site-credits { position: absolute; z-index: 2; right: 0; bottom: 0; overflow: hidden; max-width: 100%; padding: 1px var(--space-2); border-radius: var(--radius-s) 0 0; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--muted); font-size: var(--size-xs); text-overflow: ellipsis; white-space: nowrap; }
 .site-credits > * + *::before { content: ' · '; }
-.site-credits a { color: inherit; }
-.site-app.sketching .viewport canvas { cursor: crosshair; }
-.site-app .toast { bottom: 90px; z-index: 6; }
-.site-app .busy { z-index: 6; }
-@media (pointer: coarse) { .site-app .viewport .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; } }
+
+/* --------------------------------------------- la carte du monde (Leaflet) */
+
+.site-world { position: absolute; z-index: 2; inset: 0; }
+.site-app .site-world.leaflet-container { background: var(--viewport); font: inherit; font-size: var(--size-s); }
+.site-world.leaflet-container:focus-visible { outline-offset: -3px; }
+.site-app .site-world :is(.leaflet-popup-content-wrapper, .leaflet-popup-tip) { background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.site-app .site-world .leaflet-popup-content-wrapper { border-radius: var(--radius-l); }
+.site-app .site-world .leaflet-popup-content { margin: var(--space-4); }
+.site-app .site-world .leaflet-control-attribution { padding: 1px var(--space-2); background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--muted); font-size: var(--size-xs); }
+.site-app .site-world .leaflet-control-attribution a { color: inherit; }
+.site-app .site-world .leaflet-bar { overflow: hidden; border: 0; border-radius: 10px; box-shadow: var(--shadow); }
+.site-app .site-world .leaflet-bar a { width: var(--control); height: var(--control); border-color: var(--border); background: var(--panel); color: var(--text); line-height: var(--control); }
+.site-app .site-world .leaflet-bar a:hover { background: var(--fill); }
+.site-app .site-world .leaflet-control-layers { border: 0; border-radius: 10px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.site-app .site-world .leaflet-control-scale-line { border-color: var(--muted); background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--text); font-size: var(--size-xs); text-shadow: none; }
+.site-app .site-world .leaflet-top.leaflet-right { top: 6px; right: 6px; }
+.site-world-popup { display: flex; flex-direction: column; gap: var(--space-3); max-width: 260px; font-size: var(--size-m); }
+.site-world-popup-text { margin: 0 !important; line-height: 1.4; }
+/* Le repère est ce qu'on vient de choisir ; l'ancien lieu, un simple point. */
+.site-world-marker, .site-world-project { border: 3px solid #fff; border-radius: 50%; background: var(--selected); box-shadow: 0 1px 4px rgb(0 0 0 / 0.5); }
+.site-world-marker { cursor: grab; }
+.site-world-project { background: #1b1d1a; }
+/* Le service de cartes ne répond pas : une carte grise qui dit pourquoi, et ce qu'on peut faire sans elle. */
+.site-map-problem { position: absolute; z-index: 3; top: 50%; left: 50%; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow-y: auto; border-radius: 16px; background: var(--panel); box-shadow: var(--shadow); translate: -50% -50%; }
+.site-map-problem .empty-state { padding: var(--space-6); }
+/* Rien à zoomer sur une carte vide. */
+.site-world:has(+ .site-map-problem:not([hidden])) .leaflet-top { display: none; }
+
+/* ------------------------------------------------------------ téléphone
+   La feuille se replie sur la suite des étapes : la vue prend la place. */
+
+.site-fold { display: none; }
+@media (max-width: 720px) {
+  .site-fold { display: inline-flex; }
+  .site-folded .site-fold svg { rotate: 180deg; }
+  .site-steps { padding-top: var(--space-3); }
+  .site-app .dock-head { min-height: 48px; padding-top: var(--space-1); }
+  .site-foot { padding: var(--space-3) var(--space-4) max(var(--space-3), env(safe-area-inset-bottom)); }
+  .site-app.site-folded:not(.left-collapsed) { --sheet: auto; }
+  .site-app.site-folded > .sidebar.left { height: auto; }
+  .site-folded .sidebar.left > :is(.dock-body, .site-foot) { display: none; }
+  .site-app .view-tools { bottom: auto; }
+  .site-app .view-top { max-width: calc(100% - 108px); }
+  /* La consigne d'un tracé descend sous le pouce, sur toute la largeur. */
+  .site-app .view-top:has(> .view-hint:not([hidden])) { top: auto; bottom: 28px; max-width: calc(100% - 20px); }
+  .site-app .view-hint > span { flex: 1 1 100%; }
+  .site-app .view-hint button { flex: 1 1 auto; background: color-mix(in srgb, var(--primary-text) 14%, transparent); }
+  .site-app .view-hint { padding: 5px; }
+  .site-app .view-hint > span { padding: var(--space-2) var(--space-3) var(--space-1); }
+  .site-app .view-notes { bottom: 28px; max-width: calc(100% - 20px); }
+  .site-map-problem .empty-state { padding: var(--space-4); }
+  .site-map-problem .empty-state > svg { display: none; }
+}

@@ -13,6 +13,7 @@ import { convertIfc } from '../ifc/convertIfc.ts';
 import { deviceTriangleBudget, readRevit } from '../revit/readRevit.ts';
 import { loadUsdFile } from '../usd/loadUsd.ts';
 import { snapshotOf, type ModelSnapshot } from './placedModel.ts';
+import { themeColor } from './SiteScene.ts';
 
 const millions = (triangles: number) => `${(triangles / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} million${triangles >= 2e6 ? 's' : ''}`;
 const triangleText = (triangles: number) => (triangles >= 1e6 ? `${millions(triangles)} de triangles` : `${integer.format(triangles)} triangles`);
@@ -42,7 +43,7 @@ export async function readModelFiles(files: readonly File[], onStatus: (message:
   let georeference: Georeference | null = null;
   for (const input of inputs.filter((item) => isJsonFile(item.file.name))) georeference ??= georeferenceOf(await input.file.text());
 
-  const selectColor = { value: new Color(0x1d8bff) };
+  const selectColor = { value: new Color(themeColor('--selected', '#d13d00')) };
   onStatus(`Lecture de « ${name} »…`);
   let model;
   if (isRevitFile(name)) {

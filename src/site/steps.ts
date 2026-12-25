@@ -14,17 +14,20 @@ export interface StepState {
 
 export interface Step {
   id: StepId;
+  /** Le nom court, dans la suite des étapes. */
   title: string;
+  /** Le titre du panneau. */
+  heading: string;
   /** Une phrase : ce qu'il y a à faire dans l'étape. */
   instruction: string;
 }
 
 export const STEPS: readonly Step[] = [
-  { id: 'lieu', title: 'Lieu', instruction: 'Cherchez l’adresse ou le lieu du projet, ou choisissez-le sur la carte.' },
-  { id: 'terrain', title: 'Terrain', instruction: 'Tracez la limite de votre terrain : cliquez ses coins sur la carte, puis le premier point pour fermer.' },
-  { id: 'voisinage', title: 'Voisinage', instruction: 'Les bâtiments voisins et le relief se chargent tout seuls ; cliquez un bâtiment pour corriger sa hauteur.' },
-  { id: 'volumes', title: 'Volumes', instruction: 'Dessinez vos bâtiments sur le terrain, puis réglez leurs niveaux et leur usage.' },
-  { id: 'analyses', title: 'Analyses', instruction: 'Lisez les chiffres, jouez les ombres d’une journée, puis lancez une analyse.' },
+  { id: 'lieu', title: 'Lieu', heading: 'Lieu du projet', instruction: 'Cherchez une adresse, ou cliquez le terrain sur la carte.' },
+  { id: 'terrain', title: 'Terrain', heading: 'Limite du terrain', instruction: 'Cliquez les coins du terrain dans la vue, puis le premier pour fermer.' },
+  { id: 'voisinage', title: 'Voisinage', heading: 'Bâtiments voisins', instruction: 'Cliquez un bâtiment dans la vue pour corriger sa hauteur.' },
+  { id: 'volumes', title: 'Volumes', heading: 'Volumes du projet', instruction: 'Dessinez vos bâtiments sur le terrain : les surfaces se calculent au fur et à mesure.' },
+  { id: 'analyses', title: 'Analyses', heading: 'Analyses', instruction: 'Suivez les ombres, mesurez le soleil, lisez les chiffres.' },
 ];
 
 export interface Missing {
