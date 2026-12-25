@@ -78,7 +78,7 @@ export class Viewer {
   /** Mode visite : la caméra marche dans la maquette à hauteur d'yeux, à la place des contrôles d'orbite. */
   readonly walk: WalkControls;
   readonly onSectionsChange = new Set<() => void>();
-  readonly selectColor: IUniform<Color> = { value: new Color(0x1d8bff) };
+  readonly selectColor: IUniform<Color> = { value: new Color(0xd13d00) };
   /** Appelé après chaque image : sert à replacer les étiquettes HTML sur la vue 3D. */
   readonly afterRender = new Set<() => void>();
   readonly stats: FrameStats = { calls: 0, triangles: 0 };
@@ -186,7 +186,7 @@ export class Viewer {
     }
     const boxGeometry = new BufferGeometry();
     boxGeometry.setAttribute('position', new BufferAttribute(new Float32Array(24 * 3), 3));
-    this.boxOutline = new LineSegments(boxGeometry, new LineBasicMaterial({ color: 0xf08c00 }));
+    this.boxOutline = new LineSegments(boxGeometry, new LineBasicMaterial({ color: 0x1d8bff }));
     this.boxOutline.visible = false;
     this.boxOutline.frustumCulled = false;
     this.overlay.add(this.boxOutline);
@@ -278,6 +278,12 @@ export class Viewer {
   setCapColor(color: string): void {
     this.capColor.set(color);
     this.cut.refresh();
+    this.invalidate();
+  }
+
+  /** La couleur de ce qui est choisi : celle des listes, un peu plus vive. */
+  setSelectColor(color: string): void {
+    this.selectColor.value.set(color);
     this.invalidate();
   }
 

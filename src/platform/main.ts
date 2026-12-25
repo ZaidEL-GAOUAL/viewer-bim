@@ -1,12 +1,7 @@
 // Les écrans de compte (compte.html), sur une installation avec serveur. L'adresse choisit l'écran : `#connexion`, `#/projet/<id>`…
 // Un lien reçu (`#invitation=<jeton>`) est retiré de la barre d'adresse et de l'historique dès qu'il est lu.
 
-import '@fontsource/barlow/400.css';
-import '@fontsource/barlow/500.css';
-import '@fontsource/barlow/600.css';
-import '@fontsource/barlow-semi-condensed/400.css';
-import '@fontsource/barlow-semi-condensed/500.css';
-import '@fontsource/barlow-semi-condensed/600.css';
+import '@fontsource-variable/public-sans/wght.css';
 import '../styles.css';
 import './compte.css';
 import { button, h } from '../ui/dom.ts';
@@ -21,7 +16,7 @@ import { instanceScreen } from './instance.ts';
 import { projectScreen, projectsScreen } from './projects.ts';
 import { confirmAddress, done, forgot, invitation, register, registered, resetPassword, setup, signIn, type SignedOut } from './register.ts';
 import type { Screen } from './screen.ts';
-import { accountMenu, applyContext, followPins, isOwnPage, loadMe, signOut } from './session.ts';
+import { accountMenu, applyContext, followBar, isOwnPage, loadMe, signOut } from './session.ts';
 
 applyTheme();
 
@@ -53,7 +48,7 @@ const go = (hash: string) => {
 function open(next: Me): void {
   me = next;
   history.replaceState(null, '');
-  followPins(next);
+  followBar(next);
   const back = new URLSearchParams(location.search).get('retour');
   if (back && isOwnPage(back)) location.replace(back);
   else go('#/');
@@ -129,7 +124,7 @@ async function show(moved = true): Promise<void> {
     if (open) content = await open;
     else if (!me) {
       // L'adresse reste : l'écran demandé s'ouvre dès la connexion faite.
-      content = signIn({ ...signedOut(), onSession: (next) => { me = next; followPins(next); void show(); } });
+      content = signIn({ ...signedOut(), onSession: (next) => { me = next; followBar(next); void show(); } });
     } else ({ part, content } = await privateScreen(hash));
   } catch (error) {
     if (ticket !== asked) return;
@@ -164,7 +159,7 @@ async function start(): Promise<void> {
     main.replaceChildren(notice({ tone: 'danger', text: messageOf(error), actions: [button('Réessayer', () => void start())] }));
     return;
   }
-  if (me) followPins(me);
+  if (me) followBar(me);
   window.addEventListener('hashchange', () => {
     // Un message de l'écran d'avant n'a plus rien à dire ici ; celui de l'action qui vient d'y mener est gardé.
     if (performance.now() - saidAt > 1000) toast.classList.remove('shown');

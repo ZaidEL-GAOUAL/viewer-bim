@@ -1,11 +1,12 @@
-// L'en-tête des trois pages (et des écrans de compte) : le nom, les pages, les actions de la page, le thème et la case du compte. Un
-// seul composant, trois largeurs (components.css) : tout est visible sur un ordinateur ; en dessous de 1080 px, les actions
-// secondaires et le thème passent dans « Plus » ; sur un téléphone, les pages deviennent une liste.
+// L'en-tête des trois pages (et des écrans de compte) : le nom, les pages, le document ouvert et la case du compte. Un seul
+// composant, trois largeurs (components.css). Le document porte ses actions : son nom ouvre la liste. Ce qui sert à chaque fois
+// reste un bouton ; en dessous de 1180 px, les actions secondaires passent dans la liste ; sur un téléphone, les pages aussi en
+// deviennent une.
 
 import type { ModuleId } from '../platform/modules.ts';
 import { button, h } from './dom.ts';
-import { iconButton } from './icons.ts';
-import { menu, type Menu, type MenuEntry } from './kit.ts';
+import { icon, type IconName } from './icons.ts';
+import { menu, type Menu, type MenuEntry, type MenuItem } from './kit.ts';
 import { currentModules, onModulesChange } from './modules.ts';
 
 export type PageId = 'maquette' | 'etude' | 'chantier' | 'compte';
@@ -18,16 +19,21 @@ export interface HeaderAction {
   button?: HTMLButtonElement;
   /** L'action principale de la page : elle reste visible sur un téléphone. */
   primary?: boolean;
+  /** Où elle se trouve : toujours dans la liste (`menu`), ou en bouton tant qu'aucun document n'est ouvert, puis dans la liste (`start`). */
+  place?: 'menu' | 'start';
   /** Le module de l'outil que l'action ouvre : fermé, elle disparaît. */
   module?: ModuleId;
 }
+
+/** Le document ouvert : son nom, et une ligne dessous (d'où il vient, ou ce qui reste à enregistrer : `signal`). */
+export interface HeaderDocument { name: string; note?: string; signal?: boolean }
 
 export interface PageHeaderOptions {
   current: PageId;
   /** Où mène l'onglet de la page où l'on est, si elle a plusieurs écrans (Chantier : la liste des projets). */
   home?: string;
   actions?: readonly HeaderAction[];
-  /** Des entrées toujours rangées dans « Plus » (ouvrir autrement, les exemples). */
+  /** Des entrées toujours rangées dans la liste (ouvrir autrement, les exemples). */
   more?: readonly MenuEntry[];
   /** Ce que la page montre à côté des onglets (le nom de l'étude et son état). */
   title?: readonly HTMLElement[];
@@ -41,12 +47,13 @@ export interface PageHeaderOptions {
 export type PageHeader = HTMLElement & {
   setActions(actions: readonly HeaderAction[]): void;
   setAccount(element: HTMLElement | null): void;
+  setDocument(document: HeaderDocument | null): void;
 };
 
-const PAGES: readonly { id: PageId; label: string; href: string; summary: string; module?: ModuleId }[] = [
-  { id: 'maquette', label: 'Maquette', href: 'index.html', summary: 'Ouvrir et exploiter une maquette' },
-  { id: 'etude', label: 'Étude de site', href: 'site.html', summary: 'Avant le projet : lieu, terrain, voisins, volumes, soleil', module: 'etude' },
-  { id: 'chantier', label: 'Chantier', href: 'chantier.html', summary: 'Suivi de chantier : observations, photos, rapports', module: 'chantier' },
+const PAGES: readonly { id: PageId; label: string; icon: IconName; href: string; summary: string; module?: ModuleId }[] = [
+  { id: 'maquette', label: 'Maquette', icon: 'model', href: 'index.html', summary: 'Ouvrir et exploiter une maquette' },
+  { id: 'etude', label: 'Étude de site', icon: 'sun', href: 'site.html', summary: 'Avant le projet : lieu, terrain, voisins, volumes, soleil', module: 'etude' },
+  { id: 'chantier', label: 'Chantier', icon: 'site', href: 'chantier.html', summary: 'Suivi de chantier : observations, photos, rapports', module: 'chantier' },
 ];
 
 /** L'en-tête d'une page, à placer en premier. `setActions` et `setAccount` le changent ensuite. */
@@ -55,45 +62,50 @@ export function pageHeader({ current, home, actions = [], more = [], title = [],
   const tabs = h('nav', { class: 'page-tabs', attrs: { 'aria-label': 'Pages' } });
   const pageSwitch = menu({
     label: PAGES.find((page) => page.id === current)?.label ?? 'Compte', title: 'Changer de page', look: 'quiet',
-    items: () => pages().map((page) => ({ label: page.label, summary: page.summary, href: page.id === current ? home ?? '#' : page.href, checked: page.id === current })),
+    items: () => pages().map((page) => ({ label: page.label, icon: page.icon, href: page.id === current ? home ?? '#' : page.href, checked: page.id === current })),
   });
   pageSwitch.classList.add('page-switch');
 
   let list = actions;
+  let opened: HeaderDocument | null = null;
   const bar = h('div', { class: 'header-end' });
-  const theme = themeButton(onTheme);
-  theme.classList.add('header-fold');
   const slot = h('div', { class: 'header-account' }, account);
+  // Les seuils de components.css.
+  const narrow = window.matchMedia('(max-width: 1180px)');
 
   const usable = (action: HeaderAction) => !action.module || currentModules().available.has(action.module);
-  const folded = () => getComputedStyle(theme).display === 'none';
+  const inBar = (action: HeaderAction) => (action.place === 'start' ? opened === null : action.place !== 'menu');
+  const entry = (action: HeaderAction): MenuItem => ({ label: action.label, disabled: action.button?.disabled, run: () => (action.button ? action.button.click() : action.run?.()) });
   const moreMenu: Menu = menu({
-    label: 'Plus', title: 'Plus d’actions', icon: 'more',
-    items: () => (!folded() ? more : [
-      ...list.filter((action) => !action.primary && usable(action) && !action.button?.hidden)
-        .map((action) => ({ label: action.label, disabled: action.button?.disabled, run: () => (action.button ? action.button.click() : action.run?.()) })),
+    label: 'Menu', title: 'Ouvrir, enregistrer, régler', icon: 'more',
+    items: () => [
+      ...list.filter((action) => usable(action) && !action.button?.hidden && (!inBar(action) || (!action.primary && narrow.matches))).map(entry),
       ...more,
       { heading: 'Affichage' },
-      { label: THEME_LABEL[storedTheme()], summary: 'Système, clair ou sombre, à tour de rôle', stay: true, run: () => { nextTheme(); theme.sync(); onTheme(); } },
-    ]),
+      { label: THEME_LABEL[storedTheme()], summary: 'Système, clair ou sombre, à tour de rôle', stay: true, run: () => { nextTheme(); onTheme(); } },
+    ],
   });
   moreMenu.classList.add('header-more');
-  moreMenu.classList.toggle('always', more.length > 0);
 
   const fill = () => {
-    const buttons = list.map((action) => {
+    const buttons = list.filter(inBar).map((action) => {
       const element = action.button ?? button(action.label, () => action.run?.(), { title: action.title });
       element.classList.toggle('primary', action.primary ?? false);
       element.classList.toggle('header-fold', !action.primary);
       if (action.module) element.dataset.module = action.module;
       return element;
     });
-    bar.replaceChildren(...buttons, moreMenu, theme, ...tools, slot);
+    const { trigger } = moreMenu;
+    trigger.classList.toggle('quiet', opened !== null);
+    trigger.firstElementChild!.replaceWith(icon(opened ? 'file' : 'more'));
+    trigger.title = opened ? `${opened.name} : ouvrir, enregistrer, régler` : 'Ouvrir, enregistrer, régler';
+    trigger.querySelector('.menu-label')!.replaceChildren(h('span', { text: opened?.name ?? 'Menu' }), ...(opened?.note ? [h('span', { class: `menu-note${opened.signal ? ' signal' : ''}`, text: opened.note })] : []));
+    bar.replaceChildren(...(opened ? [moreMenu, ...buttons] : [...buttons, moreMenu]), ...tools, slot);
   };
   const sync = () => {
     tabs.replaceChildren(...pages().map((page) => (page.id !== current
-      ? h('a', { class: 'page-tab', text: page.label, title: page.summary, attrs: { href: page.href } })
-      : h(home ? 'a' : 'span', { class: 'page-tab current', text: page.label, attrs: { 'aria-current': 'page', ...(home ? { href: home } : {}) } }))));
+      ? h('a', { class: 'page-tab', title: page.summary, attrs: { href: page.href } }, icon(page.icon), page.label)
+      : h(home ? 'a' : 'span', { class: 'page-tab current', attrs: { 'aria-current': 'page', ...(home ? { href: home } : {}) } }, icon(page.icon), page.label))));
   };
   fill();
   sync();
@@ -102,7 +114,7 @@ export function pageHeader({ current, home, actions = [], more = [], title = [],
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
 
   const el = h('header', { class: 'topbar' },
-    current === 'maquette' ? h('span', { class: 'brand', text: 'Viewer BIM' }) : h('a', { class: 'brand', text: 'Viewer BIM', attrs: { href: 'index.html' } }),
+    h(current === 'maquette' ? 'span' : 'a', { class: 'brand', ...(current === 'maquette' ? {} : { attrs: { href: 'index.html', 'aria-label': 'Viewer BIM' } }) }, icon('model'), h('span', { text: 'Viewer BIM' })),
     tabs, pageSwitch, title.length > 0 ? h('div', { class: 'header-title' }, ...title) : null, h('div', { class: 'spacer' }), bar);
   return Object.assign(el, {
     setActions(next: readonly HeaderAction[]) {
@@ -110,6 +122,10 @@ export function pageHeader({ current, home, actions = [], more = [], title = [],
       fill();
     },
     setAccount(element: HTMLElement | null) { slot.replaceChildren(...(element ? [element] : [])); },
+    setDocument(next: HeaderDocument | null) {
+      opened = next;
+      fill();
+    },
   });
 }
 
@@ -151,16 +167,4 @@ function nextTheme(): void {
     // stockage indisponible
   }
   applyTheme(theme);
-}
-
-/** Le bouton du thème ; `sync` relit le choix fait ailleurs. */
-function themeButton(onChange: () => void): HTMLButtonElement & { sync(): void } {
-  const element = iconButton('theme', '', () => { nextTheme(); sync(); onChange(); });
-  element.classList.add('quiet');
-  const sync = () => {
-    element.title = `${THEME_LABEL[storedTheme()]} (cliquer pour changer)`;
-    element.setAttribute('aria-label', THEME_LABEL[storedTheme()]);
-  };
-  sync();
-  return Object.assign(element, { sync });
 }

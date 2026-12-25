@@ -61,7 +61,7 @@ export class Measure {
   private readonly pendingDot: SVGCircleElement;
   private readonly liveLabel: HTMLElement;
   private readonly areaMaterial = new MeshBasicMaterial({
-    color: 0x1d8bff,
+    color: 0xd13d00,
     transparent: true,
     opacity: 0.45,
     side: DoubleSide,

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ActivityEntry, CompanyProfile, CreatedInvitation, Invitation, Me, Member } from '../../src/platform/contract.ts';
-import { MODULE_IDS, STARTER_PROFILES } from '../../src/platform/modules.ts';
+import { MODULE_IDS, resolveModules, STARTER_PROFILES, type ModuleId } from '../../src/platform/modules.ts';
 import { openDatabase, type Db } from '../src/db.ts';
 import { migrate, migrations } from '../src/migrate.ts';
 import { atEnd, companyOf, detail, enter, freshDatabase, newProject, overlap, PASSWORD, personalOf, restrict, sameAsUnknown, testConfig, testServer, tokenOf, unknownId, withClient, type Person, type TestServer } from './helpers.ts';
@@ -35,7 +35,7 @@ test('une entreprise commence avec des profils tout prêts, qui ne ferment rien'
   assert.deepEqual(profiles.map((profile) => profile.name).sort(), STARTER_PROFILES.map((profile) => profile.name).sort());
   const works = profiles.find((profile) => profile.name === 'Conducteur de travaux, entreprise')!;
   assert.deepEqual([works.shown, works.people], [['consulter', 'chantier', 'planning', 'impression', 'fichiers'], 0]);
-  for (const profile of profiles) assert.deepEqual([...profile.shown, ...profile.available].sort(), [...MODULE_IDS].sort(), profile.name);
+  for (const profile of profiles) assert.equal(resolveModules({ profile }).available.size, MODULE_IDS.length, profile.name);
   // Personne n'en a au départ ; un membre peut les lire.
   assert.deepEqual(await list(marie, dupont), profiles);
   assert.equal(await mine(marie, dupont), null);
@@ -224,9 +224,13 @@ test('mise à jour : les métiers proposés avant deviennent des profils, sans r
     assert.deepEqual(people.rows, [{ email: 'b@exemple.fr', name: null }, { email: 'c@exemple.fr', name: null }, { email: 'o@exemple.fr', name: null }, { email: 't@exemple.fr', name: 'Conducteur de travaux, entreprise' }]);
     const invited = await client.query(`select i.email, f.name from public.invitations i left join public.company_profiles f on f.id = i.profile_id order by 1`);
     assert.deepEqual(invited.rows, [{ email: 'i@exemple.fr', name: 'Économiste' }, { email: 'j@exemple.fr', name: null }]);
-    const profiles = await client.query<{ kind: string; name: string; all: string[] }>(`select o.kind, f.name, f.shown || f.available as all from public.company_profiles f join public.organisations o on o.id = f.organisation_id`);
+    const profiles = await client.query<{ kind: string; name: string; shown: ModuleId[]; available: ModuleId[] }>(`select o.kind, f.name, f.shown, f.available from public.company_profiles f join public.organisations o on o.id = f.organisation_id`);
     assert.deepEqual([profiles.rows.length, new Set(profiles.rows.map((row) => row.kind))], [7, new Set(['company'])]);
-    for (const row of profiles.rows) assert.deepEqual([...row.all].sort(), [...MODULE_IDS].sort(), row.name);
+    // Ceux que personne n'a changés prennent la barre courte des nouveaux ; rien ne s'est fermé en route.
+    for (const row of profiles.rows) {
+      assert.equal(resolveModules({ profile: row }).available.size, MODULE_IDS.length, row.name);
+      assert.deepEqual([...row.shown].sort(), [...STARTER_PROFILES.find((starter) => starter.name === row.name)!.shown].sort(), row.name);
+    }
     assert.equal((await client.query(`select 1 from public.activity where action like '%profile%'`)).rows.length, 0);
   });
 });

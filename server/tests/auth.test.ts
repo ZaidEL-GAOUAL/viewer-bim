@@ -303,12 +303,14 @@ test('l’hôte d’une requête ne change pas l’adresse des liens envoyés pa
   assert.ok(!server.mails[0]!.text.includes('pirate'));
 });
 
-test('le compte : nom, outils épinglés', async () => {
+test('le compte : nom, outils ajoutés à la barre et retirés', async () => {
   const server = await testServer();
   const alice = await server.person('Alice');
-  const me = await alice.ok<Me>('PATCH', '/me', { displayName: ' Alice B. ', revealed: ['conflits', 'conflits'] });
-  assert.deepEqual([me.displayName, me.revealed, me.email, me.instanceAdmin], ['Alice B.', ['conflits'], 'alice@exemple.fr', false]);
-  await alice.refused('invalid', 'PATCH', '/me', { revealed: ['inconnu'] });
+  const me = await alice.ok<Me>('PATCH', '/me', { displayName: ' Alice B. ', revealed: ['conflits', 'conflits'], removed: ['couleurs'] });
+  assert.deepEqual([me.displayName, me.revealed, me.removed, me.email, me.instanceAdmin], ['Alice B.', ['conflits'], ['couleurs'], 'alice@exemple.fr', false]);
+  // L'un sans l'autre : l'autre reste.
+  assert.deepEqual((await alice.ok<Me>('PATCH', '/me', { revealed: [] })).removed, ['couleurs']);
+  for (const wrong of [{ revealed: ['inconnu'] }, { removed: ['inconnu'] }]) await alice.refused('invalid', 'PATCH', '/me', wrong);
   await alice.refused('invalid', 'PATCH', '/me', { displayName: '' });
   // Ce qu'on ne sait pas changer est ignoré, jamais écrit.
   assert.equal((await alice.ok<Me>('PATCH', '/me', { instanceAdmin: true, email: 'autre@exemple.fr' })).instanceAdmin, false);

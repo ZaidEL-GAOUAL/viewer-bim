@@ -2,7 +2,7 @@
 
 import { hasPlatform } from './api.ts';
 import type { Me, ProjectSummary } from './contract.ts';
-import { accountMenu, applyContext, followPins, loadMe, signOut } from './session.ts';
+import { accountMenu, applyContext, followBar, loadMe, signOut } from './session.ts';
 import type { PageHeader } from '../ui/header.ts';
 
 export interface AccountOptions {
@@ -39,7 +39,7 @@ export function connectAccount(header: Pick<PageHeader, 'setAccount'>, { onSignO
     const next = await loadMe().catch(() => undefined);
     if (next === undefined) return me;
     me = next;
-    if (me && me.id !== before?.id) followPins(me);
+    if (me && me.id !== before?.id) followBar(me);
     // Un administrateur a pu lui donner un autre profil, ou fermer un outil, pendant que la page était ouverte.
     if (me?.id !== before?.id || JSON.stringify(me?.companies) !== JSON.stringify(before?.companies)) {
       show();

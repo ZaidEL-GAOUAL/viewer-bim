@@ -5,7 +5,7 @@
 import { setAssistantPayer } from '../assistant/client.ts';
 import { stored } from '../ui/dom.ts';
 import { menu, type MenuEntry } from '../ui/kit.ts';
-import { keptModules, onModulesChange, restoreKept, setModuleLimits } from '../ui/modules.ts';
+import { barChoice, onModulesChange, restoreBar, setModuleLimits } from '../ui/modules.ts';
 import { PlatformError, api } from './api.ts';
 import type { CompanyRef, Me, ProjectSummary } from './contract.ts';
 import type { ModuleId } from './modules.ts';
@@ -43,20 +43,21 @@ export function applyContext(me: Me | null, project: ProjectSummary | null): voi
   setAssistantPayer({ projectId: project?.id, companyId: company?.id });
 }
 
-const pins = () => [...keptModules()].sort().join(' ');
+const bar = () => JSON.stringify(barChoice());
 let followed = false;
 
-/** Les outils épinglés suivent la personne d'un appareil à l'autre : repris du compte à l'ouverture, renvoyés à chaque changement. */
-export function followPins(me: Me): void {
-  // Ce qui a été épinglé avant d'avoir un compte n'est pas perdu : c'est cela qui part.
-  const fresh = me.revealed.length === 0 && pins() !== '';
-  if (!fresh) restoreKept(me.revealed);
-  let sent = fresh ? '' : pins();
+/** Sa barre d'outils suit la personne d'un appareil à l'autre : reprise du compte à l'ouverture, renvoyée à chaque changement. */
+export function followBar(me: Me): void {
+  // Ce qui a été changé avant d'avoir un compte n'est pas perdu : c'est cela qui part.
+  const own = barChoice(), fresh = me.revealed.length + me.removed.length === 0 && own.added.length + own.removed.length > 0;
+  if (!fresh) restoreBar({ added: me.revealed, removed: me.removed });
+  let sent = fresh ? '' : bar();
   const send = () => {
-    if (pins() === sent) return;
-    sent = pins();
-    // Un confort : en échec, l'épingle reste valable dans ce navigateur.
-    void api('PATCH', '/me', { revealed: keptModules() }).catch(() => undefined);
+    if (bar() === sent) return;
+    sent = bar();
+    // Un confort : en échec, la barre reste valable dans ce navigateur.
+    const { added, removed } = barChoice();
+    void api('PATCH', '/me', { revealed: added, removed }).catch(() => undefined);
   };
   send();
   if (followed) return;

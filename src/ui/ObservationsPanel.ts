@@ -209,6 +209,12 @@ export class ObservationsPanel {
 
   // ------------------------------------------------------------- création
 
+  /** Du bouton de la sélection : le panneau s'ouvre, l'observation se note sur les éléments choisis. */
+  noteSelection(): void {
+    if (this.el.hidden) this.toggle(true);
+    void this.fromSelection();
+  }
+
   private async fromSelection(): Promise<void> {
     if (!this.app.model) return;
     if (this.app.selection.size === 0) {

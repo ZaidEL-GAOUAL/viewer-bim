@@ -57,8 +57,9 @@ export interface Me {
   email: string;
   displayName: string;
   instanceAdmin: boolean;
-  /** Les outils que la personne a épinglés dans sa barre. */
+  /** Les outils que la personne a ajoutés à la barre de son profil, et ceux qu'elle en a retirés. */
   revealed: ModuleId[];
+  removed: ModuleId[];
   companies: CompanyRef[];
 }
 
@@ -263,7 +264,7 @@ POST   /invitations/accept    { token, displayName?, password }               �
 
 Connecté :
 GET    /me                                       Me
-PATCH  /me                    { displayName?, revealed? }                     → Me
+PATCH  /me                    { displayName?, revealed?, removed? }           → Me
        (le profil n'y est pas : c'est l'entreprise qui le donne)
 POST   /me/password           { current, next }                               → { ok: true } (ferme les autres sessions)
 POST   /me/sessions/close                                                     → { ok: true } (ferme les autres sessions)

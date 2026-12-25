@@ -5,8 +5,8 @@ import type { Viewer } from './Viewer.ts';
 /** Distance au pointeur, en pixels, en deçà de laquelle une poignée est saisie. */
 const GRIP_RADIUS = 12;
 const RING_SEGMENTS = 64;
-const FACE_COLOR = [0.94, 0.55, 0];
-const TURN_COLOR = [0.11, 0.55, 1];
+/** Bleu, comme les plans de coupe : l'orange ne dit que la sélection. */
+const GRIP_COLOR = [0.11, 0.55, 1];
 
 /**
  * Les poignées de la boîte de coupe : un carré au centre de chaque face, à pousser ou tirer le long de sa normale, et un
@@ -29,7 +29,7 @@ export class BoxHandles {
     this.viewer = viewer;
     const gripGeometry = new BufferGeometry();
     gripGeometry.setAttribute('position', new BufferAttribute(new Float32Array(7 * 3), 3));
-    gripGeometry.setAttribute('color', new BufferAttribute(new Float32Array([...Array(6).fill(FACE_COLOR).flat(), ...TURN_COLOR]), 3));
+    gripGeometry.setAttribute('color', new BufferAttribute(new Float32Array(Array(7).fill(GRIP_COLOR).flat()), 3));
     this.grips = new Points(gripGeometry, new PointsMaterial({ size: 11, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true }));
     const ringGeometry = new BufferGeometry();
     ringGeometry.setAttribute('position', new BufferAttribute(new Float32Array(RING_SEGMENTS * 3), 3));

@@ -34,7 +34,8 @@ function details(view: SavedView): string {
  * d'outils et carte dans la vue 3D.
  */
 export class ViewsPanel {
-  readonly button: HTMLButtonElement;
+  readonly label = 'Vues et niveaux';
+  readonly summary = 'Un plan par niveau, les vues du fichier et les vôtres';
   readonly el: HTMLElement;
   private readonly app: App;
   private readonly list: HTMLElement;
@@ -44,7 +45,6 @@ export class ViewsPanel {
 
   constructor(app: App) {
     this.app = app;
-    this.button = button('Vues', () => this.toggle(), { title: 'Vues : les vôtres, celles du fichier (vues 3D, plans d’étage et de plafond, coupes, façades) et un plan par niveau', attrs: { 'aria-pressed': 'false', hidden: '' } });
     this.list = h('div', { class: 'views-list', attrs: { role: 'group', 'aria-label': 'Vues enregistrées' } });
     this.save = button('Enregistrer cette vue', () => this.saveCurrent(), { class: 'primary', title: 'Enregistrer ce que vous voyez : caméra, coupes, boîte, masquages, isolement, phase, couleurs et regroupement' });
     this.el = h('section', { class: 'card views-card', attrs: { hidden: '', 'aria-label': 'Vues enregistrées' } },
@@ -65,15 +65,13 @@ export class ViewsPanel {
     this.rebuild();
   }
 
-  private toggle(open = this.el.hidden): void {
+  toggle(open = this.el.hidden): boolean {
     this.el.hidden = !open;
-    this.button.setAttribute('aria-pressed', String(open));
+    return open;
   }
 
   private rebuild(): void {
     const { app } = this;
-    this.button.hidden = app.model === null;
-    if (app.model === null) this.toggle(false);
     this.save.disabled = app.model === null;
     clear(this.list);
     const entry = (key: string, view: SavedView | null, label: string, note: string, ...actions: HTMLButtonElement[]) => {

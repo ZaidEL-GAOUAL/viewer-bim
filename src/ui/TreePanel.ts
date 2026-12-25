@@ -1,4 +1,5 @@
 import { emptyState } from './kit.ts';
+import { icon } from './icons.ts';
 import { buildTree, groupingProperties, suggestGrouping, type TreeGroup } from '../data/grouping.ts';
 import type { App } from './App.ts';
 import { button, clear, h } from './dom.ts';
@@ -39,8 +40,8 @@ interface GroupView {
 }
 
 /**
- * Arborescence du modèle. Les niveaux ne viennent pas du fichier : ils sont calculés à partir
- * des propriétés choisies dans « Grouper par », dans l'ordre (groupes, puis sous-groupes…).
+ * Arborescence du modèle. Les niveaux ne viennent pas du fichier : ils sont calculés à partir des propriétés choisies dans
+ * « Rangé par », dans l'ordre (groupes, puis sous-groupes…). Une recherche remplace l'arbre par la liste des éléments trouvés.
  */
 export class TreePanel {
   readonly el: HTMLElement;
@@ -48,8 +49,11 @@ export class TreePanel {
   private readonly header: HTMLElement;
   private readonly list: HTMLElement;
   private paths: string[] = [];
-  private propertyQuery = '';
-  private allProperties = false;
+  /** « Rangé par » déplié : les niveaux de l'arbre et de quoi en ajouter. */
+  private arranging = false;
+  private readonly search = h('input', { attrs: { type: 'search', placeholder: 'Chercher un élément', 'aria-label': 'Chercher un élément par son nom' } });
+  private query = '';
+  private searchTimer = 0;
   private root: ListView | null = null;
 
   constructor(app: App) {
@@ -58,8 +62,16 @@ export class TreePanel {
     this.list = h('div', { class: 'tree-list', attrs: { role: 'tree' } });
     this.el = h('section', { class: 'panel tree-panel' }, this.header, this.list);
 
+    this.search.addEventListener('input', () => {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = window.setTimeout(() => {
+        this.query = fold(this.search.value.trim());
+        this.renderTree();
+      }, 150);
+    });
     app.on('model', () => {
-      this.propertyQuery = ''; this.allProperties = false;
+      this.arranging = false;
+      this.search.value = this.query = '';
       // Le regroupement que la source propose (section `grouping` de ses métadonnées), sinon celui que les valeurs suggèrent.
       const proposed = (app.metadata?.grouping ?? []).filter((path) => app.store.paths.includes(path));
       const suggestion = suggestGrouping(app.store);
@@ -73,7 +85,7 @@ export class TreePanel {
       const edit = app.lastEdit;
       if (edit && (edit.path === '*' || this.paths.includes(edit.path))) this.rebuild(true);
       else {
-        this.renderHeader(); // une propriété nouvelle devient proposable comme niveau
+        if (this.arranging) this.renderHeader(); // une propriété nouvelle devient proposable comme niveau
         this.refreshLabels();
       }
     });
@@ -96,49 +108,33 @@ export class TreePanel {
     const { store, model } = this.app;
     if (!model) return;
 
-    const chips = h('div', { class: 'chips' });
-    this.paths.forEach((path, index) => {
-      chips.append(
-        h('span', { class: 'chip' },
-          h('span', { class: 'chip-level', text: String(index + 1) }),
-          h('span', { class: 'chip-text', text: path, title: path }),
-          button('×', () => {
-            this.app.groupBy(this.paths.filter((_, i) => i !== index));
-          }, { class: 'chip-remove', title: 'Retirer ce niveau' }),
-        ),
-      );
-    });
-
-    const { common, detailed } = groupingProperties(store);
-    const search = h('input', { class: 'grouping-search', attrs: { type: 'search', placeholder: 'Rechercher une propriété…', 'aria-label': 'Rechercher une propriété de regroupement', value: this.propertyQuery } });
-    const all = h('input', { attrs: { type: 'checkbox' } }); all.checked = this.allProperties;
-    const add = h('select', { class: 'add-level', attrs: { 'aria-label': 'Ajouter un niveau de regroupement' } });
-    const options = () => {
-      const query = fold(this.propertyQuery);
-      const available = (this.allProperties || query ? store.paths : common).filter((path) => !this.paths.includes(path) && (!query || fold(path).includes(query)));
-      add.replaceChildren(h('option', { text: available.length ? this.paths.length === 0 ? 'Choisir une propriété…' : '+ Ajouter un sous-niveau' : 'Aucune propriété correspondante', attrs: { value: '' } }),
-        ...available.map((path) => h('option', { text: path, attrs: { value: path } })));
-      add.disabled = available.length === 0;
-    };
-    search.addEventListener('input', () => { this.propertyQuery = search.value; options(); });
-    all.addEventListener('change', () => { this.allProperties = all.checked; options(); });
-    options();
-    add.addEventListener('change', () => {
-      if (!add.value) return;
-      this.app.groupBy([...this.paths, add.value]);
-    });
-
-    this.header.append(h('div', { class: 'field-label', text: 'Grouper par' }), chips);
-    if (store.paths.length) {
-      this.header.append(search, add);
-      if (detailed.length) this.header.append(h('label', { class: 'grouping-all', title: 'Inclure les propriétés détaillées présentes sur peu d’éléments. La recherche porte toujours sur toutes les propriétés.' }, all, `Toutes les propriétés (${integer.format(store.paths.length)})`));
-    }
     if (store.paths.length === 0) {
-      this.header.append(
-        h('p', { class: 'hint', text: 'Ce modèle n’a aucune propriété. Ajoutez son fichier JSON de métadonnées pour regrouper, colorer et filtrer les éléments.' }),
-        button('Ajouter un fichier JSON…', () => this.app.chooseMetadata(), { class: 'primary' }),
+      this.header.append(this.search,
+        h('p', { class: 'hint', text: 'Cette maquette est arrivée sans ses propriétés. Joignez son fichier .json pour ranger, colorer et filtrer ses éléments.' }),
+        button('Joindre les propriétés…', () => this.app.chooseMetadata()),
       );
+      return;
     }
+    const toggle = button('', () => {
+      this.arranging = !this.arranging;
+      this.renderHeader();
+      this.header.querySelector<HTMLElement>('.tree-by')!.focus();
+    }, { class: 'tree-by quiet small', title: 'Choisir les propriétés qui rangent les éléments', attrs: { 'aria-expanded': String(this.arranging) } });
+    toggle.append(h('span', { class: 'menu-label', text: this.paths.length > 0 ? `Rangé par ${this.paths.join(', puis ')}` : 'Non rangé' }), icon('chevron'));
+    this.header.append(this.search, toggle);
+    if (!this.arranging) return;
+
+    const chips = h('div', { class: 'chips' }, ...this.paths.map((path, index) => h('span', { class: 'chip' },
+      h('span', { class: 'chip-text', text: path, title: path }),
+      button('×', () => this.app.groupBy(this.paths.filter((_, i) => i !== index)), { class: 'chip-remove', title: 'Ne plus ranger par cette propriété', attrs: { 'aria-label': `Ne plus ranger par ${path}` } }))));
+    const { common, detailed } = groupingProperties(store);
+    const add = h('select', { attrs: { 'aria-label': 'Ranger aussi par' } }, h('option', { text: this.paths.length === 0 ? 'Ranger par…' : 'Puis par…', attrs: { value: '' } }));
+    for (const [title, paths] of [['Propriétés courantes', common], ['Propriétés de quelques éléments', detailed]] as const) {
+      const free = paths.filter((path) => !this.paths.includes(path));
+      if (free.length > 0) add.append(h('optgroup', { attrs: { label: title } }, ...free.map((path) => h('option', { text: path, attrs: { value: path } }))));
+    }
+    add.addEventListener('change', () => { if (add.value) this.app.groupBy([...this.paths, add.value]); });
+    this.header.append(chips, add);
   }
 
   private rebuild(keepOpen = false): void {
@@ -149,18 +145,27 @@ export class TreePanel {
     this.paths = this.paths.filter((path) => store.paths.includes(path));
     this.app.groupingPaths = [...this.paths];
     this.renderHeader();
-    clear(this.list);
-    this.root = null;
     if (!model) {
-      this.list.append(emptyState({ icon: 'tree', title: 'Aucune maquette ouverte', text: 'Ses éléments apparaîtront ici, rangés par niveau et par type.' }));
+      this.root = null;
+      this.list.replaceChildren(emptyState({ icon: 'tree', title: 'Aucune maquette ouverte', text: 'Ses éléments apparaîtront ici, rangés par niveau et par type.' }));
       return;
     }
 
-    const all = Array.from({ length: model.count }, (_, i) => i);
-    const groups = this.paths.length > 0 ? buildTree(store, this.paths, all) : null;
+    this.renderTree();
+    if (open.size > 0) this.reopen(this.root!, '', open);
+  }
+
+  /** L'arbre, ou les éléments dont le nom ou l'identifiant contient la recherche. */
+  private renderTree(): void {
+    const { model, store } = this.app, { query } = this;
+    if (!model) return;
+    clear(this.list);
+    const all: number[] = [];
+    for (let i = 0; i < model.count; i++) if (query === '' || fold(this.app.elementLabel(i)).includes(query) || fold(model.keys[i]) === query) all.push(i);
+    if (all.length === 0) this.list.append(emptyState({ title: 'Aucun élément trouvé', text: 'La recherche porte sur le nom des éléments.' }));
+    const groups = query === '' && this.paths.length > 0 ? buildTree(store, this.paths, all) : null;
     this.root = this.createList(this.list, 0, groups, all);
     this.renderList(this.root);
-    if (open.size > 0) this.reopen(this.root, '', open);
     this.refresh();
   }
 
@@ -244,13 +249,14 @@ export class TreePanel {
 
   private createGroup(group: TreeGroup, depth: number): GroupView {
     const caret = button('', () => this.toggle(view), { class: 'caret', attrs: { 'aria-label': 'Déplier' } });
+    caret.append(icon('next'));
     const eye = this.createEye(() => {
       const hide = eye.dataset.state !== 'off';
       this.app.setVisible(group.elements, !hide);
     });
     const label = h('span', { class: 'row-label', text: group.label, title: `${group.path} : ${group.label}` });
     const row = h('div', { class: 'row group', attrs: { role: 'treeitem', 'aria-expanded': 'false', style: `--depth:${depth}` } },
-      caret, eye, label, h('span', { class: 'count', text: integer.format(group.elements.length) }),
+      caret, label, h('span', { class: 'count', text: integer.format(group.elements.length) }), eye,
     );
     row.addEventListener('click', (event) => {
       if ((event.target as HTMLElement).closest('button')) return;
@@ -269,7 +275,7 @@ export class TreePanel {
     const { app } = this;
     const eye = this.createEye(() => app.setVisible([index], eye.dataset.state === 'off'));
     const row = h('div', { class: 'row leaf', attrs: { role: 'treeitem', style: `--depth:${depth}` } },
-      eye, h('span', { class: 'row-label', text: app.elementLabel(index) }),
+      h('span', { class: 'row-label', text: app.elementLabel(index) }), eye,
     );
     row.addEventListener('click', (event) => {
       if ((event.target as HTMLElement).closest('button')) return;
@@ -283,7 +289,12 @@ export class TreePanel {
   }
 
   private createEye(onClick: () => void): HTMLButtonElement {
-    return button('', onClick, { class: 'eye', attrs: { 'data-state': 'on', 'aria-label': 'Afficher ou masquer' } });
+    const eye = button('', onClick, { class: 'eye', title: 'Afficher ou masquer', attrs: { 'data-state': 'on', 'aria-label': 'Afficher ou masquer' } });
+    const [on, off] = [icon('eye'), icon('mask')];
+    on.classList.add('eye-on');
+    off.classList.add('eye-off');
+    eye.append(on, off);
+    return eye;
   }
 
   private toggle(view: GroupView, open = view.body.hidden, depth = Number(view.row.style.getPropertyValue('--depth'))): void {

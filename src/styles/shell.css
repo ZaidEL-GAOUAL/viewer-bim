@@ -1,0 +1,216 @@
+/* La disposition de la page Maquette (Shell.ts, ViewTools.ts, App.ts) : la 3D prend la place, le reste n'arrive que s'il sert.
+   À gauche la barre d'outils et le panneau de l'outil ouvert, à droite la fiche de l'élément choisi, en bas les gestes de vue.
+   Moins de 1000 px : un panneau à la fois. Moins de 720 px : la barre passe en bas, le panneau est une feuille sous la maquette. */
+
+.app { display: grid; height: 100%; }
+.app.shell {
+  --left: min(var(--left-size, 352px), 45vw);
+  --right: min(var(--right-size, 340px), 45vw);
+  position: relative;
+  grid-template:
+    'head head head head' auto
+    'rail dock view props' minmax(0, 1fr)
+    'rail plan plan plan' auto
+    / var(--rail) var(--left) minmax(0, 1fr) var(--right);
+  overflow: hidden;
+}
+/* La colonne se vide d'un coup, la maquette prend la place ; le panneau, lui, garde sa largeur le temps de s'effacer. */
+.shell.left-collapsed { grid-template-columns: var(--rail) 0 minmax(0, 1fr) var(--right); }
+.shell.right-collapsed { grid-template-columns: var(--rail) var(--left) minmax(0, 1fr) 0; }
+.shell.left-collapsed.right-collapsed { grid-template-columns: var(--rail) 0 minmax(0, 1fr) 0; }
+
+.shell > .topbar { grid-area: head; }
+.shell > .rail { grid-area: rail; }
+.shell > .sidebar.left { grid-area: dock; width: var(--left); }
+.shell > .viewport { grid-area: view; }
+.shell > .sidebar.right { grid-area: props; justify-self: end; width: var(--right); }
+.shell > .schedule-panel { grid-area: plan; }
+/* Le planning ne prend de place que déplié. */
+.shell > .schedule-panel:has(> .schedule-body[hidden]) { display: none; }
+
+/* ------------------------------------------------------- la barre d'outils */
+
+.rail { position: relative; z-index: 6; display: flex; flex-direction: column; gap: var(--space-1); padding: 10px var(--space-2); overflow: hidden auto; border-right: 1px solid var(--border); background: var(--panel); scrollbar-width: thin; }
+.rail-item { position: relative; flex: none; }
+.rail-button { flex-direction: column; gap: 5px; width: 100%; min-height: 62px; padding: var(--space-1) 2px; border-radius: 10px; background: none; color: var(--muted); font-size: var(--size-xs); font-weight: 550; line-height: 1.1; text-align: center; }
+.rail-button svg { width: 25px; height: 25px; }
+.rail-button:hover:not(:disabled, [aria-pressed='true']) { background: var(--fill); color: var(--text); }
+.rail-button[aria-pressed='true'] { font-weight: 600; }
+.rail-line { flex: none; width: 40px; margin: var(--space-1) auto; border: 0; border-top: 1px solid var(--border); }
+/* La croix qui retire un outil : seulement tant que « Plus d'outils » est ouvert. */
+.rail-cut { position: absolute; top: 2px; right: 4px; display: none; width: 24px; min-height: 24px; border: 2px solid var(--panel); border-radius: 50%; background: var(--primary); color: var(--primary-text); }
+.rail-cut svg { width: 12px; height: 12px; }
+.rail-cut:hover:not(:disabled) { background: var(--danger); color: var(--accent-text); }
+.rail-cut::after { content: ''; position: absolute; inset: -8px -6px -10px -12px; }
+.rail.editing .rail-cut { display: inline-flex; }
+
+/* ------------------------------------------------------------ les panneaux */
+
+.sidebar { position: relative; z-index: 5; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); }
+.sidebar.left { border-right: 1px solid var(--border); }
+.sidebar.right { border-left: 1px solid var(--border); }
+.app.left-collapsed > .sidebar.left, .app.right-collapsed > .sidebar.right { display: none; }
+
+.dock-head { display: flex; flex: none; align-items: center; gap: var(--space-half); min-height: 60px; padding: 10px var(--space-3) var(--space-1) var(--space-5); }
+.dock-title { flex: 1; min-width: 0; margin: 0; font-size: var(--size-xl); overflow-wrap: anywhere; }
+.dock-back { margin-left: calc(-1 * var(--space-3)); }
+/* L'épingle pleine : l'outil est dans la barre. */
+.dock-pin[aria-pressed='true'], .dock-pin[aria-pressed='true']:hover:not(:disabled) { background: none; color: var(--text); }
+.dock-pin[aria-pressed='true']:hover:not(:disabled) { background: var(--fill); }
+.dock-body { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.dock-page { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; }
+.dock-page > .panel { flex: 1; min-height: 0; }
+.panel { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.dock-intro, .dock-needs, .dock-note { margin: 0; color: var(--muted); line-height: 1.4; }
+.dock-intro, .dock-needs { padding: 0 var(--space-5) var(--space-3); }
+.dock-note { font-size: var(--size-s); }
+.dock-needs { display: none; }
+.no-model .dock-page:has(> .dock-needs) > :not(.dock-needs) { display: none; }
+.no-model .dock-needs { display: block; }
+
+.dock-list { display: flex; flex-direction: column; padding: 0 10px var(--space-4); }
+.more-line { display: flex; align-items: center; gap: var(--space-half); padding: 0 var(--space-2) 0 10px; }
+.more-line .dock-row { flex: 1; min-width: 0; }
+
+/* Le bord d'un panneau se tire (panelSize.ts). */
+.grip { position: absolute; z-index: 2; top: 0; bottom: 0; width: 10px; cursor: col-resize; touch-action: none; }
+.grip.left { right: -5px; }
+.grip.right { left: -5px; }
+.grip::before { content: ''; position: absolute; top: 50%; left: 3px; width: 4px; height: 36px; margin-top: -18px; border-radius: 2px; background: var(--control-border); opacity: 0.7; }
+.grip::after { content: ''; position: absolute; inset: 0 4px; }
+.grip:is(:hover, .dragging, :focus-visible)::after { background: var(--primary); }
+.grip:focus-visible { outline: none; }
+
+/* -------------------------------------------------------------- la maquette */
+
+.viewport { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--viewport); container: vue / size; }
+.canvas-host, .overlay-root, .measure-svg, .measure-labels, .globe-host { position: absolute; inset: 0; }
+/* La maquette se dessine sur un canvas transparent par-dessus le globe ; en mode carte, il laisse passer la souris jusqu'à lui. */
+.canvas-host { pointer-events: none; }
+.canvas-host canvas { display: block; outline: none; pointer-events: auto; touch-action: none; }
+.canvas-host canvas.external-camera { pointer-events: none; }
+.viewport.measuring canvas { cursor: crosshair; }
+.overlay-root { overflow: hidden; pointer-events: none; }
+
+/* Ce qui flotte sur la maquette : même fond, même ombre, aucun trait. */
+.view-tools, .view-actions, .view-note, .view-hint, .view-faces, .toast, .busy, .walk-card, .walk-speed { background: var(--panel); box-shadow: var(--shadow); }
+
+.view-tools { position: absolute; z-index: 3; bottom: 18px; left: 50%; display: flex; gap: 2px; max-width: calc(100% - 24px); padding: 5px; overflow-x: auto; border-radius: 14px; translate: -50%; scrollbar-width: none; }
+.view-tools .menu-wrap { display: flex; }
+.view-tool { flex: none; flex-direction: column; gap: 3px; min-width: 74px; min-height: 56px; padding: 0 6px; border-radius: 10px; background: none; color: var(--muted); font-size: var(--size-xs); font-weight: 550; line-height: 1.1; white-space: nowrap; }
+.view-tool svg, .view-tool svg:last-child { width: 22px; height: 22px; color: inherit; }
+.view-tool:hover:not(:disabled, [aria-pressed='true']) { background: var(--fill); color: var(--text); }
+.no-model :is(.view-tools, .view-notes, .view-top > .view-faces) { display: none; }
+
+/* Au-dessus de la barre : les actions de l'élément choisi, ou ce qui change l'affichage en ce moment. */
+.view-actions, .view-notes { position: absolute; z-index: 3; bottom: 100px; left: 50%; max-width: calc(100% - 24px); translate: -50%; }
+.view-actions { display: flex; align-items: center; gap: var(--space-half); padding: 5px 5px 5px var(--space-4); border-radius: var(--radius-l); }
+.view-actions button { flex: none; padding: 0 var(--space-3); background: none; }
+.view-actions button:hover:not(:disabled) { background: var(--fill); }
+.view-actions .icon-button { padding: 0; }
+.view-name-of { overflow: hidden; min-width: 0; max-width: 24ch; margin-right: var(--space-2); color: var(--accent); font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.view-notes { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); width: max-content; }
+.view-note { display: flex; align-items: center; gap: var(--space-1); min-height: var(--control); padding: 3px 3px 3px 14px; border-radius: var(--radius-l); font-weight: 550; }
+.view-note span { overflow: hidden; max-width: 34ch; text-overflow: ellipsis; white-space: nowrap; }
+.view-note button { min-height: calc(var(--control) - 6px); }
+
+/* En haut : le côté regardé en vue 2D, la consigne du geste, les messages. */
+.view-top { position: absolute; z-index: 4; top: var(--space-4); left: 50%; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); width: max-content; max-width: calc(100% - 24px); pointer-events: none; translate: -50%; }
+.view-top > * { max-width: 100%; pointer-events: auto; }
+.view-faces { overflow-x: auto; }
+.view-hint { display: flex; align-items: center; gap: var(--space-half); padding: 5px 5px 5px var(--space-4); border-radius: var(--radius-l); background: var(--primary); color: var(--primary-text); font-weight: 550; }
+.view-hint > span { padding: 6px var(--space-2) 6px 0; }
+.view-hint button { flex: none; background: none; color: inherit; }
+.view-hint button:hover:not(:disabled) { background: color-mix(in srgb, var(--primary-text) 18%, transparent); }
+.toast { max-width: min(560px, 100%); padding: 10px var(--space-4); border-radius: var(--radius-l); font-weight: 550; overflow-wrap: anywhere; }
+.toast.error { background: var(--danger-soft); box-shadow: var(--shadow), inset 0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent); }
+.busy { position: absolute; z-index: 5; top: 50%; left: 50%; max-width: min(560px, calc(100% - 32px)); padding: var(--space-3) var(--space-5); border-radius: var(--radius-l); font-weight: 600; translate: -50% -50%; }
+
+/* Sans maquette : où la déposer. */
+.empty { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--space-6); overflow-y: auto; }
+.empty-card { display: grid; justify-items: center; gap: var(--space-3); width: min(640px, 100%); padding: clamp(28px, 6vw, 64px) var(--space-6); border: 2px dashed var(--control-border); border-radius: 16px; background: var(--panel); text-align: center; }
+.empty-card > svg { width: 52px; height: 52px; }
+.empty-card h1 { margin: 0; font-size: 26px; }
+.empty-card p { margin: 0; color: var(--muted); }
+.empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-top: var(--space-2); }
+.empty-card .empty-legal { margin-top: var(--space-4); font-size: var(--size-xs); }
+.app.dragging .viewport::after { content: 'Lâchez les fichiers ici'; position: absolute; z-index: 8; inset: 12px; display: grid; place-items: center; border: 3px dashed var(--accent); border-radius: 16px; background: color-mix(in srgb, var(--accent-soft) 90%, transparent); color: var(--accent); font-size: var(--size-xl); font-weight: 650; pointer-events: none; }
+
+/* C'est la largeur de la vue qui compte, pas celle de la fenêtre. */
+@container vue (max-width: 520px) {
+  .view-tool { min-width: 60px; padding: 0 3px; }
+  .view-actions { padding: 5px; }
+  .view-name-of { display: none; }
+}
+@container vue (max-width: 430px) {
+  .view-actions button { padding: 0 9px; }
+  .view-actions button:not(.icon-button) > svg { display: none; }
+}
+
+/* ----------------------------------------- fenêtre étroite, puis téléphone */
+
+@media (max-width: 1000px) {
+  .app.shell {
+    --left: clamp(250px, var(--left-size, 352px), calc(100vw - var(--rail) - 390px));
+    --right: clamp(250px, var(--right-size, 340px), calc(100vw - var(--rail) - 390px));
+  }
+}
+
+@media (max-width: 720px) {
+  .app.shell, .shell:is(.left-collapsed, .right-collapsed) {
+    --sheet: 54dvh;
+    grid-template:
+      'head' auto
+      'view' minmax(0, 1fr)
+      'plan' auto
+      'sheet' var(--sheet)
+      'rail' auto
+      / minmax(0, 1fr);
+  }
+  .shell.left-collapsed.right-collapsed { --sheet: 0px; }
+  .shell > :is(.sidebar.left, .sidebar.right) { grid-area: sheet; align-self: end; justify-self: stretch; width: auto; height: 54dvh; border: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -4px 20px rgb(0 0 0 / 0.12); }
+  .grip { display: none; }
+  .rail { flex-direction: row; gap: 2px; padding: 6px 6px max(6px, env(safe-area-inset-bottom)); overflow: visible; border: 0; border-top: 1px solid var(--border); }
+  .rail-item { flex: 1 1 0; min-width: 0; }
+  .rail-item.far, .rail-line { display: none; }
+  .rail-button { min-height: 56px; }
+  .rail-cut { top: -6px; right: 6px; }
+  .view-tools { top: 10px; right: 10px; bottom: auto; left: auto; flex-direction: column; max-height: calc(100% - 20px); overflow: hidden auto; translate: none; }
+  .view-tools .menu-wrap { flex-direction: column; }
+  .view-tool { min-width: 60px; min-height: 48px; }
+  .view-top { top: 10px; left: 10px; align-items: flex-start; max-width: calc(100% - 96px); translate: none; }
+  .view-notes { bottom: 10px; left: 10px; flex-direction: column; align-items: flex-start; max-width: calc(100% - 96px); translate: none; }
+  /* Les actions de l'élément sont au pied de sa fiche. */
+  .sidebar.right > .view-actions { position: static; flex: none; max-width: none; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); border-radius: 0; box-shadow: none; translate: none; }
+  .sidebar.right > .view-actions > :is(.view-name-of, .icon-button) { display: none; }
+  .sidebar.right > .view-actions > button { flex: 1 1 auto; min-height: 44px; padding: 0 var(--space-2); background: var(--fill); }
+  .sidebar.right > .view-actions > button > svg { display: none; }
+}
+
+/* ------------------------------------------------------------ le mouvement
+   Un panneau glisse depuis son bord, une page d'outil apparaît, un message descend. Tout suit `display` : aucun script. */
+
+@media (prefers-reduced-motion: no-preference) {
+  .shell > .sidebar { transition: opacity var(--out), translate var(--out), display 0.15s allow-discrete; }
+  .shell.left-collapsed > .sidebar.left { opacity: 0; translate: -36px 0; }
+  .shell.right-collapsed > .sidebar.right { opacity: 0; translate: 36px 0; }
+  .shell:not(.left-collapsed) > .sidebar.left, .shell:not(.right-collapsed) > .sidebar.right { transition-duration: 0.2s; transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @starting-style {
+    .shell:not(.left-collapsed) > .sidebar.left { opacity: 0; translate: -36px 0; }
+    .shell:not(.right-collapsed) > .sidebar.right { opacity: 0; translate: 36px 0; }
+  }
+  .dock-page, .dock .card, .view-actions, .view-notes, .view-hint, .view-faces, .toast, .walk-card { transition: opacity var(--in), transform var(--in); }
+  @starting-style {
+    .dock-page, .dock .card { opacity: 0; transform: translateY(6px); }
+    .view-actions, .view-notes { opacity: 0; transform: translateY(8px); }
+    .view-hint, .view-faces, .toast, .walk-card { opacity: 0; transform: translateY(-8px); }
+  }
+  .rail-cut { transition: scale var(--in); }
+  @starting-style { .rail-cut { scale: 0; } }
+  @media (max-width: 720px) {
+    .shell.left-collapsed > .sidebar.left, .shell.right-collapsed > .sidebar.right { translate: 0 48px; }
+    @starting-style {
+      .shell:not(.left-collapsed) > .sidebar.left, .shell:not(.right-collapsed) > .sidebar.right { opacity: 0; translate: 0 48px; }
+    }
+  }
+}

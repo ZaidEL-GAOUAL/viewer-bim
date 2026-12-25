@@ -43,7 +43,7 @@ export class WalkPanel {
     walk.canPlace = canPlace;
 
     this.button = button('Visite', () => this.toggle(), {
-      title: 'Mode visite : marcher dans la maquette à hauteur d’yeux, comme dans Revit ou Navisworks (V)',
+      title: 'Marcher dans la maquette, à hauteur d’yeux (V)',
       attrs: { 'aria-pressed': 'false' },
     });
 

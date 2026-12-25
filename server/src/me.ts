@@ -17,7 +17,7 @@ export const COMPANY_REF = `o.id, o.name, o.kind, o.type, m.role, o.modules_off 
 
 export async function readMe(db: Db): Promise<Me> {
   const me = await db.first<Omit<Me, 'companies' | 'email' | 'instanceAdmin'>>(
-    'select p.id, p.display_name as "displayName", p.revealed from public.profiles p where p.id = auth.uid()');
+    'select p.id, p.display_name as "displayName", p.revealed, p.removed from public.profiles p where p.id = auth.uid()');
   const companies = await db.rows<CompanyRef>(
     `select ${COMPANY_REF} from public.organisation_members m join public.organisations o on o.id = m.organisation_id
      where m.user_id = auth.uid() order by o.kind, lower(o.name), o.id`);
@@ -48,12 +48,14 @@ export function meRoutes(app: App, services: Services): void {
   app.patch('/me', async (c) => {
     const body = await readBody(c);
     const name = given(body, 'displayName') ? displayName(body) : null;
-    const revealed = given(body, 'revealed') ? [...new Set(list(body, 'revealed', 'Outils affichés', MODULE_IDS.length, (value) => {
-      if (!isModuleId(value)) throw invalid('Outils affichés : module inconnu.');
+    /** Sa barre : ce que la personne y a ajouté, ce qu'elle en a retiré. */
+    const modules = (key: string, label: string) => (given(body, key) ? [...new Set(list(body, key, label, MODULE_IDS.length, (value) => {
+      if (!isModuleId(value)) throw invalid(`${label} : module inconnu.`);
       return value;
-    }))] : null;
+    }))] : null);
     await asMe(c, services, (db) => db.run(
-      'update public.profiles set display_name = coalesce($1, display_name), revealed = coalesce($2, revealed) where id = auth.uid()', [name, revealed]));
+      'update public.profiles set display_name = coalesce($1, display_name), revealed = coalesce($2, revealed), removed = coalesce($3, removed) where id = auth.uid()',
+      [name, modules('revealed', 'Outils ajoutés'), modules('removed', 'Outils retirés')]));
     return c.json(await meOf(c, services));
   });
 

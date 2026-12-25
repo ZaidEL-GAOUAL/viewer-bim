@@ -33,14 +33,18 @@ test('le sombre du système et le sombre forcé ont les mêmes couleurs, et tout
 
 test('contrastes : texte 4,5:1, contour des contrôles et marque de focus 3:1, en clair et en sombre', () => {
   for (const [theme, map] of [['clair', light], ['sombre', forced]] as const) {
-    for (const surface of ['bg', 'panel', 'panel-alt', 'viewport']) {
-      for (const ink of ['text', 'muted', 'accent', 'signal', 'danger', 'success']) check(theme, map, ink, surface, 4.5);
+    for (const surface of ['bg', 'panel', 'panel-alt']) {
+      for (const ink of ['text', 'muted', 'accent', 'info', 'signal', 'danger', 'success']) check(theme, map, ink, surface, 4.5);
       check(theme, map, 'control-border', surface, 3);
     }
-    for (const tone of ['accent', 'signal', 'danger', 'success']) {
+    // Sur la vue 3D, l'orange dessine des traits et des repères : 3:1 ; ses textes ont leur propre fond.
+    for (const ink of ['accent', 'danger', 'control-border']) check(theme, map, ink, 'viewport', 3);
+    for (const fill of ['fill', 'fill-strong', 'viewport']) for (const ink of ['text', 'muted']) check(theme, map, ink, fill, 4.5);
+    for (const tone of ['accent', 'info', 'signal', 'danger', 'success']) {
       check(theme, map, tone, `${tone}-soft`, 4.5);
       check(theme, map, 'text', `${tone}-soft`, 4.5);
     }
     for (const fill of ['accent', 'danger']) check(theme, map, 'accent-text', fill, 4.5);
+    check(theme, map, 'primary-text', 'primary', 4.5);
   }
 });
