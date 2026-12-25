@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { CreatedInvitation, InstanceUser, Invitation, InvitationPreview, Me, ProjectMember, ProjectSummary } from '../../src/platform/contract.ts';
+import type { CreatedInvitation, InstanceUser, Invitation, InvitationPreview, Me, ProjectMember, ProjectSummary, Team } from '../../src/platform/contract.ts';
 import { companyOf, enter, newProject, PASSWORD, personalOf, testServer, tokenOf, type Person, type TestServer } from './helpers.ts';
 
 const TARGET = 'cible@exemple.fr';
@@ -36,6 +36,20 @@ test('qui invite une adresse ne devient pas cette personne : sans e-mail, l’ad
   assert.deepEqual([user!.email, user!.waiting], [TARGET, ['Appât (invitation de Mallory)', 'Tour A (Dupont)']]);
   await server.approve(TARGET);
   await thief.refused('auth', 'POST', '/auth/login', { email: TARGET, password: PASSWORD });
+});
+
+test('l’administrateur ne valide que ce qu’il a vu, rôle compris', async () => {
+  const server = await testServer(), admin = await server.admin();
+  const { mallory } = await awaited(server), bruno = await server.person('Bruno', 'Piège');
+  await server.browser().ok('POST', '/auth/register', { displayName: 'Cible', email: TARGET });
+  const [seen] = await waiting(server);
+  // Pendant qu'il lit, quelqu'un invite cette adresse et accepte à sa place.
+  const { link } = await bruno.ok<CreatedInvitation>('POST', `/companies/${companyOf(bruno)}/invitations`, { email: TARGET, role: 'owner' });
+  await mallory.ok('POST', '/invitations/accept', { token: tokenOf(link), displayName: 'X' });
+  assert.match((await admin.refused('conflict', 'POST', `/instance/users/${seen!.id}/approve`, { waiting: seen!.waiting })).error, /vient de changer/);
+  await admin.refused('invalid', 'POST', `/instance/users/${seen!.id}/approve`, {});
+  const [now] = await waiting(server);
+  assert.deepEqual([now!.status, now!.waiting], ['pending', ['Piège, comme propriétaire (invitation de Bruno)', 'Tour A (Dupont)']]);
 });
 
 test('une demande refusée part avec l’invitation qui l’a faite', async () => {
@@ -121,6 +135,14 @@ test('retirée ou rétrogradée, une personne ne revient pas avec une autre invi
   const guest = await invite({ projectId: tower.id, projectRole: 'guest' });
   await alice.ok('DELETE', `/projects/${tower.id}/members/${memberId}`);
   await dead(guest);
+  // Une équipe quittée ne revient pas non plus ; le reste de l'invitation, si.
+  const team = await alice.ok<Team>('POST', `/companies/${dupont}/teams`, { name: 'Structure' });
+  await alice.ok('PATCH', `/teams/${team.id}`, { members: [id] });
+  await alice.ok('PATCH', `/companies/${dupont}/members/${id}`, { role: 'admin' });
+  await server.sql(`insert into public.invitations (organisation_id, token_hash, email, role, team_id, created_by, expires_at, proven) values ($1, sha256($2::bytea), $3, 'member', $4, $5, now() + interval '1 day', true)`, [dupont, 'B'.repeat(43), TARGET, team.id, alice.id]);
+  await alice.ok('PATCH', `/teams/${team.id}`, { members: [] });
+  await target.ok('POST', '/invitations/accept', { token: 'B'.repeat(43), password: PASSWORD });
+  assert.deepEqual((await alice.ok<Team[]>('GET', `/companies/${dupont}/teams`))[0]!.members, []);
   const last = await invite({ projectId: tower.id, projectRole: 'guest' });
   await alice.ok('DELETE', `/companies/${dupont}/members/${id}`);
   await dead(last);

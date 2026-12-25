@@ -48,8 +48,8 @@ test('validation par l’administrateur : rien avant, et il voit ce que le compt
   const user = (await admin.ok<InstanceUser[]>('GET', '/instance/users'))[0]!;
   assert.deepEqual([user.email, user.status, user.companyName, user.waiting], ['paul@exemple.fr', 'pending', 'Durand', ['Tour A (Dupont)']]);
   await alice.refused('forbidden', 'POST', `/instance/users/${user.id}/approve`);
-  const { link } = await admin.ok<ApprovedUser>('POST', `/instance/users/${user.id}/approve`);
-  await admin.refused('conflict', 'POST', `/instance/users/${user.id}/approve`);
+  const { link } = await admin.ok<ApprovedUser>('POST', `/instance/users/${user.id}/approve`, { waiting: user.waiting });
+  await admin.refused('conflict', 'POST', `/instance/users/${user.id}/approve`, { waiting: [] });
   const line = server.lines.find((item) => item.details.action === 'account.approve' && item.details.subject === 'paul@exemple.fr')!;
   assert.deepEqual([line.event, line.details.actor], ['activity', 'admin@exemple.fr']);
 
@@ -96,7 +96,7 @@ test('compte validé, serveur avec e-mail : le lien part à l’adresse, l’adm
     const admin = await server.admin(), paul = server.browser();
     await paul.ok('POST', '/auth/register', register('paul@exemple.fr'));
     const [user] = (await admin.ok<InstanceUser[]>('GET', '/instance/users')).filter((item) => item.status === 'pending');
-    const { link } = await admin.ok<ApprovedUser>('POST', `/instance/users/${user!.id}/approve`);
+    const { link } = await admin.ok<ApprovedUser>('POST', `/instance/users/${user!.id}/approve`, { waiting: [] });
     assert.equal(link === null, mail === 'works');
     assert.deepEqual(server.mails.map((item) => item.to), mail === 'works' ? ['paul@exemple.fr'] : []);
     assert.equal((await enter(paul, 'paul@exemple.fr', tokenOf(link ?? server.mails[0]!.text))).email, 'paul@exemple.fr');

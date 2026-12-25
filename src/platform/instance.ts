@@ -47,7 +47,7 @@ async function users(screen: Screen): Promise<HTMLElement[]> {
     });
     if (!yes) return;
     try {
-      const { link } = await api<ApprovedUser>('POST', `/instance/users/${seg(user.id)}/approve`, {});
+      const { link } = await api<ApprovedUser>('POST', `/instance/users/${seg(user.id)}/approve`, { waiting: user.waiting });
       await screen.refresh();
       if (link === null) return screen.say(`Compte validé. Un e-mail est parti à ${user.email} pour choisir le mot de passe.`);
       dialog({
@@ -55,6 +55,7 @@ async function users(screen: Screen): Promise<HTMLElement[]> {
         body: [copyBox(link, screen.say)], actions: [{ label: 'Terminé', primary: true }],
       });
     } catch (error) {
+      await screen.refresh();
       screen.say(messageOf(error));
     }
   };

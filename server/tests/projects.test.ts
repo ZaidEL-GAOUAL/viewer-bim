@@ -160,7 +160,7 @@ test('l’administration du serveur : comptes et entreprises, pour lui seul', as
   assert.deepEqual([lowered.tokensMax, lowered.tokens.limit, lowered.storageMax, lowered.storage.limit], [1000, 1000, 10 * GIB, 10 * GIB]);
   assert.equal((await detail(alice, dupont)).limits.tokens, 1000);
   await admin.refused('not-found', 'PATCH', `/instance/companies/${unknownId()}`, { suspended: true });
-  await admin.refused('not-found', 'POST', `/instance/users/${unknownId()}/approve`);
+  await admin.refused('not-found', 'POST', `/instance/users/${unknownId()}/approve`, { waiting: [] });
 
   const { link } = await admin.ok<{ link: string }>('POST', `/instance/users/${gaston.id}/reset-link`);
   await server.browser().ok('POST', '/auth/reset', { token: tokenOf(link), password: 'un nouveau mot de passe' });
@@ -172,7 +172,7 @@ test('l’administration du serveur : comptes et entreprises, pour lui seul', as
   await admin.refused('conflict', 'POST', `/instance/users/${pending.id}/reset-link`);
   await admin.refused('conflict', 'POST', `/instance/users/${gaston.id}/reject`);
   await admin.ok('POST', `/instance/users/${pending.id}/reject`);
-  await admin.refused('not-found', 'POST', `/instance/users/${pending.id}/approve`);
+  await admin.refused('not-found', 'POST', `/instance/users/${pending.id}/approve`, { waiting: [] });
   const [left] = await server.sql<{ n: number }>('select count(*)::int as n from public.organisations o where not exists (select 1 from public.organisation_members m where m.organisation_id = o.id)');
   assert.equal(left!.n, 0);
 });

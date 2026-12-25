@@ -11,7 +11,7 @@ import { limitsOf, type LimitColumns } from './limits.ts';
 import { approvedMail } from './mail.ts';
 import { closeSessions } from './sessions.ts';
 import { issueToken, linkTo } from './tokens.ts';
-import { boolean, given, idOf, limit } from './validate.ts';
+import { boolean, given, idOf, limit, list } from './validate.ts';
 import pkg from '../package.json' with { type: 'json' };
 
 /** Sept jours pour choisir son mot de passe : le temps de lire l'e-mail, ou de recevoir le lien de vive voix. */
@@ -46,7 +46,7 @@ const readUsers = (db: Db, id: string | null = null): Promise<InstanceUser[]> =>
        from public.memberships m join public.projects pr on pr.id = m.project_id and pr.deleted_at is null join public.organisations o on o.id = pr.organisation_id
        where m.email = u.email
        union
-       select coalesce(pr.name, o.name) || ' (invitation de ' || coalesce(nullif(w.display_name, ''), wu.email) || ')'
+       select concat_ws(' et ', case i.role when 'owner' then o.name || ', comme propriétaire' when 'admin' then o.name || ', comme administrateur' when 'member' then o.name end, pr.name) || ' (invitation de ' || coalesce(nullif(w.display_name, ''), wu.email) || ')'
        from public.invitations i join public.organisations o on o.id = i.organisation_id join public.profiles w on w.id = i.created_by join auth.users wu on wu.id = i.created_by
        left join public.projects pr on pr.id = i.project_id
        where i.accepted_by = u.id and i.expires_at > now() order by 1) else '{}'::text[] end as waiting,
@@ -93,12 +93,15 @@ export function instanceRoutes(app: App, services: Services): void {
   // de passe : un lien pour le faire part à l'adresse, ou est rendu à l'administrateur, qui le transmet.
   app.post('/instance/users/:id/approve', async (c) => {
     const id = idOf(c.req.param('id'));
+    const seen = list(await readBody(c), 'waiting', 'Ce qui attend ce compte', 1000, String);
     const { user, token } = await database.system(async (db) => {
       const row = await db.first<{ confirmed: boolean; wanted: Parameters<typeof openAccount>[3] }>(
         `select email_confirmed_at is not null as confirmed, coalesce(raw_user_meta_data -> 'wanted', '{}') as wanted from auth.users where id = $1 for update`, [id]);
       if (!row) throw notFound();
       if (row.confirmed) throw conflict('Ce compte est déjà ouvert.');
       const before = await userOf(db, id);
+      // N'importe qui peut inviter cette adresse, et accepter, pendant que l'administrateur lit : il ne valide que ce qu'il a vu.
+      if (JSON.stringify(before.waiting) !== JSON.stringify(seen)) throw conflict('Ce qui attend ce compte vient de changer. Relisez la liste, puis validez.');
       await openAccount(db, id, null, row.wanted);
       await joinAccepted(db, id);
       return { user: before, token: await issueToken(db, 'reset', APPROVED_HOURS, id) };

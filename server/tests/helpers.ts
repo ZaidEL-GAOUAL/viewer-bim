@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after } from 'node:test';
 import pg from 'pg';
-import type { ApiError, CompanyDetail, CompanyRole, ApprovedUser, CreatedInvitation, ErrorCode, Me, ProjectFileDetail, ProjectSummary, UploadTicket } from '../../src/platform/contract.ts';
+import type { ApiError, CompanyDetail, CompanyRole, ApprovedUser, CreatedInvitation, InstanceUser, ErrorCode, Me, ProjectFileDetail, ProjectSummary, UploadTicket } from '../../src/platform/contract.ts';
 import { readConfig, type Config } from '../src/config.ts';
 import type { Db } from '../src/db.ts';
 import type { Log } from '../src/log.ts';
@@ -175,8 +175,8 @@ export async function testServer(options: { env?: Record<string, string>; databa
       return person;
     })()),
     approve: async (email) => {
-      const boss = await server.admin(), user = (await boss.ok<{ id: string; email: string }[]>('GET', '/instance/users')).find((item) => item.email === email)!;
-      const { link } = await boss.ok<ApprovedUser>('POST', `/instance/users/${user.id}/approve`);
+      const boss = await server.admin(), user = (await boss.ok<InstanceUser[]>('GET', '/instance/users')).find((item) => item.email === email)!;
+      const { link } = await boss.ok<ApprovedUser>('POST', `/instance/users/${user.id}/approve`, { waiting: user.waiting });
       return tokenOf(link ?? mails.at(-1)!.text);
     },
     person: async (name, company) => {

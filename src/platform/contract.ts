@@ -314,7 +314,8 @@ POST   /chantier/objects/remove { paths }                                     �
 
 Administrateur du serveur :
 GET    /instance/users                           InstanceUser[]
-POST   /instance/users/:id/approve                                            → ApprovedUser
+POST   /instance/users/:id/approve { waiting }                                → ApprovedUser
+       (`waiting` : la liste montrée à l'administrateur ; 409 si elle a changé depuis)
 POST   /instance/users/:id/reject | suspend | resume                          → { ok: true }
 POST   /instance/users/:id/reset-link                                         → { link }
 GET    /instance/companies                       InstanceCompany[]
