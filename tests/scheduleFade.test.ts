@@ -125,6 +125,8 @@ test('le fondu réutilise la transparence sans altérer la géométrie, les coup
     const shader = compile(material);
     assert.equal(shader.uniforms.uElementSchedule, model.state.scheduleUniform);
     assert.match(shader.vertexShader, /BIM_SOLID_ONLY[\s\S]*vBimFade < 1\.0/);
+    // Comparées à 1 dans le fragment : interpolées, elles perçaient des trous dans les surfaces opaques (1 devenu 0,9999999).
+    for (const source of [shader.vertexShader, shader.fragmentShader]) for (const name of ['vBimFade', 'vBimOpacity']) assert.match(source, new RegExp(`^flat varying float ${name};`, 'm'));
     assert.match(shader.fragmentShader, /diffuseColor\.a \*= vBimFade/);
   }
   model.state.advanceScheduleFade(240);

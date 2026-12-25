@@ -350,8 +350,10 @@ uniform highp sampler2D uElementOpacity;
 uniform highp sampler2D uElementSchedule;
 uniform vec3 uSelectColor;
 varying float vBimFlat;
-varying float vBimOpacity;
-varying float vBimFade;
+// flat : la même valeur sur tout le triangle. Interpolé, un 1 devient 0,9999999 sur certaines cartes, et le test « < 1 »
+// du fragment perçait des trous dans les surfaces opaques.
+flat varying float vBimOpacity;
+flat varying float vBimFade;
 vec3 bimSRGBToLinear( vec3 c ) {
 	return mix( pow( ( c + 0.055 ) / 1.055, vec3( 2.4 ) ), c / 12.92, vec3( lessThanEqual( c, vec3( 0.04045 ) ) ) );
 }
@@ -390,8 +392,8 @@ vBimFlat = 0.0;
 // de sélection seraient dénaturées. `vBimFlat` efface donc la texture à proportion.
 const FRAGMENT_PARS = /* glsl */ `
 varying float vBimFlat;
-varying float vBimOpacity;
-varying float vBimFade;
+flat varying float vBimOpacity;
+flat varying float vBimFade;
 uniform int uBimOpacityPass;
 `;
 
