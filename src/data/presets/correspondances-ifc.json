@@ -9,12 +9,13 @@
     { "ifc": ["Matériaux"], "compare": "overlap", "revit": [{ "name": "Matériaux" }, { "name": "Matériau" }, { "name": "Material" }, { "name": "Matériau structurel" }, { "name": "Structural Material" }] },
     { "ifc": ["Type prédéfini"], "revit": [{ "name": "Type IFC prédéfini" }, { "name": "Type IFC prédéfini du type" }, { "name": "IFC Predefined Type" }, { "name": "Type IFC Predefined Type" }] },
     {
-      "ifc": ["Pset_*Common / IsExternal"],
+      "ifc": ["Pset_WallCommon / IsExternal", "Pset_CurtainWallCommon / IsExternal", "Pset_SlabCommon / IsExternal", "Pset_DoorCommon / IsExternal"],
       "revit": [
         { "name": "Fonction", "values": { "Extérieur": true, "Intérieur": false } },
         { "name": "Function", "values": { "Exterior": true, "Interior": false } }
       ]
     },
+    { "ifc": ["Pset_*Common / IsExternal"], "revit": [{ "name": "IsExternal" }] },
     {
       "ifc": ["Pset_*Common / LoadBearing"],
       "revit": [

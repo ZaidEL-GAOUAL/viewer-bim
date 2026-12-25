@@ -124,6 +124,7 @@ export async function addModelFiles(app: App, inputs: InputFile[], role: ModelSo
 
     // Ses métadonnées : la base qui décrit le plus de ses éléments, puis ses JSON de modifications (des étapes annulables).
     const { metadata, overlays } = chooseMetadata(own, candidates, [...added.keyMap.keys()]);
+    app.sourceFiles.set(added.source.name, file.file);
     added.source.origin = { ...producerOf(kind, generator), metadata: metadataUse(own, metadata, overlays) };
     app.changeParts(added.change, metadata ? rekeyMetadata(metadata, added.keyMap) : null);
     const locks = metadata?.readOnly ?? (kind === 'ifc' ? IFC_READ_ONLY : []);

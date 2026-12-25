@@ -55,7 +55,8 @@ export class IfcTooLargeError extends Error {}
 function tooLarge(file: File, reason: string): IfcTooLargeError {
   return new IfcTooLargeError(
     `« ${file.name} » (${megabytes(file.size)} Mo) ${reason} ` +
-      'Essayez un fichier plus léger (un seul lot ou un seul bâtiment, par exemple), ou convertissez-le hors du navigateur avec pipeline/ifc_to_glb.py, puis ouvrez le GLB et le JSON obtenus.',
+      'Essayez un fichier plus léger (un seul lot ou un seul bâtiment, par exemple), ou convertissez-le hors du navigateur avec pipeline/ifc_to_glb.py, puis ouvrez le GLB et le JSON obtenus. ' +
+      'Pour vérifier ses données sans l’afficher : groupe « Contrôler », outil « Contrôle avant livraison ».',
   );
 }
 

@@ -102,6 +102,8 @@ export interface DeliveryResult {
   detail(finding: DeliveryFinding): FindingDetail;
   keyOf(finding: DeliveryFinding): string;
   labelOf(finding: DeliveryFinding): string;
+  /** De quoi retrouver l'élément dans Revit et dans l'IFC : son numéro Revit (le repère de l'IFC, à défaut), sa classe, son niveau. */
+  placeOf(finding: DeliveryFinding): { mark: string; className: string; level: string };
 }
 
 export interface DeliveryInput {
@@ -111,7 +113,7 @@ export interface DeliveryInput {
   pairs: readonly NamePair[];
 }
 
-const CLASS = 'Classe IFC', LEVEL = 'Niveau', PROXY = 'IfcBuildingElementProxy', SPACE = 'IfcSpace';
+const CLASS = 'Classe IFC', LEVEL = 'Niveau', TAG = 'Repère', REVIT_ID = 'Identifiant Revit', PROXY = 'IfcBuildingElementProxy', SPACE = 'IfcSpace';
 const STATUSES: readonly DeliveryStatus[] = ['ok', 'missing-source', 'lost', 'different', 'wrong', 'not-exported', 'missing', 'unknown'];
 const noCounts = (): Record<DeliveryStatus, number> => Object.fromEntries(STATUSES.map((status) => [status, 0])) as Record<DeliveryStatus, number>;
 
@@ -177,7 +179,7 @@ function exportNames(property: string, source: DeliverySide | null, paths: reado
 
 /** Les propriétés de l'IFC que le contrôle lira : elles seules sont à charger. */
 export function neededPaths(rules: readonly RequirementRule[], pairs: readonly NamePair[], source: DeliverySide | null, paths: readonly string[]): string[] {
-  const needed = new Set([CLASS, LEVEL].filter((path) => paths.includes(path)));
+  const needed = new Set([CLASS, LEVEL, TAG].filter((path) => paths.includes(path)));
   for (const { applies, requirements } of rules) {
     for (const { property } of applies) {
       const path = conditionPath(property, paths);
@@ -385,6 +387,16 @@ export function* checkDeliveryJob({ source, export: exported, rules, pairs }: De
     labelOf: (finding) => {
       const [from, index] = side(finding);
       return from.label(index);
+    },
+    placeOf: ({ source: a, export: b }) => {
+      const first = (...tries: [DeliverySide | null, number, string][]): string => {
+        for (const [from, index, path] of tries) {
+          const value = from && index >= 0 ? from.value(index, path)?.value : undefined;
+          if (!isMissing(value)) return formatValue(value!);
+        }
+        return '';
+      };
+      return { mark: first([source, a, REVIT_ID], [exported, b, TAG]), className: first([exported, b, CLASS], [source, a, CLASS]), level: first([source, a, LEVEL], [exported, b, LEVEL]) };
     },
   };
 }
