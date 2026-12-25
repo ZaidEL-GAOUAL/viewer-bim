@@ -229,6 +229,21 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
   chaque élément ; « Copier le tableau » les copie pour un tableur. Les valeurs sont marquées
   « approx. » quand un maillage n'est pas une enveloppe fermée.
 
+- **Quantités vers Excel** : dans « Quantités manquantes », « Exporter vers Excel » écrit un `.xlsx` avec le détail par
+  élément et les totaux par niveau, catégorie et type (vrais nombres, filtres, unités dans les en-têtes).
+- **Contrôle avant livraison** (groupe « Contrôler ») : ouvrez le fichier Revit, choisissez l'IFC que vous allez envoyer, cliquez
+  « Contrôler ». Pour chaque valeur demandée et chaque élément, le résultat dit si elle est absente ou vide dans la maquette,
+  renseignée dans la maquette mais absente de l'IFC, différente, ou non vérifiée (et pourquoi). Il signale aussi les
+  identifiants en double, les éléments sans classe précise ou sans niveau, et les écarts de niveaux, de position et de nord vrai.
+  - Les valeurs demandées viennent d'un fichier IDS 1.0, d'une liste modifiable dans la carte, ou de la liste de départ livrée,
+    à remplacer par le cahier des charges du projet. Une valeur d'IDS donnée par une restriction (motif, liste, bornes) n'est pas
+    vérifiée : elle est nommée dans « À savoir ».
+  - Une correspondance de nom inconnue entre Revit et l'IFC n'est jamais comptée comme une erreur : choisissez le paramètre une
+    fois, ou importez le fichier de correspondance de l'export IFC de Revit (`.txt`).
+  - Sorties : couleurs dans la vue, observations, rapport PDF daté (fichiers, empreintes SHA-256, version du viewer, vue
+    colorée) et fichier Excel, une ligne par constat.
+  - Sans fichier Revit, l'IFC est contrôlé seul. Il est lu sans sa géométrie et sans l'afficher, jusqu'à 1 Go (150 Mo en deux
+    secondes environ sur la machine d'essai). Rien n'est envoyé.
 - **Isoler** : n'affiche que la sélection ; un second clic sur le même bouton rétablit
   l'affichage d'avant. **Masquer** cache la sélection ; le même bouton devient « Démasquer » et
   la fait revenir, même après avoir désélectionné. **Tout afficher** réaffiche tous les éléments
@@ -317,6 +332,7 @@ src/
   engine/    moteur 3D : chargement, fusion de la géométrie, rendu, picking, coupes, mesures
   geo/       carte : globe Cesium sous la maquette, géoréférencement, relief, bâtiments OSM
   ifc/       lancement du convertisseur IFC dans le navigateur (fil d'exécution séparé)
+             et lecture des données d'un IFC sans sa géométrie (`ifcData.ts`), pour le contrôle avant livraison
   revit/     lecture des .rvt dans le navigateur : worker, module WebAssembly livré dans pkg/, rapport
   usd/       lecture des fichiers USD (usda, usdz)
   assistant/ outils, message système et dialogue avec le worker de l'assistant
@@ -461,8 +477,8 @@ seulement). La mesure sur l'IFC de 21 Mo à 4 workers reste à refaire.
   Sketchfab, s'affiche, se coupe et se mesure, mais ses morceaux ne correspondent à aucun objet réel.
 
 - Les mesures supposent des modèles en mètres, comme l'impose glTF.
-- Taille des fichiers : un IFC est refusé au-delà de 100 Mo (conversion dans le navigateur), un
-  glTF, un GLB ou un USD au-delà de 1 500 Mo ; un fichier Revit n'a pas de limite de taille (le
+- Taille des fichiers : un IFC est refusé au-delà de 100 Mo (conversion dans le navigateur ; le contrôle avant livraison, qui
+  ne l'affiche pas, lit jusqu'à 1 Go), un glTF, un GLB ou un USD au-delà de 1 500 Mo ; un fichier Revit n'a pas de limite de taille (le
   budget de triangles borne le modèle ; seule la reconstruction par l'export IFC est refusée
   au-delà de 150 Mo).
 - Fichiers Revit : refus avant Revit 2012, formes approchées
