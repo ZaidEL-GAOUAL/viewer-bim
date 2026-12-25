@@ -246,6 +246,10 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
   Quick Look sur mobile nécessite alors un second clic. Le fichier reste local, sans envoi à un serveur.
 - **Panneaux repliables** : les boutons aux deux extrémités de la barre d'outils masquent ou
   affichent le panneau de gauche et celui de droite.
+- **Mon métier** : dans l'en-tête, on choisit son métier (architecte, conducteur de travaux,
+  économiste…) et la barre d'outils montre d'abord ce qui lui sert. Rien n'est retiré : le reste se
+  trouve dans « Plus d’outils », où une épingle garde un outil dans la barre. Le choix reste dans le
+  navigateur ; sans choix, tout est montré.
 - **Assistant sur les données** : recherches, comptages et calculs utilisent exclusivement les
   métadonnées ; aucune géométrie n’est envoyée au modèle d’IA (seul le navigateur lit la hauteur des
   objets, pour ordonner un planning) et l’assistant ne modifie aucun objet 3D. Il peut
@@ -320,11 +324,14 @@ src/
   revit/     lecture des .rvt dans le navigateur : worker, module WebAssembly livré dans pkg/, rapport
   usd/       lecture des fichiers USD (usda, usdz)
   assistant/ outils, message système et dialogue avec le worker de l'assistant
-  ui/        interface : barre d'outils et panneaux, en DOM natif
+  ui/        interface : barre d'outils et panneaux, en DOM natif ; composants communs (`kit.ts`),
+             en-tête des trois pages (`header.ts`), modules et métier (`modules.ts`)
+  styles/    jetons (couleurs, tailles, espaces) et composants ; à employer plutôt que des valeurs en dur
 pipeline/    convertisseur IFC → GLB ou USD + JSON (Python, IfcOpenShell) et ses tests
 revit/       lecteur de fichiers Revit (Rust, rvt-rs) compilé en WebAssembly, ses tests et ses échantillons
 worker/      service de l'assistant (Cloudflare Workers) : relais vers le modèle de langage
 tests/       tests des modules de données et du moteur
+composants.html  tous les composants et leurs états, en développement seulement (jamais publiée)
 scripts/     outils du dépôt (sept fichiers) : génération du modèle et du planning de démonstration
              (`make-sample.mjs`, `make-demo-planning.mjs`), compilation du lecteur Revit
              (`build-revit.mjs`), ses échantillons et son catalogue (`fetch-revit-samples.mjs`,

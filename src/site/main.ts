@@ -7,7 +7,7 @@ import '@fontsource/barlow-semi-condensed/600.css';
 import '../styles.css';
 import './site.css';
 import { SitePage } from './SitePage.ts';
-import { applyTheme } from '../ui/Shell.ts';
+import { applyTheme } from '../ui/header.ts';
 
 applyTheme();
 

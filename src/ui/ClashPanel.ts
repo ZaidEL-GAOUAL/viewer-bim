@@ -347,7 +347,7 @@ export class ClashPanel {
     const counts = CLASH_STATUSES.map((status) => [status, records.filter((record) => record.status === status).length] as const).filter(([, n]) => n > 0);
     this.results.append(h('p', { class: 'dimensions-title', text: counts.map(([status, n]) => `${STATUS_LABELS[status]} : ${integer.format(n)}`).join(' · ') }),
       h('div', { class: 'tool-row' },
-        button('Créer des observations', () => this.bridge('observations'), { title: 'Une observation par conflit nouveau ou actif, avec ses deux éléments et une vue qui le regarde (suivi de chantier)' }),
+        button('Créer des observations', () => this.bridge('observations'), { title: 'Une observation par conflit nouveau ou actif, avec ses deux éléments et une vue qui le regarde (suivi de chantier)', attrs: { 'data-module': 'chantier' } }),
         button('Exporter en BCF', () => this.bridge('bcf'), { title: 'Tous les conflits en BCF 3.0, pour les autres outils de coordination' })));
     if (elsewhere > 0) this.results.append(h('p', { class: 'hint', text: `${plural(elsewhere, 'conflit enregistré')} entre des maquettes qui ne sont pas toutes ouvertes : gardé${elsewhere > 1 ? 's' : ''} tel${elsewhere > 1 ? 's' : ''} quel${elsewhere > 1 ? 's' : ''}.` }));
     const order = (p: { record: ClashRecord }, q: { record: ClashRecord }) => (this.deepestFirst ? q.record.depth - p.record.depth : p.record.depth - q.record.depth);

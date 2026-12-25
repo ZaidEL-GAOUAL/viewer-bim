@@ -6,7 +6,7 @@ import '@fontsource/barlow-semi-condensed/500.css';
 import '@fontsource/barlow-semi-condensed/600.css';
 import '../styles.css';
 import './chantier.css';
-import { applyTheme } from '../ui/Shell.ts';
+import { applyTheme } from '../ui/header.ts';
 import { ChantierPage } from './ChantierPage.ts';
 import { connectBackend, isDemo, localDatabase } from './backend/connect.ts';
 import { openKv } from './kv.ts';

@@ -1,8 +1,9 @@
 import { Box3, Sphere } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { PropertyStore, unflattenProperties, ownValue, parseMetadata, type Metadata, type PropValue } from '../data/metadata.ts';
+import { PropertyStore, compareValues, unflattenProperties, ownValue, parseMetadata, type Metadata, type PropValue } from '../data/metadata.ts';
 import { applyOverlays, buildStore, chooseMetadata, countMatches, metadataUse, modificationsFile, orphanNotice, userViewsOf } from '../data/sidecar.ts';
 import { levelsToJson, type Level } from '../data/levels.ts';
+import { isStoreyPath, storeyOrder } from '../data/storeys.ts';
 import { SplitSet, applyTailChange, loadSplits, splitRefusalsOf, splitsOf, splitsToJson, type TailChange } from '../data/splits.ts';
 import { zonesOf, zonesToJson, type Zone } from '../data/zones.ts';
 import { clashesToJson, type ClashRecord, type ClashTest } from '../data/clashes.ts';
@@ -15,7 +16,11 @@ import { ComparePanel } from './ComparePanel.ts';
 import { ModelsPanel } from './ModelsPanel.ts';
 import { ObservationsPanel } from './ObservationsPanel.ts';
 import { Sketch } from '../engine/sketch.ts';
-import { Shell, applyTheme, menuButton, pageTabs, themeButton, type MenuCard, type ShellTool } from './Shell.ts';
+import { Shell, type MenuCard, type ShellTool } from './Shell.ts';
+import { applyTheme, pageHeader } from './header.ts';
+import { menu, type MenuItem } from './kit.ts';
+import { currentModules, keepModule, onModulesChange } from './modules.ts';
+import type { ModuleId } from '../platform/modules.ts';
 import { QuantitiesPanel } from './QuantitiesPanel.ts';
 import { ExportActions } from './ExportActions.ts';
 import { RequirementsPanel } from './RequirementsPanel.ts';
@@ -48,7 +53,7 @@ import { AXES, PLANE_NAMES } from '../engine/Sections.ts';
 import { STANDARD_VIEWS, VIEW_ORDER } from '../engine/views.ts';
 import { button, download, h, stored } from './dom.ts';
 import { integer, plural, s } from '../data/text.ts';
-import { iconButton } from './icons.ts';
+import { icon, iconButton, type IconName } from './icons.ts';
 import { combineNotices, type Notice } from './notices.ts';
 import { AssistantPanel } from './AssistantPanel.ts';
 import { DimensionsCard } from './DimensionsCard.ts';
@@ -79,6 +84,11 @@ type Tool = 'select' | MeasureTool | 'section' | 'sketch' | 'pin';
 
 /** Fenêtre étroite : les panneaux latéraux s'ouvrent par-dessus la vue 3D (même seuil que styles.css). */
 const NARROW_LAYOUT = '(max-width: 960px)';
+
+/** Le nom d'un outil de vue : le mot entier au large, une icône et un mot court dans une barre étroite. */
+function viewLabel(control: HTMLButtonElement, label: string, short: string, name: IconName): void {
+  control.replaceChildren(icon(name), h('span', { class: 'view-long', text: label }), h('span', { class: 'view-short', text: short }));
+}
 const SECTION_HINT = 'Cliquez une surface : un plan de coupe s’y pose, orienté comme elle, et retire ce qui est devant. Échap annule.';
 const PIN_HINT = 'Cliquez sur la maquette, ou sur le plan ouvert : une observation s’y pose, avec la vue du moment. Échap annule.';
 /** Format des fichiers 3D produits par la conversion d'un IFC, et viewer associé. */
@@ -209,6 +219,8 @@ export class App {
   /** La caméra d'avant l'ouverture de la première vue enregistrée : « Vue par défaut » la rétablit. */
   private cameraBeforeViews: ReturnType<Viewer['capturePose']> | null = null;
   private keyIndex: Map<string, number> | null = null;
+  /** L'ordre des étages, par propriété qui range par étage (voir `valueOrder`). */
+  private readonly storeyOrders = new Map<string, (a: string, b: string) => number>();
   private readonly planning: SchedulePanel;
   /** Planning 4D panel as it was before each step that wrote dates and opened it (see `openPlanning`), by undo step. */
   private readonly planningBefore = new WeakMap<object, () => void>();
@@ -268,7 +280,7 @@ export class App {
     const study = studyCard(this);
 
     // Le mode carte est un mode de la vue (pas un outil du panneau) : son état pressé suit `mapPanel.onChange`.
-    const mapToggle = button('Carte', () => void this.mapPanel.toggle(), { title: 'Poser la maquette sur la carte (globe, plan ou photo aérienne)', attrs: { 'aria-pressed': 'false' } });
+    const mapToggle = button('Carte', () => void this.mapPanel.toggle(), { title: 'Poser la maquette sur la carte (globe, plan ou photo aérienne)', attrs: { 'aria-pressed': 'false', 'data-module': 'carte' } });
     const sectionPanel = new SectionPanel(this);
     const viewsPanel = new ViewsPanel(this);
     // Mode visite : touche V ou bouton, carte d'aide dans la vue ; le double-clic ne replace que hors mesure.
@@ -321,7 +333,7 @@ export class App {
     const exports = new ExportActions(this);
     this.modelDownload = button('Maquette 3D', () => void this.download('model'), { class: 'dock-row' });
     this.changesDownload = button('Enregistrer mes modifications', () => void this.download('changes'), { class: 'dock-row primary-row', title: 'Seulement ce que vous avez changé (JSON) : rouvert avec le fichier d’origine, il rétablit vos modifications, vues, découpages et observations' });
-    this.jsonDownload = button('Toutes les propriétés', () => void this.download('json'), { class: 'tool-row', title: 'Toutes les propriétés de la maquette (JSON), modifications comprises' });
+    this.jsonDownload = button('Toutes les propriétés', () => void this.download('json'), { class: 'dock-row', title: 'Toutes les propriétés de la maquette (JSON), modifications comprises' });
     for (const item of exports.buttons) item.classList.add('dock-row');
     // Les modifications de propriétés ne vivent que dans la page : on prévient avant de la quitter.
     window.addEventListener('beforeunload', (event) => {
@@ -375,33 +387,46 @@ export class App {
     this.stats = h('footer', { class: 'cartouche', attrs: { 'aria-label': 'État de la maquette' } });
     const openButton = button('Ouvrir…', () => fileInput.click(), { class: 'primary', title: 'Ouvrir un .ifc, un fichier Revit (.rvt, .rfa, gabarits .rte et .rft), ou un .glb ou .gltf avec son .json de métadonnées' });
     watchPreloadIntent({ page: window, openControl: openButton, preload: preloadIfc, storage: stored });
-    const leftToggle = panelToggle('left', 'le panneau des outils');
-    void leftToggle;
-    const fileMenu = menuButton('Plus', 'Autres façons d’ouvrir une maquette, et les exemples', [
-      { label: 'Ouvrir un dossier…', summary: 'Un .gltf avec son .bin et ses textures', run: () => folderInput.click() },
-      { label: 'Joindre des métadonnées…', summary: 'Ajouter ou remplacer le .json de la maquette affichée', run: () => this.chooseMetadata() },
-      { label: 'Exemple : petit bâtiment', summary: '220 éléments', run: () => void this.loadSample('demo') },
-      { label: 'Exemple : tour', summary: '22 500 éléments', run: () => void this.loadSample('demo-large') },
-      { label: 'Exemple : maquette IFC', summary: 'Convertie dans le navigateur', run: () => void this.loadSample('ifc') },
-      { label: 'Exemple : maquette Revit', summary: 'Lue sans Revit', run: () => void this.loadSample('revit') },
-    ]);
-    const topbar = h('header', { class: 'topbar' },
-      h('div', { class: 'brand', text: 'Viewer BIM' }),
-      pageTabs('maquette'),
-      h('div', { class: 'spacer' }),
-      h('div', { class: 'bar-group' }, openButton, modelsPanel.addButton, fileMenu, fileInput, folderInput, this.metadataInput),
-      themeButton(() => this.applyTheme()),
-      panelToggle('right', 'le panneau des propriétés'),
-    );
-    // Les outils de vue, en bas de la maquette : ce qui agit sur ce qu'on voit, à portée de main.
+    panelToggle('left', 'le panneau des outils');
+    const topbar = pageHeader({
+      current: 'maquette',
+      actions: [
+        { label: 'Ouvrir…', button: openButton, primary: true },
+        { label: 'Ajouter une maquette…', button: modelsPanel.addButton, module: 'maquettes' },
+      ],
+      more: [
+        { label: 'Ouvrir un dossier…', summary: 'Un .gltf avec son .bin et ses textures', run: () => folderInput.click() },
+        { label: 'Joindre des métadonnées…', summary: 'Ajouter ou remplacer le .json de la maquette affichée', run: () => this.chooseMetadata() },
+        { heading: 'Exemples' },
+        { label: 'Petit bâtiment', summary: '220 éléments', run: () => void this.loadSample('demo') },
+        { label: 'Tour', summary: '22 500 éléments', run: () => void this.loadSample('demo-large') },
+        { label: 'Maquette IFC', summary: 'Convertie dans le navigateur', run: () => void this.loadSample('ifc') },
+        { label: 'Maquette Revit', summary: 'Lue sans Revit', run: () => void this.loadSample('revit') },
+      ],
+      tools: [panelToggle('right', 'le panneau des propriétés')],
+      onTheme: () => this.applyTheme(),
+    });
+    topbar.append(fileInput, folderInput, this.metadataInput);
+    // Les outils de vue, en bas de la maquette : ce qui agit sur ce qu'on voit, à portée de main. Au large, des mots ; quand la
+    // vue est étroite (téléphone, deux panneaux ouverts), une icône et un mot court, et le reste derrière « Plus » (styles.css).
     const separator = () => h('span', { class: 'view-tools-sep', attrs: { 'aria-hidden': 'true' } });
+    const fit = button('Cadrer', () => this.fitSelection(), { title: 'Cadrer la vue sur la sélection, ou sur ce qui est affiché (F)' });
+    const showAll = button('Tout afficher', () => this.showWholeModel(), { title: 'Réafficher tous les éléments et cadrer le modèle entier (A)' });
+    for (const [control, name, short] of [[selectTool, 'select', 'Sélection'], [this.twoDButton, 'plan', '2D'], [fit, 'frame', 'Cadrer'], [this.maskButton, 'mask', 'Masquer'], [this.isolateButton, 'isolate', 'Isoler']] as const) viewLabel(control, control.textContent ?? '', short, name);
+    /** Les commandes qui ne tiennent pas dans une barre étroite, lues sur leurs propres boutons. */
+    const rest: [string, HTMLButtonElement][] = [['Désélectionner', deselect], ['Tout afficher', showAll], ['Visite', walkPanel.button], ['Carte', mapToggle], ['Annuler la modification', undo], ['Rétablir la modification', redo], ['Annuler toutes les modifications', revert], ['Effacer les mesures', clearMeasures]];
+    const viewMore = menu({
+      label: 'Plus d’outils de vue', look: 'icon', icon: 'more',
+      items: () => rest.filter(([, control]) => !control.hidden && !(control === mapToggle && !currentModules().available.has('carte')) && !(control.disabled && control.closest('.bar-group')))
+        .map(([label, control]): MenuItem => ({ label, disabled: control.disabled, run: () => control.click(), ...(control.hasAttribute('aria-pressed') ? { checked: control.getAttribute('aria-pressed') === 'true' } : {}) })),
+    });
+    viewMore.classList.add('view-more');
+    for (const [, control] of rest) control.classList.add('view-fold');
     const viewTools = h('div', { class: 'view-tools', attrs: { role: 'toolbar', 'aria-label': 'Outils de vue' } },
       selectTool, deselect, separator(),
       this.twoDButton, walkPanel.button, mapToggle, separator(),
-      button('Cadrer', () => this.fitSelection(), { title: 'Cadrer la vue sur la sélection, ou sur ce qui est affiché (F)' }),
-      this.maskButton, this.isolateButton,
-      button('Tout afficher', () => this.showWholeModel(), { title: 'Réafficher tous les éléments et cadrer le modèle entier (A)' }),
-      separator(), history, clearMeasures,
+      fit, this.maskButton, this.isolateButton, showAll,
+      separator(), history, clearMeasures, viewMore,
     );
     fitPanelsToWidth();
     narrow.addEventListener('change', fitPanelsToWidth);
@@ -410,16 +435,20 @@ export class App {
     this.busyEl = h('div', { class: 'busy', attrs: { hidden: '' } });
     this.emptyEl = h('div', { class: 'empty' },
       h('div', { class: 'empty-card' },
-        h('h1', { text: 'Déposez un modèle' }),
-        h('p', { text: 'Un fichier .ifc (converti sur place, en GLB ou en USD selon le format d’export choisi en haut), un fichier Revit (.rvt, .rfa, gabarits .rte et .rft ; lus sur place, sans Revit), un .glb ou un .usdz avec son .json de métadonnées, ou le dossier d’un .gltf (avec son .bin et ses textures).' }),
+        h('h1', { text: 'Déposez une maquette ici' }),
+        h('p', { text: 'Le fichier est lu dans votre navigateur ; il n’est envoyé nulle part.' }),
+        h('dl', { class: 'empty-formats' },
+          h('dt', { text: 'IFC' }), h('dd', { text: '.ifc' }),
+          h('dt', { text: 'Revit' }), h('dd', { text: '.rvt, .rfa, .rte, .rft (sans Revit)' }),
+          h('dt', { text: 'glTF, USD' }), h('dd', { text: '.glb ou .usdz, avec son .json de propriétés ; .gltf, par son dossier' }),
+        ),
         h('div', { class: 'empty-actions' },
           button('Choisir des fichiers…', () => fileInput.click(), { class: 'primary' }),
           button('Choisir un dossier…', () => folderInput.click()),
           button('Charger l’exemple', () => void this.loadSample('demo')),
         ),
-        h('p', { class: 'empty-site' }, 'Avant le projet : ', h('a', { text: 'Étude de site', attrs: { href: 'site.html' } }), ' (volumes, chiffres, soleil).'),
         h('p', { class: 'empty-legal' },
-          '© 2026 Zaid EL GAOUAL · view-only licence · ',
+          '© 2026 Zaid EL GAOUAL · licence de consultation seule · ',
           h('a', { text: 'Licences', attrs: { href: 'licences/index.html', target: '_blank', rel: 'noopener' } }),
         ),
       ),
@@ -445,7 +474,7 @@ export class App {
         button('×', () => (this.conversionEl.hidden = true), { class: 'close-button', title: 'Fermer' }),
       ),
       this.conversionText,
-      h('div', { class: 'conversion-actions' },
+      h('div', { class: 'conversion-actions', attrs: { 'data-module': 'export3d' } },
         button('Télécharger le fichier 3D', () => void this.download('model')),
         button('Télécharger le JSON', () => void this.download('json')),
       ),
@@ -473,13 +502,13 @@ export class App {
     const exportEmpty = h('p', { class: 'dock-intro', text: 'Ouvrez une maquette pour l’enregistrer ou l’exporter.' });
     new MutationObserver(() => { exportEmpty.hidden = !this.downloads.hidden; }).observe(this.downloads, { attributes: true, attributeFilter: ['hidden'] });
 
-    const card = (panel: MenuCard): ShellTool => ({
-      label: panel.label, summary: panel.summary, el: panel.el,
+    const card = (panel: MenuCard, module?: ModuleId): ShellTool => ({
+      module, label: panel.label, summary: panel.summary, el: panel.el,
       open: () => { if (panel.el.hidden) panel.toggle(true); },
       close: () => { if (!panel.el.hidden) panel.toggle(false); },
     });
-    const pressButton = (label: string, summary: string, el: HTMLElement, control: HTMLButtonElement): ShellTool => ({
-      label, summary, el,
+    const pressButton = (label: string, summary: string, el: HTMLElement, control: HTMLButtonElement, module?: ModuleId): ShellTool => ({
+      module, label, summary, el,
       // Bouton grisé (impression et DXF en mode carte) : sa raison plutôt qu'un clic sans effet.
       open: () => { if (el.hidden) { if (control.disabled) this.toast(control.title, true); else control.click(); } },
       close: () => { if (!el.hidden) control.click(); },
@@ -493,30 +522,30 @@ export class App {
       active: () => this.tool === measure.id,
     }));
     const shell = new Shell([
-      { id: 'explorer', label: 'Explorer', icon: 'tree', content: [tree.el] },
-      { id: 'couleurs', label: 'Couleurs', title: 'Couleurs et filtres', icon: 'palette', content: [filters.el] },
+      { id: 'explorer', module: 'consulter', label: 'Explorer', icon: 'tree', content: [tree.el] },
+      { id: 'couleurs', module: 'couleurs', label: 'Couleurs', title: 'Couleurs et filtres', icon: 'palette', content: [filters.el] },
       // La carte est un mode de la vue, pas un outil : sa ligne l'ouvre ou le quitte, et ses réglages restent sous la liste et sous
       // l'outil ouvert (une section du groupe, dans le panneau : rien ne couvre la maquette). Ouvrir un outil ne quitte pas la carte.
-      { id: 'vues', label: 'Vues', title: 'Vues et coupes', icon: 'eye', intro: 'Retrouver une vue, couper la maquette, la poser sur la carte.', tools: [
+      { id: 'vues', module: 'consulter', label: 'Vues', title: 'Vues et coupes', icon: 'eye', intro: 'Retrouver une vue, couper la maquette, la poser sur la carte.', tools: [
         pressButton('Vues', 'Les vôtres, celles du fichier et un plan par niveau', viewsPanel.el, viewsPanel.button),
         { label: 'Coupes', summary: 'Plans de coupe et boîte de coupe', el: sectionPanel.el, open: () => { if (sectionPanel.el.hidden) sectionPanel.toggle(); }, close: () => { if (!sectionPanel.el.hidden) sectionPanel.toggle(); } },
-        { label: 'Carte', summary: 'Poser la maquette sur le globe, un plan ou une photo aérienne ; cliquer de nouveau pour quitter', open: () => void this.mapPanel.toggle(), active: () => this.mapOpen },
+        { module: 'carte', label: 'Carte', summary: 'Poser la maquette sur le globe, un plan ou une photo aérienne ; cliquer de nouveau pour quitter', open: () => void this.mapPanel.toggle(), active: () => this.mapOpen },
       ], footer: [this.mapPanel.el] },
-      { id: 'mesurer', label: 'Mesurer', icon: 'distance', intro: 'Mesurer dans la vue, ou calculer les quantités qui manquent.', tools: [...measures, card(quantitiesPanel)] },
-      { id: 'controler', label: 'Contrôler', icon: 'check', intro: 'Réunir des maquettes, comparer deux versions, chercher les conflits, vérifier les propriétés.', tools: [card(modelsPanel), card(comparePanel), card(clashPanel), card(requirementsPanel)] },
-      { id: 'planifier', label: 'Planifier', icon: 'calendar', intro: 'Préparer le phasage : découper, ranger par zones, dérouler le planning.', tools: [
+      { id: 'mesurer', module: 'consulter', label: 'Mesurer', icon: 'distance', intro: 'Mesurer dans la vue, ou calculer les quantités qui manquent.', tools: [...measures, card(quantitiesPanel, 'quantites')] },
+      { id: 'controler', label: 'Contrôler', icon: 'check', intro: 'Réunir des maquettes, comparer deux versions, chercher les conflits, vérifier les propriétés.', tools: [card(modelsPanel, 'maquettes'), card(comparePanel, 'comparaison'), card(clashPanel, 'conflits'), card(requirementsPanel, 'exigences')] },
+      { id: 'planifier', module: 'planning', label: 'Planifier', icon: 'calendar', intro: 'Préparer le phasage : découper, ranger par zones, dérouler le planning.', tools: [
         { label: 'Planning 4D', summary: 'Dérouler le chantier dans le temps, en bas de l’écran', open: () => this.planning.show() },
         card(splitPanel), card(zonesPanel),
       ] },
-      { id: 'chantier', label: 'Chantier', icon: 'pin', intro: 'Noter ce qu’on constate sur la maquette et le suivre.', tools: [
+      { id: 'chantier', module: 'chantier', label: 'Chantier', icon: 'pin', intro: 'Noter ce qu’on constate sur la maquette et le suivre.', tools: [
         card(observationsPanel), card(project),
-        { label: study.label, summary: study.summary, open: () => void study.toggle() },
+        { module: 'etude', label: study.label, summary: study.summary, open: () => void study.toggle() },
       ] },
-      { id: 'exporter', label: 'Exporter', icon: 'export', content: [exportEmpty, this.downloads], tools: [
-        pressButton('Imprimer en PDF', 'La vue ou plusieurs vues, à l’échelle, avec cartouche', exports.cards[0], exports.buttons[0]),
-        pressButton('Exporter en DXF', 'Les lignes de coupe, pour AutoCAD, BricsCAD ou Revit', exports.cards[1], exports.buttons[1]),
+      { id: 'exporter', module: 'export3d', label: 'Exporter', icon: 'export', content: [exportEmpty, this.downloads], tools: [
+        pressButton('Imprimer en PDF', 'La vue ou plusieurs vues, à l’échelle, avec cartouche', exports.cards[0], exports.buttons[0], 'impression'),
+        pressButton('Exporter en DXF', 'Les lignes de coupe, pour AutoCAD, BricsCAD ou Revit', exports.cards[1], exports.buttons[1], 'impression'),
       ] },
-      { id: 'assistant', label: 'Assistant', icon: 'chat', content: [assistant.el] },
+      { id: 'assistant', module: 'assistant', label: 'Assistant', icon: 'chat', content: [assistant.el] },
     ]);
     // Fenêtre étroite : le panneau et les propriétés s'ouvrent par-dessus la maquette, un seul à la fois.
     shell.onDockVisible = (visible) => {
@@ -524,6 +553,16 @@ export class App {
       if (visible && narrow.matches) setPanel.get('right')?.(true);
     };
     this.on('tool', () => shell.refresh());
+    // Le métier et l'entreprise disent ce que le rail montre ; un module fermé disparaît aussi du planning, en bas de l'écran.
+    this.planning.el.dataset.module = 'planning';
+    shell.onKeep = keepModule;
+    const syncModules = () => {
+      const modules = currentModules();
+      shell.setModules(modules);
+      if (!modules.available.has('carte') && this.mapOpen) void this.mapPanel.toggle();
+    };
+    onModulesChange(syncModules);
+    syncModules();
     // La carte qui s'ouvre amène ses réglages devant (groupe « Vues ») ; sa ligne suit l'état du mode.
     let mapShown = false;
     this.on('map', () => {
@@ -702,7 +741,7 @@ export class App {
 
   private syncIsolateButton(): void {
     const element = this.isolateButton;
-    element.textContent = this.isolated ? 'Ne plus isoler' : 'Isoler';
+    viewLabel(element, this.isolated ? 'Ne plus isoler' : 'Isoler', 'Isoler', 'isolate');
     element.setAttribute('aria-pressed', String(this.isolated));
     element.disabled = !this.model || (!this.isolated && this.selection.size === 0);
     element.title = this.isolated
@@ -710,7 +749,7 @@ export class App {
       : 'N’afficher que la sélection (I). Un second clic rétablit l’affichage.';
 
     const action = this.maskAction;
-    this.maskButton.textContent = action === 'unmask' ? 'Démasquer' : 'Masquer';
+    viewLabel(this.maskButton, action === 'unmask' ? 'Démasquer' : 'Masquer', 'Masquer', 'mask');
     this.maskButton.setAttribute('aria-pressed', String(action === 'unmask'));
     this.maskButton.disabled = action === 'none';
     this.maskButton.title = action === 'unmask'
@@ -1595,6 +1634,7 @@ export class App {
   redoProperties(): void { this.propertyEdits?.redo(); this.emit('selection'); }
   revertEdits(): void { this.propertyEdits?.revertAll(); this.emit('selection'); }
   private afterPropertyEdit(path: string): void {
+    this.storeyOrders.clear();
     this.edits = this.propertyEdits?.modifiedCount ?? 0; this.lastEdit = { path };
     this.setQuickLook(null); this.syncDownloads(); this.updateStats();
     // Une phase de création modifiée change l'état de l'élément dans la phase choisie.
@@ -1830,6 +1870,8 @@ export class App {
     if (!model) return;
     this.setQuickLook(null);
     const store = buildStore(model.keys, model.extras, this.metadata);
+    store.orderOf = (path) => this.valueOrder(path);
+    this.storeyOrders.clear();
     this.store = store;
     this.propertyEdits = new PropertyEdits(store, (path) => this.afterPropertyEdit(path));
     this.edits = 0;
@@ -1839,6 +1881,29 @@ export class App {
     this.viewer.invalidate();
     this.updateStats();
     this.emit('model');
+  }
+
+  /** L'ordre des valeurs de cette propriété dans les listes : les étages du plus bas au plus haut, le reste par ordre naturel. */
+  private valueOrder(path: string): (a: string, b: string) => number {
+    const { model, store } = this;
+    if (!model || !isStoreyPath(path)) return compareValues;
+    let order = this.storeyOrders.get(path);
+    if (!order) {
+      const bottoms = new Map<string, number[]>();
+      for (let i = 0; i < model.count; i++) {
+        const label = store.displayValue(i, path), bottom = model.boxes[i * 6 + 1];
+        let list = bottoms.get(label);
+        if (!list) bottoms.set(label, (list = []));
+        if (Number.isFinite(bottom)) list.push(bottom);
+      }
+      // Le pied médian des éléments de l'étage : une gaine qui traverse le bâtiment ne le déplace pas.
+      order = storeyOrder(bottoms.keys(), this.levels, (label) => {
+        const list = bottoms.get(label)?.sort((a, b) => a - b) ?? [];
+        return list.length > 0 ? list[list.length >> 1] + model.offset.y : null;
+      }) ?? compareValues;
+      this.storeyOrders.set(path, order);
+    }
+    return order;
   }
 
   /** Le nombre d'éléments que l'ouverture a masqués (voir `openingHidden`). */
