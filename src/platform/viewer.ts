@@ -88,7 +88,8 @@ export function connectViewer(app: App): void {
       const detail = await api<ProjectFileDetail>('GET', `/files/${seg(fileId)}`, undefined, signal);
       const version = versionId ? detail.versions.find((item) => item.id === versionId) : detail.latest;
       if (!version) throw new Error('Cette version n’existe plus. Ouvrez le fichier depuis son projet.');
-      const project = await api<ProjectSummary>('GET', `/projects/${seg(detail.projectId)}`, undefined, signal);
+      const project = (await api<ProjectSummary[]>('GET', '/projects', undefined, signal)).find((item) => item.id === detail.projectId);
+      if (!project) throw new Error('Vous n’avez plus accès à ce projet.');
       let shown = 0;
       const file = await openStored(version.id, 'file', { signal, onProgress: (done, total) => {
         const now = performance.now();
@@ -195,7 +196,7 @@ export function connectViewer(app: App): void {
       body: [choice, title, company, h('p', { class: 'pf-note', text: 'Si le projet a déjà un fichier du même nom, celui-ci devient sa nouvelle version ; l’ancienne est gardée.' })],
       actions: [{ label: 'Annuler' }, { label: 'Enregistrer', primary: true, run: keepOpen(async () => {
         const target = choice.control.value === NEW
-          ? await api<ProjectSummary>('POST', '/projects', { name: need(title, 'Écrivez le nom du projet.'), companyId: company.control.value })
+          ? await api<ProjectSummary>('POST', `/companies/${seg(company.control.value)}/projects`, { name: need(title, 'Écrivez le nom du projet.') })
           : own.find((item) => item.id === choice.control.value)!;
         void save(target, wanted);
       }) }],
