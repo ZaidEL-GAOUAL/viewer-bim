@@ -1,13 +1,12 @@
-// « Mon compte » : le nom, le métier, le mot de passe, les appareils, la consommation, la suppression.
+// « Mon compte » : le nom, les entreprises et le profil qu'elles donnent, le mot de passe, les appareils, la consommation, la suppression.
 
 import { button, h } from '../ui/dom.ts';
-import { checkbox, dialog, field, meter } from '../ui/kit.ts';
-import { tradeDialog } from '../ui/header.ts';
+import { checkbox, dialog, field, menu, meter } from '../ui/kit.ts';
 import { PlatformError, api, seg } from './api.ts';
 import type { Me, Meter } from './contract.ts';
-import { companyTypeSelect, form, keepOpen, nameField, need, needPassword, newPasswordField, passwordField } from './forms.ts';
+import { companyTypeSelect, form, keepOpen, link, nameField, need, needPassword, newPasswordField, passwordField, text } from './forms.ts';
 import { bytes, nextReset } from './format.ts';
-import { heading, ROLE_LABEL, section, type Screen } from './screen.ts';
+import { folded, heading, lines, ROLE_LABEL, section, type Screen } from './screen.ts';
 import { chooseCompany } from './session.ts';
 
 export async function accountScreen(screen: Screen): Promise<HTMLElement[]> {
@@ -17,30 +16,29 @@ export async function accountScreen(screen: Screen): Promise<HTMLElement[]> {
   const current = passwordField('Mot de passe actuel'), next = newPasswordField('Nouveau mot de passe');
   const companies = me.companies.filter((company) => company.kind === 'company');
   return [
-    heading('Mon compte', me.email),
+    heading('Mon compte', me.email, button('Se déconnecter', () => screen.onSignOut())),
     section('Vous', null,
-      form({ fields: [name], action: 'Enregistrer', run: async () => {
+      form({ fields: [name], action: 'Enregistrer', saved: true, run: async () => {
         await api<Me>('PATCH', '/me', { displayName: need(name, 'Écrivez votre nom.') });
         await screen.refresh(true);
         screen.say('Nom enregistré.');
-      } }),
-      h('div', { class: 'cp-actions' }, button('Choisir mon métier…', tradeDialog))),
+      } })),
     section('Vos entreprises', companies.length === 0 ? 'Vous travaillez dans votre espace personnel. Une entreprise permet d’inviter des collègues et de partager des projets.' : null,
-      companies.length > 0 ? h('ul', { class: 'cp-list' }, ...companies.map((company) => h('li', {}, h('a', { text: company.name, attrs: { href: `#/entreprise/${company.id}` } }), h('span', { class: 'cp-note', text: ROLE_LABEL[company.role] }), button('Quitter…', () => leave(screen, company.id, company.name), { class: 'small' })))) : null,
+      companies.length > 0 ? h('ul', { class: 'cp-list' }, ...companies.map((company) => h('li', {},
+        lines(link(company.name, `#/entreprise/${company.id}`), `${ROLE_LABEL[company.role]}. ${company.profile ? `Profil : ${company.profile.name}.` : 'Sans profil : tous les outils.'}`),
+        menu({ label: `Actions : ${company.name}`, title: 'Actions', look: 'icon', items: [{ label: 'Quitter l’entreprise…', danger: true, run: () => leave(screen, company.id, company.name) }] })))) : null,
       mayCreateCompany(screen) ? h('div', { class: 'cp-actions' }, button('Créer une entreprise…', () => createCompany(screen))) : null),
-    usage ? section('Votre consommation', 'Ce qui est compté : les jetons de l’assistant et la place de vos fichiers. Les outils que vous utilisez ne sont jamais enregistrés.',
+    usage ? section('Votre consommation', null,
       h('div', { class: 'cp-meters' },
-        meter({ label: 'Jetons de l’assistant ce mois-ci', value: usage.tokens.used, max: usage.tokens.limit, hint: `Remis à zéro le ${nextReset()}` }),
-        meter({ label: 'Fichiers que vous avez enregistrés', value: usage.storage, max: null, format: bytes }))) : null,
-    section('Mot de passe', 'Le changer déconnecte vos autres appareils.', form({ fields: [current, next], action: 'Changer le mot de passe', run: async () => {
+        meter({ label: 'Jetons de l’assistant ce mois-ci', value: usage.tokens.used, max: usage.tokens.limit, hint: `Remis à zéro le ${nextReset()}.` }),
+        meter({ label: 'Fichiers que vous avez déposés', value: usage.storage, max: null, format: bytes }))) : null,
+    folded('Mot de passe et appareils', '', form({ fields: [current, next], action: 'Changer le mot de passe', run: async () => {
       await api('POST', '/me/password', { current: need(current, 'Écrivez votre mot de passe actuel.'), next: needPassword(next) });
       current.control.value = next.control.value = '';
       screen.say('Mot de passe changé. Vos autres appareils sont déconnectés.');
-    } })),
-    section('Appareils', null, h('div', { class: 'cp-actions' },
-      button('Déconnecter mes autres appareils', () => void api('POST', '/me/sessions/close', {}).then(() => screen.say('Vos autres appareils sont déconnectés.'), (error: Error) => screen.say(error.message))),
-      button('Se déconnecter', () => screen.onSignOut()))),
-    section('Supprimer le compte', 'Vos projets d’entreprise et leurs fichiers restent à l’entreprise. Votre espace personnel disparaît avec le compte.', h('div', { class: 'cp-actions' }, button('Supprimer mon compte…', () => removeAccount(screen), { class: 'danger' }))),
+    } }), h('hr'), text('Un appareil perdu, ou laissé ouvert ? Changer le mot de passe déconnecte aussi les autres.'), h('div', { class: 'cp-actions' },
+      button('Déconnecter mes autres appareils', () => void api('POST', '/me/sessions/close', {}).then(() => screen.say('Vos autres appareils sont déconnectés.'), (error: Error) => screen.say(error.message))))),
+    folded('Supprimer le compte', 'Définitif', text('Vos projets d’entreprise et leurs fichiers restent à l’entreprise. Votre espace personnel disparaît avec le compte.'), h('div', { class: 'cp-actions' }, button('Supprimer mon compte…', () => removeAccount(screen), { class: 'danger' }))),
   ].filter((element) => element !== null);
 }
 

@@ -13,6 +13,7 @@ import { extensionOf, opensInViewer, viewerHref } from './files.ts';
 import { keepOpen, messageOf, need } from './forms.ts';
 import { bytes, moment } from './format.ts';
 import { connectAccount } from './header.ts';
+import { openRows, when } from './screen.ts';
 import { applyContext, chosenCompany, signInHref } from './session.ts';
 import { openStored, saveChanges, saveFile } from './transfer.ts';
 import { linkedProject } from '../chantier/viewerLink.ts';
@@ -46,7 +47,7 @@ export function connectViewer(app: App): void {
   let saving = false;
   /** À qui sont ces origines : un autre compte n'a pas forcément droit à ces projets. */
   let owner: string | null = null;
-  const account = connectAccount(app.header, { say: (message) => app.toast(message, true), onAccount: (me) => {
+  const account = connectAccount(app.header, { say: (message) => app.toast(message, true), project: () => home()?.project ?? null, onAccount: (me) => {
     if (me && owner && me.id !== owner) origins.clear();
     if (me) owner = me.id;
     context();
@@ -157,17 +158,18 @@ export function connectViewer(app: App): void {
   async function askOpen(): Promise<void> {
     const projects = await list();
     if (!projects) return;
-    if (projects.length === 0) return void dialog({ title: 'Ouvrir depuis un projet', body: [emptyState({ icon: 'file', title: 'Aucun projet', text: 'Créez un projet, puis déposez-y une maquette.', actions: [h('a', { class: 'button-link', text: 'Voir mes projets', attrs: { href: 'compte.html#/' } })] })] });
+    if (projects.length === 0) return void dialog({ title: 'Ouvrir depuis un projet', body: [emptyState({ icon: 'folder', title: 'Aucun projet', text: 'Créez un projet, puis déposez-y une maquette.', actions: [h('a', { class: 'button-link', text: 'Voir mes projets', attrs: { href: 'compte.html#/' } })] })] });
     const last = projects.find((project) => project.id === stored.get(LAST_PROJECT)) ?? projects[0];
-    const files = table<ProjectFile>({
+    const files = openRows(table<ProjectFile>({
       label: 'Maquettes du projet', rows: null,
       columns: [
-        { label: 'Nom', cell: (file) => button(file.name, () => { box.close(); void open(file.id, null); }, { class: 'quiet', title: `Ouvrir « ${file.name} »` }) },
-        { label: 'Taille', align: 'end', cell: (file) => bytes(file.latest.size) },
-        { label: 'Enregistré', cell: (file) => `${moment(file.latest.createdAt)}, ${file.latest.createdBy}` },
+        { label: 'Maquette', width: '46%', cell: (file) => button(file.name, () => { box.close(); void open(file.id, null); }, { class: 'pf-open' }) },
+        { label: 'Taille', cell: (file) => bytes(file.latest.size) },
+        { label: 'Déposée par', cell: (file) => file.latest.createdBy },
+        { label: 'Date', cell: (file) => when(file.latest.createdAt) },
       ],
       empty: emptyState({ icon: 'file', title: 'Aucune maquette dans ce projet', text: 'Enregistrez-y celle qui est ouverte, ou déposez un fichier depuis « Projets ».' }),
-    });
+    }));
     const problem = h('div', { attrs: { role: 'alert' } });
     let asked = '';
     const show = async (id: string) => {
@@ -219,9 +221,9 @@ export function connectViewer(app: App): void {
     const NEW = 'nouveau';
     const companies = account.me!.companies.filter((company) => !company.suspended && (company.role !== 'member' || company.memberProjects));
     const last = own.find((item) => item.id === stored.get(LAST_PROJECT)) ?? own[0];
-    if (!last && companies.length === 0) return void dialog({ title: 'Enregistrer dans un projet', text: 'Vous n’avez pas encore de projet où enregistrer. Demandez à un administrateur de votre entreprise de vous ajouter à un projet.', actions: [{ label: 'Fermer', primary: true }] });
+    if (!last && companies.length === 0) return void dialog({ title: 'Enregistrer dans un projet', text: 'Vous n’avez pas encore de projet où enregistrer. Demandez à un administrateur de votre entreprise de vous ajouter à un projet.', actions: [{ label: 'Fermer' }] });
     const title = field({ label: 'Nom du projet', placeholder: 'Résidence des Tilleuls', attrs: { maxlength: '200' } });
-    const company = field({ label: 'Dans', control: select({ options: companies.map((item) => ({ value: item.id, label: item.kind === 'personal' ? 'Mon espace personnel' : item.name })), value: chosenCompany(account.me!)?.id }) });
+    const company = field({ label: 'Entreprise', control: select({ options: companies.map((item) => ({ value: item.id, label: item.kind === 'personal' ? 'Mon espace personnel' : item.name })), value: chosenCompany(account.me!)?.id }) });
     const choice = field({ label: 'Projet', control: select({ options: [...own.map(option), ...(companies.length > 0 ? [{ value: NEW, label: 'Nouveau projet…' }] : [])], value: last?.id ?? NEW, onChange: () => sync() }) });
     const sync = () => { title.hidden = choice.control.value !== NEW; company.hidden = title.hidden || companies.length < 2; };
     choice.hidden = own.length === 0;
@@ -231,7 +233,7 @@ export function connectViewer(app: App): void {
     dialog({
       title: 'Enregistrer dans un projet',
       text: `${wanted.length > 1 ? `${wanted.length} maquettes` : `« ${wanted[0]} »`} (${bytes(size)}) et vos modifications${observed ? ', observations comprises,' : ''} sont copiées sur ce serveur. Les personnes du projet y ont accès.`,
-      body: [choice, title, company, h('p', { class: 'pf-note', text: 'Si le projet a déjà un fichier du même nom, celui-ci devient sa nouvelle version ; l’ancienne est gardée.' })],
+      body: [choice, title, company, h('p', { class: 'pf-note', text: 'Le même nom fait une nouvelle version ; l’ancienne est gardée.' })],
       actions: [{ label: 'Annuler' }, { label: 'Enregistrer', primary: true, run: keepOpen(async () => {
         const target = choice.control.value === NEW
           ? await api<ProjectSummary>('POST', `/companies/${seg(company.control.value)}/projects`, { name: need(title, 'Écrivez le nom du projet.') })
@@ -341,7 +343,7 @@ export function connectViewer(app: App): void {
     if (!file || linkedProject(app)) return '';
     const target = home()?.project.id === project.id ? siteProject(project) : null;
     if (target) app.setServerProject(file, target);
-    return target || app.observations.topics.length === 0 ? '' : ' Vos observations n’y sont pas : le suivi de chantier est désactivé pour ce projet. Exportez-les en .bcf pour les garder.';
+    return target || app.observations.topics.length === 0 ? '' : ' Vos observations n’y sont pas : le suivi de chantier est fermé pour ce projet. Exportez-les en .bcf pour les garder.';
   }
 
   /** Enregistre les modifications ; si quelqu'un a enregistré entre-temps, la personne choisit. */

@@ -5,7 +5,7 @@ L'affichage ne repose que sur three.js : pas d'ifc.js, de xeokit ni d'OpenIFC. L
 mesures, le picking, l'arborescence et les filtres sont écrits dans ce dépôt.
 
 Un fichier **IFC** peut aussi être déposé directement : il est converti en GLB + JSON, ou en
-**USD** (`.usdz`) selon le format choisi dans la barre d'outils (« Export : GLB | USD »), par le convertisseur du dossier
+**USD** (`.usdz`) selon le format choisi dans « Exporter » (« Format de la maquette 3D »), par le convertisseur du dossier
 [pipeline/](pipeline/README.md), qui s'appuie sur IfcOpenShell et conserve l'identifiant de
 chaque élément pour relier la géométrie aux métadonnées. Le viewer lit les deux formats avec les
 mêmes fonctions.
@@ -32,11 +32,11 @@ npm install --no-bin-links
 npm run dev
 ```
 
-Puis ouvrir http://localhost:5173 et déposer un `.glb` et son `.json`, ou choisir un modèle dans
-« Exemples… ».
+Puis ouvrir http://localhost:5173 et déposer un `.glb` et son `.json`, ou cliquer sur
+« Essayer avec un exemple ».
 
 Un `.gltf` vient avec des fichiers voisins (`.bin`, dossier de textures) : déposez le **dossier
-entier** dans la fenêtre, ou ouvrez-le avec le bouton « Dossier… ». Le `.gltf` seul ne suffit pas,
+entier** dans la fenêtre, ou ouvrez-le avec « Ouvrir un dossier… » dans le menu. Le `.gltf` seul ne suffit pas,
 et le viewer indique alors quel fichier lui manque.
 
 `--no-bin-links` n'est nécessaire que si le projet est sur un disque exFAT, qui ne gère pas les
@@ -62,7 +62,7 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
 - **Ouverture d'un fichier Revit (.rvt, .rfa, gabarits .rte et .rft)** : lu sur place, sans serveur, par le lecteur du dossier
   `revit/` (Rust, rvt-rs, environ 5 Mo de WebAssembly). Ce module n'est
   téléchargé qu'au premier fichier Revit ouvert, et tourne dans un worker : l'interface reste libre
-  pendant la lecture. Le menu « Exemples… » propose une maquette Revit 2023.
+  pendant la lecture. Le menu propose une maquette Revit 2023 parmi les exemples.
   - *Ce qui est lu.* La géométrie avec les couleurs des matériaux de Revit, et les propriétés de
     chaque élément : catégorie, famille, type, niveau, phase, matériaux, puis tous les paramètres
     d'instance et de type, regroupés comme dans Revit. Les valeurs sont en unités SI, avec l'unité
@@ -81,7 +81,7 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
     que le lecteur n'a pas su tracer. « Forme reconstruite » est refaite à partir des données de
     l'élément (murs, dalles, toits, poteaux, poutres, escaliers, tuyaux…). « Inconnue (boîte
     englobante) » n'a que sa boîte englobante, dessinée telle quelle. Pour retrouver les formes
-    approchées, choisissez « Source de la géométrie » dans « Grouper par ». La carte qui suit la
+    approchées, choisissez « Source de la géométrie » dans « Rangé par ». La carte qui suit la
     lecture compte les éléments de chaque sorte.
   - *Versions.* Revit 2012 à 2027 : lecture complète, par les enregistrements natifs du fichier :
     formes enregistrées par Revit, couleurs, paramètres et unités (y compris les paramètres de
@@ -119,40 +119,40 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
     sont pas. Voir la feuille de route dans [docs/lecture-revit.md](docs/lecture-revit.md).
   - *Phases.* Le lecteur écrit la liste ordonnée des phases du projet, ses filtres de phase (« Tout
     afficher », « Afficher nouveau »… : par état, masqué, tel quel ou remplacé) et la couleur de remplacement
-    de chaque état. En tête de « Couleurs et filtres », « Phase » et « Filtre de phase » montrent le
+    de chaque état. En tête de « Couleurs et filtres », « Phase du projet » et « Éléments montrés » présentent le
     modèle comme une vue de Revit : l'élément créé dans la phase est nouveau, celui d'une phase
     antérieure existant, celui démoli dans la phase démoli ; les états que le filtre masque
     disparaissent, ceux qu'il remplace prennent leur couleur (gris, rouge translucide…). Les règles
     d'apparence restent prioritaires.
-  - *Vues enregistrées.* Les vues 3D nommées du projet apparaissent dans le bouton « Vues » : un clic
+  - *Vues enregistrées.* Les vues 3D nommées du projet apparaissent dans l'outil « Vues » : un clic
     glisse la caméra (perspective avec son champ, ou parallèle), pose la boîte de coupe de la vue (six
-    plans, case dans « Coupes »), masque ses éléments et catégories masqués, et choisit sa phase et son
+    plans, réglables dans « Couper »), masque ses éléments et catégories masqués, et choisit sa phase et son
     filtre. « Vue par défaut » rétablit l'affichage normal et la caméra d'avant. Le détail de ce qui est
     repris ou ignoré est dans [docs/lecture-revit.md](docs/lecture-revit.md), § 4 bis.
 - **Affichage** de fichiers GLB et de dossiers glTF (avec `.bin` et textures en sous-dossier),
   y compris compressés (Draco, Meshopt), et de fichiers USD (`.usdz`, `.usda`) : ceux du
   convertisseur, avec leurs métadonnées embarquées, ou des scènes USD simples venues d'ailleurs.
-- **Format GLB ou USD** : le choix en haut à gauche décide dans quel format un IFC est converti,
+- **Format GLB ou USD** : « Format de la maquette 3D », dans « Exporter », décide dans quel format un IFC est converti,
   affiché et téléchargé. Il est mémorisé d'une visite à l'autre.
 - **Sélection** d'un élément (clic), de plusieurs (Ctrl, Cmd ou Maj + clic) ou d'un groupe depuis
   l'arborescence. La fiche à droite affiche les propriétés du GLB puis celles du JSON, regroupées
   par catégories repliables, puis l'emprise de la sélection selon les axes.
 - **Métadonnées** : le JSON peut être fourni avec le modèle, dans son dossier, ou ajouté après
-  coup avec le bouton « Métadonnées… ». Le lien avec les objets 3D se fait par identifiant.
+  coup avec « Joindre des métadonnées… » dans le menu du fichier. Le lien avec les objets 3D se fait par identifiant.
 - **Modification manuelle des métadonnées** : dans la fiche, chaque propriété se modifie sur place
   (texte, nombre, booléen ou date), pour un élément ou pour toute la sélection. On peut ajouter
-  ou supprimer une propriété et annuler/rétablir ces changements depuis la barre d’outils. Une saisie garde
+  ou supprimer une propriété et annuler/rétablir ces changements depuis le menu du fichier. Une saisie garde
   le type de la propriété (« 12,5 » reste un nombre). Les propriétés `readOnly` (pour un IFC : classe,
   type, niveau, matériaux, quantités… ; pour un `.rvt` : l'identité seule) s'affichent avec un cadenas. Une valeur
-  différente du fichier est marquée, « ↺ » y revient. « Modifications ↓ » télécharge seulement ce qui a changé :
-  ce JSON, déposé de nouveau avec le fichier, rétablit les modifications. « JSON ↓ » télécharge toutes les
-  métadonnées ; « Annuler les modifications » revient au fichier d'origine.
-- **Arborescence** calculée à partir d'une ou plusieurs propriétés choisies dans « Grouper par » :
+  différente du fichier est marquée, un bouton de la ligne y revient. « Enregistrer mes modifications » télécharge seulement ce qui a changé :
+  ce JSON, déposé de nouveau avec le fichier, rétablit les modifications. « Toutes les propriétés » télécharge toutes les
+  métadonnées ; « Revenir au fichier d’origine » revient au fichier d'origine.
+- **Arborescence** calculée à partir d'une ou plusieurs propriétés choisies dans « Rangé par » :
   la première donne les groupes, les suivantes les sous-groupes. Le sélecteur présente d’abord
   les propriétés générales et partagées. La recherche et « Toutes les propriétés » donnent aussi
   accès aux champs rares propres à quelques objets, sans supprimer ni renommer les données IFC.
-- **Règles de couleur et d’opacité** : une seule pile de règles, avec deux entrées de création :
-  « Par valeur de propriété » et « Par condition ». Les règles sont modifiables, activables,
+- **Règles de couleur et d’opacité** : une seule pile de règles, avec deux façons d’en créer :
+  « Une couleur par valeur » pour une propriété, et « Ajouter une règle » avec des conditions. Les règles sont modifiables, activables,
   supprimables et réordonnables. Les conditions lisent les propriétés, ainsi que le nom affiché et l'identifiant de chaque élément (égalité, texte, comparaisons numériques,
   valeurs absentes). La dernière règle correspondante gagne séparément pour la couleur et
   l’opacité : « CO2 > 1 000 → gris », puis « Bâtiment A → bleu », puis « Avancement → opacité ».
@@ -178,9 +178,9 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
   plans de coupe — de sorte que fiche, coupes, mesures, règles d'apparence, planning et
   assistant fonctionnent sur la carte comme ailleurs. La position vient de l'IFC
   (`IfcSite`), du JSON (`georeference`, voir le contrat), ou se saisit — latitude, longitude,
-  altitude, orientation du nord — ou se prend d'un clic sur la carte ; « JSON ↓ » l'enregistre.
+  altitude, orientation du nord — ou se prend d'un clic sur la carte ; « Toutes les propriétés » l'enregistre.
   Autour de la maquette, au choix : le relief mondial (Terrain Tiles, AWS Open Data, gratuit et
-  sans clé, affiché par défaut ; « Au sol » pose la maquette dessus, « Placer au clic » la centre
+  sans clé, affiché par défaut ; « Poser au sol » pose la maquette dessus, « Placer d’un clic » la centre
   sous le curseur, au sol) et les bâtiments du quartier lus dans OpenStreetMap (API Overpass,
   gratuite), extrudés d'après leur hauteur. Avec une clé, en option et jamais par défaut :
   Cesium World Terrain et Cesium OSM Buildings (jeton Cesium ion), ou les tuiles 3D
@@ -190,21 +190,21 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
   bâtiments Cesium sur le relief affiché.
   CesiumJS est la seule bibliothèque utilisée en plus de three.js, et seulement pour la carte.
 - **Coupes** : trois plans initialement alignés sur les axes, chacun avec sa position et son sens,
-  et le remplissage des sections coupées. « Placer par clic » pose un plan sur la surface
+  et le remplissage des sections coupées. « Couper sur une surface » pose un plan sur la surface
   cliquée, orienté comme elle, en retirant ce qui est devant (une façade cliquée s'ouvre sur
   l'intérieur, une dalle cliquée du dessus donne un plan d'étage). Le plan actif est visible dans
   la vue, translucide, avec ses poignées : flèche bleue pour le déplacer le long de sa normale,
   flèches rouge et verte pour déplacer les poignées dans le plan, cercles pour l'incliner ;
-  tourner conserve le centre de la poignée. « Réaligner » restaure l’orientation de l’axe sans
+  tourner conserve le centre de la poignée. « Redresser » restaure l’orientation de l’axe sans
   déplacer ce centre.
-- **Vue 2D** : le bouton « 2D » passe en projection orthographique, sans perspective ni rotation
+- **Vue 2D** : le bouton « Vue 2D » passe en projection orthographique, sans perspective ni rotation
   (déplacement et zoom seulement), avec les vues Face, Arrière, Gauche, Droite, Haut et Bas
-  sous la barre. Combinée à une coupe, la vue de dessus donne un plan d'étage, une vue de côté
+  au-dessus de la barre. Combinée à une coupe, la vue de dessus donne un plan d'étage, une vue de côté
   une coupe d'élévation. La carte, qui pilote une caméra en perspective, la suspend.
 - **Phases et vues enregistrées** : pour un fichier qui décrit des phases et des vues (la section
   `phases` et `views` du JSON, écrite par le lecteur Revit ; voir
   [docs/contrat-metadonnees.md](docs/contrat-metadonnees.md)), « Couleurs et filtres » propose la phase
-  et son filtre, et la barre un bouton « Vues ». Le viewer ne connaît aucun nom de propriété : le
+  et son filtre, et l'outil « Vues » les liste. Le viewer ne connaît aucun nom de propriété : le
   fichier désigne lui-même la propriété de création et de démolition des éléments, et celle de leur
   catégorie. La phase et les masquages d'une vue écrivent la visibilité des éléments (comme l'arbre) :
   « Tout afficher » les lève.
@@ -221,20 +221,20 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
   éléments masqués ou isolés ne comptent pas, ni ce qu'un plan de coupe retire. Une carte d'aide
   rappelle les touches et se ferme. Perspective seulement : la vue 2D, la carte, « Cadrer » ou
   l'ouverture d'un autre modèle terminent la visite.
-- **Mesures** : un menu de la barre d'outils réunit les outils. **Distance** entre deux points
+- **Mesures** : le bouton « Mesurer » réunit les outils. **Distance** entre deux points
   (avec accroche aux sommets), **Surface** d'une face plane, **Volume** et surface totale d'un
   élément : chaque résultat dans la vue porte une croix pour le supprimer, ses détails sont
-  accessibles au survol, et une icône de la barre efface toutes les mesures. **Cotes** donne,
+  accessibles au survol, et « Effacer » les retire toutes. **Cotes** donne,
   pour la sélection — un ou plusieurs éléments, Ctrl, Cmd ou Maj + clic pour en ajouter —
   longueur, largeur, hauteur, surface et volume calculés depuis le maillage. Longueur et largeur
   sont celles du rectangle minimal au sol, justes même pour un élément de biais. Pour plusieurs
   éléments, la carte donne l'ensemble (emprise commune, surfaces et volumes additionnés) puis
   chaque élément ; « Copier le tableau » les copie pour un tableur. Les valeurs sont marquées
-  « approx. » quand un maillage n'est pas une enveloppe fermée.
+  « environ » quand un maillage n'est pas une enveloppe fermée.
 
-- **Quantités vers Excel** : dans « Quantités manquantes », « Exporter vers Excel » écrit un `.xlsx` avec le détail par
+- **Quantités vers Excel** : dans « Quantités », « Exporter vers Excel » écrit un `.xlsx` avec le détail par
   élément et les totaux par niveau, catégorie et type (vrais nombres, filtres, unités dans les en-têtes).
-- **Contrôle avant livraison** (groupe « Contrôler ») : ouvrez le fichier Revit, choisissez l'IFC que vous allez envoyer, cliquez
+- **Contrôle avant livraison** (outil « Livraison ») : ouvrez le fichier Revit, choisissez l'IFC que vous allez envoyer, cliquez
   « Contrôler ». Pour chaque valeur demandée et chaque élément, le résultat dit si elle est absente ou vide dans la maquette,
   renseignée dans la maquette mais absente de l'IFC, différente, écrite sous un autre type de donnée que celui demandé, ou non
   vérifiée (et pourquoi). Il signale aussi les identifiants en double, les éléments sans classe précise ou sans niveau, et les
@@ -265,10 +265,10 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
   - Sans fichier Revit, l'IFC est contrôlé seul. Il est lu sans sa géométrie et sans l'afficher, jusqu'à 1 Go (150 Mo en deux
     secondes environ sur la machine d'essai). Rien n'est envoyé.
 - **Isoler** : n'affiche que la sélection ; un second clic sur le même bouton rétablit
-  l'affichage d'avant. **Masquer** cache la sélection ; le même bouton devient « Démasquer » et
+  l'affichage d'avant. **Masquer** cache la sélection ; le même bouton
   la fait revenir, même après avoir désélectionné. **Tout afficher** réaffiche tous les éléments
   et recadre le modèle entier.
-- **Téléchargement** : « GLB ↓ » / « USD ↓ » et « JSON ↓ » incluent les métadonnées courantes.
+- **Téléchargement** : dans « Exporter », « Maquette 3D » (GLB ou USD) et « Toutes les propriétés » (JSON) incluent les métadonnées courantes.
   Quand le GLB source est disponible, ses métadonnées sont actualisées sans réécrire les buffers
   de géométrie et de textures. Les autres sources (un `.rvt`, par exemple) nécessitent une réécriture
   en couleurs par sommet, depuis le modèle affiché.
@@ -279,12 +279,13 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
   la compatibilité requise et ne télécharge aucun fichier. Un USDZ chargé ou issu de la conversion
   d'un IFC est prêt immédiatement ; sinon, le clic prépare un USDZ à jour et ouvre l'aperçu.
   Quick Look sur mobile nécessite alors un second clic. Le fichier reste local, sans envoi à un serveur.
-- **Panneaux repliables** : les boutons aux deux extrémités de la barre d'outils masquent ou
-  affichent le panneau de gauche et celui de droite.
-- **Mon métier** : dans l'en-tête, on choisit son métier (architecte, conducteur de travaux,
-  économiste…) et la barre d'outils montre d'abord ce qui lui sert. Rien n'est retiré : le reste se
-  trouve dans « Plus d’outils », où une épingle garde un outil dans la barre. Le choix reste dans le
-  navigateur ; sans choix, tout est montré.
+- **Panneaux** : l'outil ouvert est à gauche, la fiche de l'élément choisi à droite. Les deux se ferment, et s'élargissent
+  en tirant leur bord ; la largeur est retenue. Sur un téléphone, le panneau monte du bas de l'écran.
+- **Barre d'outils** : elle ne montre que l'essentiel. « Plus d’outils » liste les autres : on les ouvre de là, ou on les
+  ajoute à sa barre avec l'épingle. La croix sur un bouton le retire.
+- **Profils** : sur une installation avec serveur, l'entreprise donne à chacun un profil, qui dit quels outils
+  sont dans la barre, lesquels restent dans « Plus d’outils » et lesquels sont fermés. La personne ne le choisit pas. Sans compte ou sans
+  profil, aucun outil n'est fermé.
 - **Assistant sur les données** : recherches, comptages et calculs utilisent exclusivement les
   métadonnées ; aucune géométrie n’est envoyée au modèle d’IA (seul le navigateur lit la hauteur des
   objets, pour ordonner un planning) et l’assistant ne modifie aucun objet 3D. Il peut
@@ -313,8 +314,8 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
   requête JSON que le viewer vérifie (n’importe quel fournisseur compatible). Ce que l’assistant
   a fait est toujours écrit par le viewer d’après le résultat, avec un bouton « Annuler » ; une
   écriture sur plus de 200 éléments ou sur toute la maquette est d’abord montrée (nombre,
-  propriété, exemples) et attend « Appliquer ». Sans service d’IA joignable, l’onglet passe en
-  « commandes seulement ».
+  propriété, exemples) et attend « Appliquer ». Sans service d’IA joignable, il le dit et ne
+  comprend que les commandes simples.
 - **API pour les agents** : les outils de l’assistant sont offerts à tout agent qui pilote la
   page, sans passer par le service d’IA du site. `window.viewerBim.tools` les décrit (nom,
   description, schéma JSON des arguments) et `window.viewerBim.call('plan_dates', {...})` les
@@ -365,8 +366,9 @@ Ce que le serveur ajoute :
 - **Fichiers de projet** : maquettes et documents, avec leurs versions et une corbeille de 30 jours. Les modifications faites dans
   le viewer s'enregistrent à côté du fichier, jamais dedans ; si quelqu'un a enregistré entre-temps, l'application le dit avant
   de remplacer.
-- **Outils au choix** : chaque personne choisit son métier, qui met ses outils devant ; l'entreprise peut fermer des outils, pour
-  tous ou pour un projet.
+- **Profils** : un administrateur crée les profils de l'entreprise (sept sont prêts au départ : architecte, conducteur de travaux,
+  économiste…) et en donne un à chaque personne, aussi dès l'invitation. Un profil met chaque outil dans la barre, dans « Plus
+  d’outils », ou le ferme ; la personne ne peut pas le changer. L'entreprise peut aussi fermer un outil pour tous ou pour un projet.
 - **Consommation** : jetons de l'assistant et espace de stockage, par personne, par projet et par entreprise, avec des limites.
 - **Activité** : qui a ouvert, enregistré ou partagé quoi, gardée 12 mois. Les outils utilisés dans le viewer ne sont pas enregistrés.
 
@@ -386,9 +388,9 @@ src/
   usd/       lecture des fichiers USD (usda, usdz)
   assistant/ outils, message système et dialogue avec le worker de l'assistant
   ui/        interface : barre d'outils et panneaux, en DOM natif ; composants communs (`kit.ts`),
-             en-tête des trois pages (`header.ts`), modules et métier (`modules.ts`)
+             en-tête des trois pages (`header.ts`), modules et épingles (`modules.ts`)
   platform/  comptes, entreprises, projets et fichiers, sur une installation avec serveur (`compte.html`) ; `contract.ts`
-             décrit l'API, `modules.ts` les outils, métiers et types d'entreprise
+             décrit l'API, `modules.ts` les outils, profils de départ et types d'entreprise
   styles/    jetons (couleurs, tailles, espaces) et composants ; à employer plutôt que des valeurs en dur
 pipeline/    convertisseur IFC → GLB ou USD + JSON (Python, IfcOpenShell) et ses tests
 revit/       lecteur de fichiers Revit (Rust, rvt-rs) compilé en WebAssembly, ses tests et ses échantillons
@@ -436,7 +438,7 @@ coûte un appel de dessin par élément et fait chuter la fluidité. Le viewer p
    Ils passent au fil principal par transfert, sans copie, puis `ModelBuilder` les fusionne dans les
    lots avec le même code que pour un glTF, et le modèle grandit à l'écran morceau par morceau.
    Aucun GLB n'est écrit puis relu, et aucun objet three.js n'est créé par élément. Un GLB
-   n'existe que si l'utilisateur clique sur « GLB ↓ ».
+   n'existe que si l'utilisateur clique sur « Maquette 3D ».
 9. **Visite à coût borné** (`engine/WalkControls.ts`, `engine/walkMath.ts`). La caméra seule
    bouge : les lots fusionnés se dessinent comme en orbite. Le sol et les murs viennent du lancer
    de rayon du picking, limité en portée (`maxDistance`, les éléments trop loin ne sont même pas

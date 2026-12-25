@@ -5,9 +5,10 @@
 import { setAssistantPayer } from '../assistant/client.ts';
 import { stored } from '../ui/dom.ts';
 import { menu, type MenuEntry } from '../ui/kit.ts';
-import { currentProfile, keptModules, onModulesChange, restoreTrade, setModuleLimits } from '../ui/modules.ts';
+import { barChoice, onModulesChange, restoreBar, setModuleLimits } from '../ui/modules.ts';
 import { PlatformError, api } from './api.ts';
 import type { CompanyRef, Me, ProjectSummary } from './contract.ts';
+import type { ModuleId } from './modules.ts';
 
 const COMPANY_KEY = 'viewer-bim.entreprise';
 
@@ -28,27 +29,35 @@ export function chosenCompany(me: Me): CompanyRef | null {
 }
 export const chooseCompany = (id: string): void => stored.set(COMPANY_KEY, id);
 
+/** Les outils que l'entreprise ferme à toutes ses personnes ; l'assistant a son propre interrupteur. */
+export const closedByCompany = (company: CompanyRef): ModuleId[] => [...company.modulesOff, ...(company.aiEnabled ? [] : ['assistant' as const])];
+
+/** Ce qui ferme des outils à la personne : l'entreprise, le projet, et son profil dans cette entreprise (l'invité d'un projet n'en a pas). */
+export const limitsOf = (company: CompanyRef | null | undefined, project: ProjectSummary | null) =>
+  ({ companyOff: company ? closedByCompany(company) : [], projectOff: project?.modulesOff, profile: company?.profile });
+
 /** Ce qui existe et qui paie, d'après le projet ouvert ou, sans projet, l'entreprise choisie. */
 export function applyContext(me: Me | null, project: ProjectSummary | null): void {
   const company = me && (project ? me.companies.find((item) => item.id === project.companyId) ?? null : chosenCompany(me));
-  setModuleLimits({ companyOff: company ? [...company.modulesOff, ...(company.aiEnabled ? [] : ['assistant'])] : [], projectOff: project?.modulesOff ?? [] });
+  setModuleLimits(limitsOf(company, project));
   setAssistantPayer({ projectId: project?.id, companyId: company?.id });
 }
 
-const tradeKey = () => `${currentProfile() ?? ''}|${[...keptModules()].sort().join(' ')}`;
+const bar = () => JSON.stringify(barChoice());
 let followed = false;
 
-/** « Mon métier » suit la personne d'un appareil à l'autre : repris du compte à l'ouverture, renvoyé à chaque changement. */
-export function followTrade(me: Me): void {
-  // Un métier choisi avant d'avoir un compte n'est pas perdu : c'est lui qui part.
-  const fresh = me.profile === null && me.revealed.length === 0 && tradeKey() !== '|';
-  if (!fresh) restoreTrade(me.profile, me.revealed);
-  let sent = fresh ? '' : tradeKey();
+/** Sa barre d'outils suit la personne d'un appareil à l'autre : reprise du compte à l'ouverture, renvoyée à chaque changement. */
+export function followBar(me: Me): void {
+  // Ce qui a été changé avant d'avoir un compte n'est pas perdu : c'est cela qui part.
+  const own = barChoice(), fresh = me.revealed.length + me.removed.length === 0 && own.added.length + own.removed.length > 0;
+  if (!fresh) restoreBar({ added: me.revealed, removed: me.removed });
+  let sent = fresh ? '' : bar();
   const send = () => {
-    if (tradeKey() === sent) return;
-    sent = tradeKey();
-    // Un confort : en échec, le choix reste valable dans ce navigateur.
-    void api('PATCH', '/me', { profile: currentProfile(), revealed: keptModules() }).catch(() => undefined);
+    if (bar() === sent) return;
+    sent = bar();
+    // Un confort : en échec, la barre reste valable dans ce navigateur.
+    const { added, removed } = barChoice();
+    void api('PATCH', '/me', { revealed: added, removed }).catch(() => undefined);
   };
   send();
   if (followed) return;

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ApiError } from '../../src/platform/contract.ts';
-import { companyOf, newProject, sameAsUnknown, testServer, unknownId, type Person, type TestServer } from './helpers.ts';
+import { companyOf, newProject, restrict, sameAsUnknown, testServer, unknownId, type Person, type TestServer } from './helpers.ts';
 
 type Row = Record<string, unknown> & { id: string };
 const push = (person: Person, table: string, op: string, id: string, fields: object = {}) => person.send<ApiError>('POST', '/chantier/push', { table, op, id, fields });
@@ -81,7 +81,8 @@ test('par pages de 1000, depuis une date à la microseconde', async () => {
   const id = unknownId();
   await pushed(alice, 'topics', 'insert', id, { project_id: project, title: 'nouveau' });
   const last = (await pull(alice, 'topics', `?projectId=${project}&offset=1205`))[0]!;
-  assert.match(last.updated_at as string, /\.\d{4,6}\+00:00$/);
+  // La date rendue est celle de la base, sans arrondi à la milliseconde (les zéros de la fin ne sont pas écrits).
+  assert.deepEqual(await server.sql('select 1 as same from public.topics where id = $1 and updated_at = $2::timestamptz', [id, last.updated_at]), [{ same: 1 }]);
   assert.deepEqual((await pull(alice, 'topics', `?projectId=${project}&since=${encodeURIComponent(last.updated_at as string)}`)).map((row) => row.id), [id]);
   await alice.refused('invalid', 'GET', '/chantier/topics?since=hier');
   await alice.refused('invalid', 'GET', '/chantier/topics?offset=-1');
@@ -173,4 +174,28 @@ test('module Chantier fermé : le serveur le refuse, par l’entreprise comme pa
     await alice.ok('PATCH', path, { modulesOff: [] });
   }
   assert.equal((await pull(alice, 'topics')).length, 1);
+});
+
+test('module Chantier fermé par le profil : pour cette personne seulement, et seulement dans cette entreprise', async () => {
+  const server = await testServer();
+  const { alice, bob, project } = await site(server);
+  const dupont = companyOf(alice), marie = await server.member(alice, dupont, 'Marie', 'member');
+  const theirs = (await newProject(bob, companyOf(bob), 'Pont')).id, own = (await newProject(marie, marie.me.companies.find((company) => company.kind === 'personal')!.id, 'Maison')).id;
+  await alice.ok('POST', `/projects/${project}/members`, { email: marie.email, role: 'editor' });
+  await bob.ok('POST', `/projects/${theirs}/members`, { email: marie.email, role: 'editor' });
+  const id = unknownId();
+  await pushed(marie, 'topics', 'insert', id, { project_id: project, title: 'x' });
+  await restrict(alice, dupont, marie, 'chantier');
+
+  assert.match((await marie.refused('module-off', 'GET', `/chantier/topics?projectId=${project}`)).error, /Votre profil/);
+  for (const [table, op, at, fields] of [['topics', 'update', id, { title: 'y' }], ['topics', 'insert', unknownId(), { project_id: project, title: 'y' }], ['comments', 'insert', unknownId(), { project_id: project, topic_id: id, text: 'y' }]] as const) {
+    assert.equal((await push(marie, table, op, at, fields)).body.code, 'module-off', `${table} ${op}`);
+  }
+  assert.equal((await pull(alice, `topics`, `?projectId=${project}`)).length, 1);
+  // Le profil de Dupont ne dit rien des projets d'une autre entreprise, ni des siens.
+  for (const other of [theirs, own]) await pushed(marie, 'topics', 'insert', unknownId(), { project_id: other, title: 'z' });
+  assert.deepEqual((await pull(marie, 'topics')).map((row) => row.project_id).sort(), [theirs, own].sort());
+  // Une administratrice que son profil ferme n'a pas l'outil non plus.
+  await restrict(alice, dupont, alice, 'chantier', 'planning');
+  await alice.refused('module-off', 'GET', `/chantier/topics?projectId=${project}`);
 });

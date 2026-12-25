@@ -1,15 +1,15 @@
-// La page « Suivi de chantier » (chantier.html) : faite pour un téléphone d'abord, utilisable sur un ordinateur. Projets,
-// liste des observations avec filtres, fiche d'une observation (photos, commentaires, historique), plans avec repères,
-// membres, compte. Tout se lit et s'écrit dans le magasin de l'appareil (store.ts) ; la ligne d'état dit ce qui n'est pas encore
-// envoyé. Navigation par l'adresse (#/p/<projet>/o/<observation>…) : le bouton « retour » du téléphone marche.
+// La page « Suivi de chantier » (chantier.html) : faite pour un téléphone d'abord, utilisable sur un ordinateur. Deux étages : la
+// page (projets, puis observations, plans, membres et réglages d'un projet) et la fiche, un panneau qui glisse par-dessus ou à
+// côté (une observation, ou celle qu'on note). Tout se lit et s'écrit dans le magasin de l'appareil (store.ts) ; la ligne d'état
+// dit ce qui n'est pas encore envoyé. Navigation par l'adresse (#/p/<projet>/o/<observation>…) : le « retour » du téléphone marche.
 
 import { pageHeader, type PageHeader } from '../ui/header.ts';
 import { hasPlatform } from '../platform/api.ts';
-import { icon } from '../ui/icons.ts';
-import { avatar, emptyState, tabs } from '../ui/kit.ts';
+import { icon, iconButton, labelButton, type IconName } from '../ui/icons.ts';
+import { avatar, badge, confirm, dialog, emptyState, field, menu, notice, segmented, select, tabs, type EmptyStateOptions, type Field, type FieldOptions, type MenuEntry, type Tone } from '../ui/kit.ts';
 import { writeBcf } from '../data/bcf.ts';
 import {
-  addComment, allowedStatuses, changeStatus, extensionsOf, filterObservations, frenchDate, isOverdue, newObservation, nextNumber, seenOn, statusColor, toBcfTopic, touched,
+  addComment, allowedStatuses, changeStatus, extensionsOf, filterObservations, isOverdue, newObservation, nextNumber, seenOn, statusColor, toBcfTopic, touched,
   type Observation, type ObservationBook, type ObservationLists,
 } from '../data/observations.ts';
 import { sortedStoreys } from '../data/storeys.ts';
@@ -17,47 +17,106 @@ import { integer, oneDecimal, plural } from '../data/text.ts';
 import { button, download, h } from '../ui/dom.ts';
 import { reducePhoto } from '../ui/photo.ts';
 import { planImage } from './planImage.ts';
-import { initials, listsOf, ROLE_LABELS, type MembershipRow, type PhotoRow, type PlanRow, type ProjectRow, type Role } from './rows.ts';
-import type { Row } from './backend/port.ts';
+import { initials, listsOf, ROLE_LABELS, type MembershipRow, type PhotoRow, type PlanRow, type ProjectRow, type Role, type TopicRow } from './rows.ts';
 import type { ChantierStore } from './store.ts';
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const localDay = () => new Date().toLocaleDateString('sv-SE');
-const TODO = '#todo';
 const FIELD_LABELS: Readonly<Record<string, string>> = {
-  status: 'statut', title: 'titre', description: 'description', type: 'type', labels: 'lot', stage: 'phase', assigned_to: 'attribution', due_date: 'échéance',
+  status: 'état', title: 'titre', description: 'description', type: 'type', labels: 'lot', stage: 'phase', assigned_to: 'attribution', due_date: 'échéance',
   priority: 'priorité', extra: 'emplacement', deleted_at: 'suppression', modified_author: '', creation_author: 'auteur',
 };
 const LIST_LABELS: Readonly<Record<Exclude<keyof ObservationLists, 'transitions'>, string>> = {
-  kinds: 'Types', statuses: 'Statuts', done: 'Statuts terminés', trades: 'Lots', priorities: 'Priorités', phases: 'Phases', companies: 'Entreprises',
+  kinds: 'Types', statuses: 'États', done: 'États terminés', trades: 'Lots', priorities: 'Priorités', phases: 'Phases', companies: 'Entreprises',
 };
+const ROLE_HELP: Readonly<Record<Role, string>> = {
+  admin: 'Tout voir et tout modifier, inviter, régler le projet.',
+  editor: 'Voir et modifier toutes les observations et tous les plans.',
+  guest: 'Voir les observations attribuées à cette personne ou à son entreprise : changer leur état, commenter, ajouter des photos.',
+};
+const SIGN_IN = hasPlatform() ? 'compte.html?retour=chantier.html#connexion' : '#/compte';
+// Les deux seuils de chantier.css : la fiche passe par-dessus la page, puis la remplace.
+const OVER = window.matchMedia('(max-width: 1080px)');
+const TOUCH = window.matchMedia('(pointer: coarse)');
 
-function select(values: readonly string[], value: string, label: string, empty?: string): HTMLSelectElement {
-  const options = [...new Set([...values, ...(value ? [value] : [])])];
-  const element = h('select', { attrs: { 'aria-label': label } }, ...(empty !== undefined ? [h('option', { text: empty, attrs: { value: '' } })] : []), ...options.map((option) => h('option', { text: option, attrs: { value: option } })));
-  element.value = value;
-  return element;
-}
-const field = (label: string, control: HTMLElement, hint?: string) => h('label', { class: 'ch-field' }, h('span', { class: 'field-label', text: label }), control, hint ? h('span', { class: 'ch-hint', text: hint }) : null);
-const input = (type: string, label: string, value = '', attrs: Record<string, string> = {}) => {
-  const element = h('input', { attrs: { type, 'aria-label': label, ...attrs } });
-  element.value = value;
-  return element;
-};
 const link = (text: string, href: string, className?: string) => h('a', { text, class: className, attrs: { href } });
+const linkButton = (glyph: IconName, text: string, href: string, className = 'button-link') => h('a', { class: className, attrs: { href } }, icon(glyph), text);
+const present = (values: readonly (string | undefined | null | false)[]): string[] => values.filter((value): value is string => Boolean(value));
+const unique = (values: readonly (string | undefined | null)[]): string[] => [...new Set(present(values))];
+/** « 8 janvier », avec l'année si ce n'est pas celle-ci. */
+const dayText = (iso: string): string => {
+  const date = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
+  return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', ...(iso.startsWith(localDay().slice(0, 4)) ? {} : { year: 'numeric' }), timeZone: 'UTC' });
+};
+const momentText = (iso: string): string => new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', ...(iso.startsWith(localDay().slice(0, 4)) ? {} : { year: 'numeric' }) });
+const nameOf = (topic: Pick<Observation, 'title'>): string => topic.title || 'Sans titre';
+/** Le chiffre d'un repère : blanc, ou sombre sur une couleur trop claire pour le blanc (orange, vert). */
+const inkOn = (color: string): string => {
+  const [r, g, b] = [1, 3, 5].map((at) => (parseInt(color.slice(at, at + 2), 16) / 255) ** 2.2);
+  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) < 4.5 ? '#1a1c18' : '#fff';
+};
+const numberOf = (topic: Pick<Observation, 'number'>): string => (topic.number > 0 ? `N° ${topic.number}` : 'Sans numéro');
+const placeOf = (topic: Observation): string => present([topic.location.level, topic.location.room, topic.location.zone]).join(', ');
+/** L'état : sa pastille a la couleur des repères sur les plans, dans la maquette et dans le rapport. */
+const stateBadge = (status: string, lists: ObservationLists) => {
+  const element = badge({ label: status });
+  element.classList.add('ch-state');
+  element.style.setProperty('--c', statusColor(status, lists));
+  return element;
+};
+const choice = (values: readonly string[], value: string, empty: string | undefined, onChange?: (value: string) => void) => select({ options: unique([...values, value]), value, empty, onChange });
+const fileInput = (accept: string, onFiles: (files: File[]) => void, attrs: Record<string, string> = {}) => {
+  const input = h('input', { attrs: { type: 'file', accept, hidden: '', ...attrs } });
+  input.addEventListener('change', () => {
+    const files = [...(input.files ?? [])];
+    input.value = '';
+    if (files.length > 0) onFiles(files);
+  });
+  return input;
+};
 
-interface Filters {
-  status: string;
-  company: string;
-  assignee: string;
-  level: string;
-  overdue: boolean;
-  text: string;
+/** Une ligne de texte demandée dans un dialogue ; `null` si on renonce. `save` peut refuser : l'erreur se lit dans le dialogue. */
+function askText(options: { title: string; action: string; missing: string; save?(value: string): Promise<unknown> } & Pick<FieldOptions, 'label' | 'value' | 'hint' | 'attrs' | 'placeholder'>): Promise<string | null> {
+  return new Promise((resolve) => {
+    let answer: string | null = null;
+    const line = field({ label: options.label, value: options.value ?? '', hint: options.hint, placeholder: options.placeholder, attrs: { maxlength: '200', ...options.attrs } });
+    dialog({
+      title: options.title, size: 's', body: [line],
+      actions: [{ label: 'Annuler' }, {
+        label: options.action, primary: true,
+        run: async () => {
+          const value = line.control.value.trim();
+          if (!value && options.missing) {
+            line.setError(options.missing);
+            line.control.focus();
+            return false;
+          }
+          await options.save?.(value);
+          answer = value;
+          return true;
+        },
+      }],
+      onClose: () => resolve(answer),
+    });
+    line.control.select();
+  });
 }
-const noFilters = (): Filters => ({ status: '', company: '', assignee: '', level: '', overdue: false, text: '' });
+
+type View = 'all' | 'todo' | 'late';
+interface Filters { view: View; status: string; who: string; level: string; trade: string; phase: string; text: string }
+const noFilters = (): Filters => ({ view: 'all', status: '', who: '', level: '', trade: '', phase: '', text: '' });
+
+type Nodes = (Node | null)[];
+/** Un écran de la page : son retour, son nom (celui de l'onglet du navigateur) et son contenu. */
+interface Screen { back?: { label: string; href: string }; title: string; nodes: Nodes }
+/** Le contenu de la fiche ; `foot` reste au bas du panneau. */
+interface Sheet { title: string; note?: string; actions?: readonly HTMLElement[]; body: Nodes; foot?: HTMLElement | null }
+/** L'observation qu'on est en train de noter : gardée tant qu'elle n'est pas créée, même si on ferme sa fiche. */
+interface Draft { projectId: string; topic: Partial<Observation> & { documents: Observation['documents'] } }
+const started = (topic: Draft['topic']): boolean => Boolean(topic.title || topic.description || topic.documents.length > 0);
 
 export interface PageOptions {
-  /** Démonstration (serveur en mémoire) : un interrupteur simule la coupure du réseau. */
+  /** Démonstration (serveur en mémoire) : une entrée du menu simule la coupure du réseau. */
   demo?: { setOffline(offline: boolean): void; offline: boolean };
 }
 
@@ -65,27 +124,74 @@ export class ChantierPage {
   private readonly store: ChantierStore;
   private readonly options: PageOptions;
   private readonly main = h('main', { class: 'ch-main' });
+  private readonly back = h('a', { class: 'ch-back' });
   private readonly status = h('div', { class: 'ch-status', attrs: { role: 'status' } });
+  private readonly alerts = h('div', { class: 'ch-alerts' });
+  private readonly body: HTMLElement;
+  private readonly sheet = h('aside', { class: 'ch-sheet', attrs: { hidden: '' } });
+  private readonly scrim = h('div', { class: 'ch-scrim', attrs: { hidden: '' } });
   /** Avec un serveur, le compte est celui de toute l'application : sa case est posée par platform/header.ts. */
   readonly header: PageHeader;
   private readonly account = h('a', { class: 'avatar', attrs: { href: '#/compte' } });
   private readonly toastEl = h('div', { class: 'toast ch-toast', attrs: { role: 'status', hidden: '' } });
   private urls: string[] = [];
   private filters = noFilters();
+  private filtersOpen = false;
   private filtersProject = '';
+  private zoom = 1;
   private token = 0;
   private soon: ReturnType<typeof setTimeout> | undefined;
+  /** La page montrée (l'adresse sans la fiche) ; la fiche fermée, on y revient. */
+  private page = '#/';
+  /** La fiche montrée, ou vide. */
+  private opened = '';
+  /** La page juste avant la fiche dans l'historique du navigateur : la fermer est un « retour ». */
+  private overPage = false;
+  private draft: Draft | null = null;
+  /** Les commentaires commencés, par observation : un envoi qui redessine la fiche ne les efface pas. */
+  private readonly comments = new Map<string, string>();
+  /** Les volets de la fiche laissés ouverts. */
+  private readonly unfolded = new Set<string>();
+  private connected = false;
+  /** Un doigt ou un bouton est appuyé : remplacer la page maintenant perdrait le geste. */
+  private pressed = false;
+  private books = new Map<string, Promise<ObservationBook>>();
 
   constructor(root: HTMLElement, store: ChantierStore, options: PageOptions = {}) {
     this.store = store;
     this.options = options;
     root.className = 'ch-app';
-    this.header = pageHeader({ current: 'chantier', home: '#/', account: hasPlatform() ? null : this.account });
-    root.append(
-      this.header,
-      h('div', { class: 'ch-column' }, this.status, this.main), this.toastEl,
-    );
-    window.addEventListener('hashchange', () => void this.render());
+    const { demo } = options;
+    this.header = pageHeader({
+      current: 'chantier', home: '#/', account: hasPlatform() ? null : this.account,
+      more: [
+        ...(hasPlatform() ? [{ label: 'Données de cet appareil', href: '#/compte' }] : []),
+        ...(demo ? [{ label: 'Simuler hors ligne (démonstration)', get checked() { return demo.offline; }, stay: true, run: () => { demo.setOffline(!demo.offline); void store.sync(); } }] : []),
+      ],
+    });
+    this.body = h('div', { class: 'ch-body' }, h('div', { class: 'ch-page' }, h('div', { class: 'ch-line' }, this.back, this.status), this.alerts, this.main));
+    root.append(this.header, this.body, this.scrim, this.sheet, this.toastEl);
+
+    window.addEventListener('hashchange', () => {
+      const over = !this.opened;
+      void this.render().then(() => { this.overPage = over && this.opened !== ''; });
+    });
+    // Une autre observation, la fiche déjà ouverte : elle la remplace, sans allonger le chemin du retour.
+    root.addEventListener('click', (event) => {
+      const target = (event.target as Element).closest<HTMLAnchorElement>('a[href*="/o/"]');
+      if (!target || !this.opened || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      this.go(target.getAttribute('href')!, true);
+    });
+    this.scrim.addEventListener('click', () => this.close());
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && this.opened && !document.querySelector('dialog[open]')) this.close();
+    });
+    OVER.addEventListener('change', () => this.settle());
+    window.addEventListener('pointerdown', () => { this.pressed = true; }, true);
+    // Le clic suit le relâchement : on attend qu'il soit passé.
+    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => setTimeout(() => { this.pressed = false; }, 50), true);
+
     store.onChange(() => {
       void this.renderStatus();
       this.renderSoon();
@@ -114,23 +220,31 @@ export class ChantierPage {
     return url;
   }
 
-  /** Redessine après une synchronisation, sauf pendant une saisie (le champ garde le curseur ; il sera redessiné ensuite). */
-  private renderSoon(): void {
+  /** Les observations du projet, lues une fois par affichage (la page et la fiche les partagent). */
+  private book(projectId: string): Promise<ObservationBook> {
+    const known = this.books.get(projectId) ?? this.store.book(projectId);
+    this.books.set(projectId, known);
+    return known;
+  }
+
+  /** Redessine après une synchronisation ; pendant une saisie, un menu ou un dialogue, on attend qu'il soit fini. */
+  private renderSoon(delay = 300): void {
     clearTimeout(this.soon);
     this.soon = setTimeout(() => {
       const active = document.activeElement;
-      if (active && this.main.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return;
-      void this.render();
-    }, 300);
+      const typing = active && (this.main.contains(active) || this.sheet.contains(active)) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+      if (typing || this.pressed || document.querySelector('dialog[open], .menu-list:not([hidden])')) return this.renderSoon(1000);
+      void this.render(true);
+    }, delay);
   }
 
   /** Le nom qui signe observations et commentaires : celui du profil, demandé une fois s'il manque. */
   private async author(): Promise<string> {
     const profile = await this.store.profile();
-    if (profile.name) return profile.name;
-    const name = window.prompt('Votre nom (il signe vos observations et vos commentaires) :')?.trim() ?? '';
-    if (name) await this.store.saveProfile(name, profile.company);
-    return name;
+    return profile.name || (await askText({
+      title: 'Votre nom', label: 'Nom affiché', hint: 'Il signe vos observations et vos commentaires.', action: 'Enregistrer mon nom', missing: 'Écrivez votre nom.',
+      attrs: { autocomplete: 'name', maxlength: '120' }, save: (name) => this.store.saveProfile(name, profile.company),
+    })) || '';
   }
 
   private async run(task: () => Promise<unknown>, done?: string): Promise<void> {
@@ -142,222 +256,332 @@ export class ChantierPage {
     }
   }
 
+  // ------------------------------------------------------------------ état de l'envoi
+
+  /** Une ligne discrète tant que tout va bien ; un message avec son bouton dès qu'il faut agir. */
   private async renderStatus(): Promise<void> {
     const { store } = this;
     const { waiting, refused } = await store.pending();
     const state = store.state;
-    const changes = (n: number) => plural(n, 'modification');
-    let text: string;
-    let warning = false;
-    if (!store.backend) text = 'Ce site n’est relié à aucun serveur : vos données restent sur cet appareil.';
+    const changes = plural(waiting, 'modification');
+    const line = (label: string, tone: Tone, title?: string) => badge({ label, tone, title });
+    const retry = () => button('Réessayer', () => void store.sync(), { class: 'small' });
+    let sign: HTMLElement;
+    const problems: HTMLElement[] = [];
+    if (!store.backend) sign = line('Sur cet appareil', 'neutral', 'Ce site n’est relié à aucun serveur : vos données restent sur cet appareil');
     else if (store.held) {
-      text = store.held;
-      warning = true;
-    } else if (!store.account) {
-      text = 'Non synchronisé — connectez-vous pour retrouver ces données ailleurs.';
-      warning = true;
-    } else if (state.phase === 'syncing') text = 'Synchronisation…';
-    else if (state.phase === 'offline') {
-      text = `Hors ligne : ${waiting > 0 ? `${changes(waiting)} gardée${waiting > 1 ? 's' : ''} sur cet appareil, envoyée${waiting > 1 ? 's' : ''} au retour du réseau` : 'tout est gardé sur cet appareil'}.`;
-      warning = true;
-    } else if (state.phase === 'auth') {
-      text = `${state.message ?? 'Session expirée'} Vos données restent sur cet appareil.`;
-      warning = true;
+      sign = line('Envoi arrêté', 'warning');
+      problems.push(notice({ tone: 'warning', text: store.held, actions: [h('a', { class: 'button-link small', text: 'Gérer cet appareil', attrs: { href: '#/compte' } })] }));
+    } else if (!store.account) sign = line('Sur cet appareil', 'neutral', 'Vos données restent sur cet appareil tant que vous n’êtes pas connecté');
+    else if (state.phase === 'syncing') sign = line('Synchronisation…', 'info');
+    else if (state.phase === 'offline') sign = line(waiting > 0 ? `Hors ligne, ${changes} gardée${waiting > 1 ? 's' : ''} ici` : 'Hors ligne', 'warning', 'Tout est gardé sur cet appareil et partira au retour du réseau');
+    else if (state.phase === 'auth') {
+      sign = line('Déconnecté', 'warning');
+      problems.push(notice({ tone: 'warning', text: `${state.message ?? 'Votre session a expiré.'} Vos données restent sur cet appareil.`, actions: [h('a', { class: 'button-link small', text: 'Se connecter', attrs: { href: SIGN_IN } })] }));
     } else if (state.phase === 'error') {
-      text = `Synchronisation interrompue : ${state.message ?? ''}`;
-      warning = true;
-    } else text = waiting > 0 ? `${changes(waiting)} à envoyer.` : state.at ? `Synchronisé à ${new Date(state.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.` : 'Connecté.';
-    if (!store.kv.persistent) {
-      text = `Ce navigateur ne garde rien (navigation privée ?) : fermer la page efface ce qui n’est pas envoyé. ${text}`;
-      warning = true;
-    }
-    const parts: (Node | string)[] = [h('span', { text })];
+      sign = line('Synchronisation interrompue', 'danger');
+      problems.push(notice({ tone: 'danger', title: 'La synchronisation s’est arrêtée', text: state.message, actions: [retry()] }));
+    } else if (waiting > 0) sign = line(`${changes} à envoyer`, 'info');
+    else sign = state.at ? line(`Synchronisé à ${new Date(state.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`, 'success') : line('Connecté', 'success');
     if (refused.length > 0) {
-      parts.push(h('span', { class: 'ch-refused', text: ` ${plural(refused.length, 'modification refusée', 'modifications refusées')} par le serveur : ${refused[0].error}` }), button('Réessayer', () => void store.retry()));
-      warning = true;
+      problems.push(notice({ tone: 'danger', title: `${plural(refused.length, 'modification refusée', 'modifications refusées')} par le serveur`, text: refused[0].error, actions: [button('Réessayer', () => void store.retry(), { class: 'small' })] }));
     }
-    if (store.backend && store.account && state.phase !== 'syncing') parts.push(button('Synchroniser', () => void store.sync()));
-    else if (store.held) parts.push(link('Cet appareil', '#/compte'));
-    else if (store.backend && !store.account) parts.push(link('Se connecter', '#/compte'));
-    const demo = this.options.demo;
-    if (demo) {
-      const box = h('input', { attrs: { type: 'checkbox' } });
-      box.checked = demo.offline;
-      box.addEventListener('change', () => {
-        demo.setOffline(box.checked);
-        void store.sync();
-      });
-      parts.push(h('label', { class: 'ch-demo' }, box, ' Simuler hors ligne (démonstration)'));
-    }
-    this.status.classList.toggle('warning', warning);
-    this.status.replaceChildren(...parts);
+    if (!store.kv.persistent) problems.push(notice({ tone: 'warning', title: 'Ce navigateur ne garde rien', text: 'En navigation privée, fermer la page efface ce qui n’est pas envoyé.' }));
+    this.status.replaceChildren(sign, ...(store.backend && !store.account && !store.held && this.page !== SIGN_IN ? [link('Se connecter', SIGN_IN)] : []));
+    // Le même message n'est pas relu à chaque passage de la synchronisation.
+    if (problems.map((item) => item.textContent).join() !== [...this.alerts.children].map((item) => item.textContent).join()) this.alerts.replaceChildren(...problems);
+    // Seulement quand cela change : redessiner l'en-tête fermerait son menu sous le doigt.
+    const connected = !!store.backend && !!store.account;
+    if (connected !== this.connected) this.header.setActions(connected ? [{ label: 'Synchroniser maintenant', place: 'menu', run: () => void store.sync() }] : []);
+    this.connected = connected;
     const profile = await store.profile();
     this.account.replaceChildren(store.account ? initials(profile.name || store.account.email) : icon('user'));
-    this.account.title = store.account ? `${profile.name || store.account.email} — compte` : 'Se connecter ou créer un compte';
+    this.account.title = store.account ? `Compte de ${profile.name || store.account.email}` : 'Se connecter ou créer un compte';
     this.account.setAttribute('aria-label', this.account.title);
   }
 
   // ------------------------------------------------------------------ navigation
 
-  private async render(): Promise<void> {
+  private go(hash: string, replace = false): void {
+    if (!replace) {
+      location.hash = hash;
+      return;
+    }
+    if (!this.opened) this.overPage = false;
+    history.replaceState(null, '', hash);
+    void this.render();
+  }
+
+  /** Ferme la fiche : la page est toujours là, dessous. Le champ quitté s'enregistre d'abord. */
+  private close(): void {
+    if (this.sheet.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+    if (this.overPage) history.back();
+    else this.go(this.page, true);
+  }
+
+  /** `quiet` : l'envoi a changé les données, personne n'a rien demandé ; un geste en cours passe d'abord. */
+  private async render(quiet = false): Promise<void> {
     const token = ++this.token;
     const previous = this.urls;
     this.urls = [];
-    const [a, b, c, d, e, f] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
-    let nodes: (Node | null)[];
+    this.books = new Map();
+    const hash = location.hash || '#/';
+    const [a, b, c, d] = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+    const opened = a === 'p' && b && ((c === 'o' && d) || c === 'nouvelle') ? hash : '';
+    // Sous la fiche : la page d'où l'on vient (la liste, ou un plan), sinon la liste.
+    const kept = this.page.replace(/\/placer\/.*$/, '');
+    const page = !opened ? hash : kept === `#/p/${b}` || kept.startsWith(`#/p/${b}/plans/`) ? kept : `#/p/${b}`;
+    let screen: Screen, sheet: Sheet | null = null;
+    // La fiche d'une nouvelle observation est un formulaire en cours : un envoi ne le redessine pas.
+    const keepSheet = opened !== '' && c === 'nouvelle' && opened === this.opened;
     try {
-      if (a === 'compte') nodes = await this.accountScreen();
-      else if (a === 'mentions') nodes = this.legalScreen();
-      else if (a === 'p' && b) {
+      screen = await this.screen(page);
+      if (opened && !keepSheet) {
         const project = await this.store.project(b);
-        if (!project && this.store.state.phase === 'syncing') nodes = [h('p', { text: 'Recherche du projet…' })];
-        else if (!project) nodes = [h('p', { text: 'Projet introuvable sur cet appareil.' }), link('Retour aux projets', '#/')];
-        else if (c === 'o' && d) nodes = await this.observationScreen(project, d);
-        else if (c === 'plans' && d) nodes = await this.planScreen(project, d, e === 'placer' ? f : undefined);
-        else if (c === 'plans') nodes = await this.plansScreen(project);
-        else if (c === 'membres') nodes = await this.membersScreen(project);
-        else nodes = await this.listScreen(project);
-      } else nodes = await this.projectsScreen();
+        if (project) sheet = c === 'nouvelle' ? await this.newSheet(project) : await this.observationSheet(project, d);
+      }
     } catch (error) {
-      nodes = [h('p', { class: 'ch-error', text: `Affichage impossible : ${errorText(error)}` })];
+      screen = { title: 'Chantier', nodes: [notice({ tone: 'danger', title: 'Affichage impossible', text: errorText(error) })] };
     }
-    if (token !== this.token) return;
-    this.main.replaceChildren(...nodes.filter((node): node is Node => node !== null));
+    const late = token !== this.token;
+    // Les images encore affichées gardent leur adresse jusqu'au prochain affichage.
+    if (late || keepSheet || (quiet && this.pressed)) this.urls.push(...previous.splice(0));
+    if (late) return;
+    if (quiet && this.pressed) return this.renderSoon();
+
+    const focus = this.focusKey();
+    const moved = page !== this.page;
+    const before = this.opened;
+    this.page = page;
+    this.main.replaceChildren(...screen.nodes.filter((node): node is Node => node !== null));
+    this.back.hidden = !screen.back;
+    if (screen.back) {
+      this.back.replaceChildren(icon('back'), screen.back.label);
+      this.back.href = screen.back.href;
+    }
+    document.title = `${screen.title} · Chantier`;
+    if (sheet) {
+      const scrolled = before === opened ? this.sheet.querySelector('.ch-sheet-body')?.scrollTop ?? 0 : 0;
+      this.fillSheet(sheet);
+      this.sheet.querySelector('.ch-sheet-body')!.scrollTop = scrolled;
+    }
+    this.opened = sheet || keepSheet ? opened : '';
+    // Une fiche refermée sans rien y écrire : la prochaine est vierge.
+    if (!this.opened && this.draft && !started(this.draft.topic)) this.draft = null;
+    this.settle();
+    for (const item of this.main.querySelectorAll('a[href*="/o/"]')) {
+      if (item.getAttribute('href') === this.opened) item.setAttribute('aria-current', 'true');
+    }
     for (const url of previous) URL.revokeObjectURL(url);
+    if (moved) window.scrollTo(0, 0);
+    if (this.opened && this.opened !== before) this.sheet.querySelector<HTMLElement>(c === 'nouvelle' && !TOUCH.matches ? '.field input' : '.ch-sheet-title')?.focus();
+    // La fiche fermée, le clavier revient sur la ligne d'où elle s'est ouverte.
+    else if (!moved) this.refocus(before && !this.opened ? before : focus);
     void this.renderStatus();
   }
 
-  private tabs(project: ProjectRow, active: 'list' | 'plans' | 'members'): HTMLElement {
+  /** La fiche montrée ou non ; par-dessus la page, le reste ne répond plus. */
+  private settle(): void {
+    const open = this.opened !== '';
+    if (!open && this.sheet.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+    this.sheet.hidden = this.scrim.hidden = !open;
+    this.body.classList.toggle('noting', this.opened.endsWith('/nouvelle'));
+    this.body.inert = this.header.inert = open && OVER.matches;
+  }
+
+  /** Ce qui a le clavier, retrouvé après un affichage : une adresse, le nom d'un champ ou d'un bouton. */
+  private focusKey(element: Element | null = document.activeElement): string {
+    if (!element || !(this.main.contains(element) || this.sheet.contains(element))) return '';
+    return element.getAttribute('href') ?? (element as HTMLInputElement).labels?.[0]?.textContent ?? element.getAttribute('aria-label') ?? element.textContent ?? '';
+  }
+  private refocus(key: string): void {
+    if (!key || (document.activeElement !== document.body && document.activeElement !== null)) return;
+    for (const root of [this.main, this.sheet]) {
+      const found = [...root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary')].find((item) => this.focusKey(item) === key);
+      if (found) return found.focus({ preventScroll: true });
+    }
+  }
+
+  private async screen(hash: string): Promise<Screen> {
+    const [a, b, c, d, e, f] = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+    if (a === 'compte') return this.accountScreen();
+    if (a === 'mentions') return this.legalScreen();
+    if (a !== 'p' || !b) return this.projectsScreen();
+    const project = await this.store.project(b);
+    const back = { label: 'Projets', href: '#/' };
+    if (!project) {
+      return { back, title: 'Projet', nodes: [this.store.state.phase === 'syncing' ? h('p', { class: 'ch-wait', text: 'Recherche du projet…' })
+        : emptyState({ icon: 'search', title: 'Projet introuvable', text: 'Il n’est pas sur cet appareil : il a été supprimé, ou il faut se connecter pour le recevoir.' })] };
+    }
+    if (c === 'plans' && d) return this.planScreen(project, d, e === 'placer' ? f : undefined);
+    if (c === 'reglages') return this.settingsScreen(project);
+    const nodes = c === 'plans' ? await this.plansScreen(project) : c === 'membres' ? await this.membersScreen(project) : await this.listScreen(project);
+    return { back, title: project.name, nodes };
+  }
+
+  /** Le haut d'un écran : son titre, ses actions, et la principale (au pouce sur un téléphone : chantier.css la met en bas). */
+  private top(title: string, actions: readonly (HTMLElement | null)[], primary: HTMLElement | null): HTMLElement {
+    return h('div', { class: 'ch-top' }, h('h1', { text: title }), ...actions, primary ? h('div', { class: 'ch-primary' }, primary) : null);
+  }
+
+  /** Rien encore : ce qui viendra ici, et l'action principale à côté de la phrase qui l'explique. */
+  private empty(state: Omit<EmptyStateOptions, 'actions'>, primary?: HTMLElement | null): HTMLElement {
+    return h('div', { class: 'ch-empty' }, emptyState({ ...state, actions: primary ? [h('div', { class: 'ch-primary' }, primary)] : [] }));
+  }
+
+  /** Le haut commun aux trois onglets d'un projet. */
+  private async projectTop(project: ProjectRow, active: 'list' | 'plans' | 'members', primary: HTMLElement | null, report?: () => void): Promise<Nodes> {
     const base = `#/p/${project.id}`;
-    return h('div', { class: 'ch-head' },
-      link('‹ Projets', '#/', 'ch-back'),
-      h('h1', { text: project.name }),
-      project._lost ? h('p', { class: 'ch-note warning', text: 'Ce projet n’est plus accessible avec votre compte (vous en avez été retiré, ou il a été supprimé). Ce qui est sur cet appareil reste lisible.' }) : null,
+    const [topics, plans, role] = await Promise.all([this.store.rows<TopicRow>('topics', project.id), this.store.plans(project.id), this.store.role(project.id)]);
+    const count = topics.filter((topic) => !topic.deleted_at).length;
+    const picker = fileInput('.bcf,.bcfzip,.json', ([file]) => void this.run(async () => {
+      const result = await this.store.importFile(project.id, file);
+      this.toast([`${plural(result.added, 'observation ajoutée', 'observations ajoutées')}, ${plural(result.updated, 'mise à jour', 'mises à jour')}.`, ...result.notes].join(' '));
+      this.go(base);
+      await this.render();
+    }));
+    const pdf = report ? labelButton('print', 'Rapport PDF', report, { class: 'ch-wide-only', title: 'Un PDF des observations affichées, avec leurs photos' }) : null;
+    const entries = (): MenuEntry[] => [
+      // La place manque pour le bouton (chantier.css) : le rapport passe dans le menu.
+      ...(report && !pdf?.offsetParent ? [{ label: 'Créer un rapport PDF', run: report }] : []),
+      ...(count > 0 ? [{ label: 'Exporter en .bcf', summary: 'Toutes les observations, pour un autre logiciel BIM', run: () => void this.exportBcf(project) }] : []),
+      ...(role !== 'guest' ? [{ label: 'Importer des observations…', summary: 'Un .bcf, ou le fichier enregistré depuis la maquette', run: () => picker.click() }] : []),
+      ...(role === 'admin' ? [{ label: 'Régler le projet', summary: 'Son nom, ses listes de choix, sa suppression', href: `${base}/reglages` }] : []),
+    ];
+    return [
+      this.top(project.name, [
+        pdf,
+        entries().length > 0 ? menu({ label: 'Plus', title: 'Exporter, importer, régler le projet', items: entries }) : null, picker,
+      ], primary),
+      project._lost ? notice({ tone: 'warning', title: 'Vous n’avez plus accès à ce projet', text: 'Vous en avez été retiré, ou il a été supprimé. Ce qui est sur cet appareil reste lisible.' }) : null,
       tabs({
         label: 'Le projet', current: active,
-        tabs: [{ id: 'list', label: 'Observations', href: base }, { id: 'plans', label: 'Plans', href: `${base}/plans` }, { id: 'members', label: 'Membres', href: `${base}/membres` }],
-      }));
+        tabs: [{ id: 'list', label: 'Observations', count, href: base }, { id: 'plans', label: 'Plans', count: plans.length, href: `${base}/plans` }, { id: 'members', label: 'Membres', href: `${base}/membres` }],
+      }),
+    ];
   }
 
   // ------------------------------------------------------------------ projets
 
-  private async projectsScreen(): Promise<(Node | null)[]> {
+  private async projectsScreen(): Promise<Screen> {
     const { store } = this;
-    const [projects, topics, photos, plans] = await Promise.all([store.projects(), store.rows<Row>('topics'), store.rows<PhotoRow>('photos'), store.rows<PlanRow>('plans')]);
-    const name = input('text', 'Nom du nouveau projet', '', { placeholder: 'Nom du nouveau projet', maxlength: '200' });
-    const create = h('form', { class: 'ch-row' }, name, h('button', { class: 'primary', text: 'Créer le projet', attrs: { type: 'submit' } }));
-    create.addEventListener('submit', (event) => {
-      event.preventDefault();
-      if (!name.value.trim()) return;
-      void this.run(async () => { location.hash = `#/p/${(await store.createProject(name.value)).id}`; });
-    });
+    const [projects, topics] = await Promise.all([store.projects(), store.rows<TopicRow>('topics')]);
+    const create = labelButton('plus', 'Créer un projet…', () => void askText({
+      title: 'Nouveau projet', label: 'Nom du projet', placeholder: 'Résidence Les Tilleuls', action: 'Créer le projet', missing: 'Donnez un nom au projet.',
+      save: async (name) => this.go(`#/p/${(await store.createProject(name)).id}`),
+    }), { class: 'primary' });
+    const today = localDay();
     const rows = projects.map((project) => {
-      const lists = listsOf(project);
-      const open = topics.filter((topic) => topic.project_id === project.id && !topic.deleted_at && !lists.done.includes(String(topic.status))).length;
-      const bytes = [...photos, ...plans].filter((row) => row.project_id === project.id && !row.deleted_at).reduce((sum, row) => sum + Number(row.size), 0);
-      const facts = [`${plural(open, 'observation non terminée', 'observations non terminées')}`, `${oneDecimal.format(bytes / 1e6)} Mo de photos et plans`,
-        project._lost ? 'plus accessible avec votre compte' : !project.created_at ? 'pas encore envoyé' : ''].filter(Boolean).join(' · ');
-      return h('a', { class: 'ch-card', attrs: { href: `#/p/${project.id}` } }, h('strong', { text: project.name }), h('span', { class: 'ch-hint', text: facts }));
+      const { done } = listsOf(project);
+      const mine = topics.filter((topic) => topic.project_id === project.id && !topic.deleted_at);
+      const todo = mine.filter((topic) => !done.includes(topic.status));
+      const late = todo.filter((topic) => topic.due_date && topic.due_date.slice(0, 10) < today).length;
+      return h('a', { class: 'ch-item ch-project', attrs: { href: `#/p/${project.id}` } }, icon('site'),
+        h('span', { class: 'ch-what' }, h('strong', { text: project.name }),
+          h('small', { text: present([mine.length === 0 ? 'Aucune observation' : todo.length === 0 ? 'Tout est terminé' : `${integer.format(todo.length)} à traiter sur ${integer.format(mine.length)}`, project._lost && 'plus accessible avec votre compte', !project._lost && store.account && !project.created_at && 'pas encore envoyé']).join(', ') })),
+        late > 0 ? badge({ label: `${integer.format(late)} en retard`, tone: 'danger' }) : null, icon('next'));
     });
-    return [
-      h('h1', { text: 'Projets' }),
-      ...(rows.length > 0 ? rows : [emptyState({ icon: 'pin', title: 'Aucun projet sur cet appareil', text: 'Un projet réunit les observations, les photos et les plans d’un chantier. Créez le premier ci-dessous, ou connectez-vous pour retrouver les vôtres.' })]),
-      h('h2', { text: 'Nouveau projet' }), create,
-      store.backend && !store.account ? h('p', { class: 'ch-hint' }, 'Sans compte, vos projets restent sur cet appareil. ', link('Se connecter ou créer un compte', '#/compte'), ' pour les partager et les retrouver ailleurs.') : null,
-      h('p', { class: 'ch-foot' }, link('Mentions et données personnelles', '#/mentions')),
-    ];
+    return {
+      title: 'Projets',
+      nodes: [
+        this.top('Projets', [], rows.length > 0 ? create : null),
+        rows.length > 0 ? h('div', { class: 'ch-list' }, ...rows)
+          : this.empty({ icon: 'site', title: 'Aucun projet pour l’instant', text: 'Un projet réunit les observations, les photos et les plans d’un chantier.' }, create),
+        store.backend && !store.account ? h('p', { class: 'ch-hint', text: 'Avec un compte, vous retrouvez vos projets sur vos autres appareils et vous les partagez.' }) : null,
+        h('p', { class: 'ch-foot' }, link('Mentions et données personnelles', '#/mentions')),
+      ],
+    };
   }
 
   // ------------------------------------------------------------------ liste des observations
 
   private filtered(book: ObservationBook, members: readonly MembershipRow[]): Observation[] {
     const f = this.filters, { lists } = book;
+    // Une observation est attribuée à une entreprise ou à une personne : son entreprise compte aussi.
     const companyOf = new Map(members.map((member) => [member.email, member.company]));
-    const list = book.topics.filter((topic) => (!f.company || topic.assignedTo === f.company || companyOf.get(topic.assignedTo?.toLowerCase() ?? '') === f.company)
-      && (!f.assignee || topic.assignedTo === f.assignee));
+    const list = book.topics.filter((topic) => (f.view !== 'todo' || !lists.done.includes(topic.status))
+      && (!f.who || topic.assignedTo === f.who || companyOf.get(topic.assignedTo?.toLowerCase() ?? '') === f.who));
     return filterObservations(list, {
-      statuses: f.status === TODO ? lists.statuses.filter((status) => !lists.done.includes(status)) : f.status ? [f.status] : undefined,
-      level: f.level || undefined, overdue: f.overdue, text: f.text.trim() || undefined,
+      statuses: f.status ? [f.status] : undefined, level: f.level || undefined, trade: f.trade || undefined, phase: f.phase || undefined, overdue: f.view === 'late', text: f.text.trim() || undefined,
     }, lists, localDay());
   }
 
-  private async listScreen(project: ProjectRow): Promise<(Node | null)[]> {
+  private async listScreen(project: ProjectRow): Promise<Nodes> {
     const { store } = this;
     void store.openProject(project.id);
     if (this.filtersProject !== project.id) {
       this.filters = noFilters();
+      this.filtersOpen = false;
       this.filtersProject = project.id;
     }
-    const [book, role, members, queue] = await Promise.all([store.book(project.id), store.role(project.id), store.members(project.id), store.queue()]);
-    const unsent = new Set(queue.filter((entry) => entry.table === 'topics' || entry.table === 'comments' || entry.table === 'photos').map((entry) => String(entry.fields.topic_id ?? entry.id)));
-    const { lists } = book;
-    const f = this.filters;
-    const rerender = () => void this.render();
-    const status = select([], '', 'Statut');
-    status.append(h('option', { text: 'Tous les statuts', attrs: { value: '' } }), h('option', { text: 'Non terminées', attrs: { value: TODO } }), ...lists.statuses.map((value) => h('option', { text: value, attrs: { value } })));
-    status.value = f.status;
-    const companies = [...new Set([...lists.companies, ...members.map((member) => member.company).filter(Boolean)])].sort();
-    const company = select(companies, f.company, 'Entreprise', 'Toutes les entreprises');
-    const assignee = select([...new Set(book.topics.flatMap((topic) => (topic.assignedTo ? [topic.assignedTo] : [])))].sort(), f.assignee, 'Attribuée à', 'Attribuées à tous');
-    const level = select(sortedStoreys(book.topics.flatMap((topic) => (topic.location.level ? [topic.location.level] : []))), f.level, 'Niveau', 'Tous les niveaux');
-    const overdue = h('input', { attrs: { type: 'checkbox' } });
-    overdue.checked = f.overdue;
-    const text = input('search', 'Rechercher', f.text, { placeholder: 'Rechercher' });
-    status.addEventListener('change', () => { f.status = status.value; rerender(); });
-    company.addEventListener('change', () => { f.company = company.value; rerender(); });
-    assignee.addEventListener('change', () => { f.assignee = assignee.value; rerender(); });
-    level.addEventListener('change', () => { f.level = level.value; rerender(); });
-    overdue.addEventListener('change', () => { f.overdue = overdue.checked; rerender(); });
-    text.addEventListener('change', () => { f.text = text.value; rerender(); });
-
-    const list = this.filtered(book, members);
-    const today = localDay();
-    const rows = list.map((topic) => {
-      const details = [topic.status, topic.assignedTo, topic.dueDate ? `échéance ${frenchDate(topic.dueDate)}` : '', isOverdue(topic, lists, today) ? 'en retard' : '', unsent.has(topic.guid) ? 'non envoyée' : ''].filter(Boolean).join(' · ');
-      return h('a', { class: 'ch-card', attrs: { href: `#/p/${project.id}/o/${topic.guid}` } },
-        h('strong', {}, h('span', { class: 'ch-dot', attrs: { style: `background:${statusColor(topic.status, lists)}` } }), `${topic.number > 0 ? `N° ${topic.number}` : 'N° —'} · ${topic.title || '(sans titre)'}`),
-        h('span', { class: 'ch-hint', text: details }));
-    });
-    const open = book.topics.filter((topic) => !lists.done.includes(topic.status)).length;
-    const late = book.topics.filter((topic) => isOverdue(topic, lists, today)).length;
-
-    const importInput = h('input', { attrs: { type: 'file', accept: '.bcf,.bcfzip,.json', hidden: '' } });
-    importInput.addEventListener('change', () => {
-      const file = importInput.files?.[0];
-      importInput.value = '';
-      if (file) void this.run(async () => {
-        const result = await store.importFile(project.id, file);
-        this.toast([`Import : ${plural(result.added, 'observation ajoutée', 'observations ajoutées')}, ${plural(result.updated, 'mise à jour', 'mises à jour')}.`, ...result.notes].join(' '));
-        rerender();
-      });
-    });
+    const [book, role, members, queue] = await Promise.all([this.book(project.id), store.role(project.id), store.members(project.id), store.queue()]);
+    const unsent = new Set(store.account ? queue.filter((entry) => entry.table === 'topics' || entry.table === 'comments' || entry.table === 'photos').map((entry) => String(entry.fields.topic_id ?? entry.id)) : []);
+    const { lists, topics } = book;
     const team = role !== 'guest';
-    return [
-      this.tabs(project, 'list'),
-      h('div', { class: 'ch-row ch-actions' },
-        team ? button('Nouvelle observation', () => void this.createObservation(project.id), { class: 'primary' }) : null,
-        button('Rapport PDF', () => void this.report(project, list)),
-        button('Exporter .bcf', () => void this.exportBcf(project, book)),
-        team ? button('Importer…', () => importInput.click(), { title: 'Un .bcf ou le JSON d’observations exporté du viewer : une observation déjà là est mise à jour' }) : null,
-        importInput),
-      h('div', { class: 'ch-filters' }, status, company, assignee, level, h('label', { class: 'ch-check' }, overdue, ' En retard'), text),
-      h('p', { class: 'ch-hint', text: `${plural(book.topics.length, 'observation')}${list.length !== book.topics.length ? ` (${integer.format(list.length)} affichée${list.length > 1 ? 's' : ''})` : ''} · ${integer.format(open)} non terminée${open > 1 ? 's' : ''} · ${integer.format(late)} en retard` }),
-      ...(rows.length > 0 ? rows : [h('p', { class: 'ch-hint', text: book.topics.length > 0 ? 'Aucune observation ne correspond aux filtres.' : role === 'guest' ? 'Aucune observation ne vous est attribuée.' : 'Aucune observation : « Nouvelle observation », ou « Importer… » ce que vous avez fait dans le viewer.' })]),
-    ];
-  }
+    const today = localDay();
+    const create = team ? linkButton('plus', 'Nouvelle observation', `#/p/${project.id}/nouvelle`, 'button-link primary') : null;
+    const report = topics.length > 0 ? () => void this.report(project, this.filtered(book, members)) : undefined;
+    const top = await this.projectTop(project, 'list', topics.length > 0 ? create : null, report);
+    if (topics.length === 0) {
+      return [...top, this.empty(team
+        ? { icon: 'pin', title: 'Aucune observation pour l’instant', text: 'Notez ce qui est à reprendre, avec une photo : chaque observation garde son état, son responsable et son échéance.' }
+        : { icon: 'pin', title: 'Rien ne vous est attribué', text: 'Les observations attribuées à votre adresse ou à votre entreprise arriveront ici.' }, create)];
+    }
 
-  private async createObservation(projectId: string, drawingPin?: Observation['drawingPin']): Promise<void> {
-    const author = await this.author();
-    if (!author) return;
-    await this.run(async () => {
-      const book = await this.store.book(projectId);
-      const observation = newObservation(drawingPin ? { drawingPin } : {}, author, new Date(), book.lists, nextNumber(book.topics));
-      await this.store.saveObservation(projectId, observation);
-      location.hash = `#/p/${projectId}/o/${observation.guid}`;
-    });
+    const row = (topic: Observation) => {
+      const late = isOverdue(topic, lists, today);
+      return h('a', { class: 'ch-item', attrs: { href: `#/p/${project.id}/o/${topic.guid}`, ...(`#/p/${project.id}/o/${topic.guid}` === this.opened ? { 'aria-current': 'true' } : {}) } },
+        h('span', { class: 'ch-what' }, h('strong', { text: nameOf(topic) }), h('small', { text: present([numberOf(topic), placeOf(topic), unsent.has(topic.guid) && 'à envoyer']).join(', ') })),
+        stateBadge(topic.status, lists),
+        h('span', { class: `ch-who${topic.assignedTo ? '' : ' none'}`, text: topic.assignedTo ?? 'Non attribuée' }),
+        h('span', { class: `ch-when${topic.dueDate ? '' : ' none'}` }, topic.dueDate ? dayText(topic.dueDate) : 'Sans échéance', late ? badge({ label: 'En retard', tone: 'danger' }) : null));
+    };
+    const f = this.filters;
+    const results = h('div', { class: 'ch-results' });
+    const more = h('button', { class: 'menu-trigger', attrs: { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'ch-filters' } }, h('span'), icon('chevron'));
+    const reset = () => {
+      this.filters = noFilters();
+      void this.render();
+    };
+    const update = () => {
+      const list = this.filtered(book, members);
+      const set = [f.status, f.who, f.level, f.trade, f.phase].filter(Boolean).length;
+      more.firstElementChild!.textContent = set > 0 ? `Filtrer (${set})` : 'Filtrer';
+      const narrowed = set > 0 || f.text.trim() !== '';
+      results.replaceChildren(...(narrowed ? [h('div', { class: 'ch-count' }, h('span', { text: `${plural(list.length, 'observation')} sur ${integer.format(topics.length)}` }), button('Effacer les filtres', reset, { class: 'quiet small' }))] : []),
+        list.length > 0 ? h('div', { class: 'ch-list ch-observations' }, h('div', { class: 'ch-columns', attrs: { 'aria-hidden': 'true' } }, ...['Observation', 'État', 'Attribuée à', 'Échéance'].map((text) => h('span', { text }))), ...list.map(row))
+          : this.empty(narrowed ? { icon: 'search', title: 'Aucune observation ne correspond', text: 'Essayez un autre mot ou effacez les filtres.' }
+            : f.view === 'late' ? { icon: 'done', title: 'Aucun retard' } : { icon: 'done', title: 'Tout est terminé' }));
+    };
+
+    const counts: Record<View, number> = { all: topics.length, todo: topics.filter((topic) => !lists.done.includes(topic.status)).length, late: topics.filter((topic) => isOverdue(topic, lists, today)).length };
+    const views = segmented<View>({ label: 'Montrer', value: f.view, options: [{ value: 'all', label: 'Toutes' }, { value: 'todo', label: 'À traiter' }, { value: 'late', label: 'En retard' }], onChange: (view) => { f.view = view; update(); } });
+    [...views.children].forEach((item, i) => item.append(h('span', { class: 'tab-count', text: integer.format(Object.values(counts)[i]) })));
+    const search = h('input', { attrs: { type: 'search', 'aria-label': 'Chercher une observation', placeholder: 'Chercher' } });
+    search.value = f.text;
+    search.addEventListener('input', () => { f.text = search.value; update(); });
+    // Une liste sans valeur dans ce projet n'aide personne : elle n'est pas proposée.
+    const pick = (label: string, values: readonly string[], key: 'status' | 'who' | 'level' | 'trade' | 'phase', empty: string) => (values.length > 0 || f[key]
+      ? field({ label, control: choice(values, f[key], empty, (value) => { f[key] = value; update(); }) }) : null);
+    const panel = h('div', { class: 'ch-filters', attrs: { id: 'ch-filters', role: 'group', 'aria-label': 'Filtres' } },
+      pick('État', lists.statuses.filter((status) => topics.some((topic) => topic.status === status)), 'status', 'Tous'),
+      pick('Attribuée à', unique([...topics.map((topic) => topic.assignedTo), ...members.map((member) => member.company)]).sort((a, b) => a.localeCompare(b, 'fr')), 'who', 'Tout le monde'),
+      pick('Niveau', sortedStoreys(present(topics.map((topic) => topic.location.level))), 'level', 'Tous'),
+      pick('Lot', lists.trades.filter((trade) => topics.some((topic) => topic.labels.includes(trade))), 'trade', 'Tous'),
+      pick('Phase', lists.phases.filter((phase) => topics.some((topic) => topic.stage === phase)), 'phase', 'Toutes'));
+    const fold = (open: boolean) => {
+      this.filtersOpen = open;
+      panel.hidden = !open;
+      more.setAttribute('aria-expanded', String(open));
+    };
+    more.addEventListener('click', () => fold(panel.hidden));
+    fold(this.filtersOpen);
+    update();
+    return [...top, h('div', { class: 'ch-tools' }, views, search, more), panel, results];
   }
 
   private async report(project: ProjectRow, list: readonly Observation[]): Promise<void> {
+    if (list.length === 0) return this.toast('Aucune observation affichée : effacez les filtres, puis réessayez.', true);
     this.toast('Rapport en cours…');
     await this.run(async () => {
       const { observationsPdf } = await import('../ui/observationReport.ts');
@@ -366,425 +590,628 @@ export class ChantierPage {
     }, 'Rapport PDF enregistré.');
   }
 
-  private async exportBcf(project: ProjectRow, book: ObservationBook): Promise<void> {
-    if (book.topics.length === 0) return this.toast('Aucune observation à exporter.');
-    const missing = book.topics.reduce((sum, topic) => sum + topic.documents.filter((document) => !document.data).length, 0);
+  private async exportBcf(project: ProjectRow): Promise<void> {
     await this.run(async () => {
+      const book = await this.store.book(project.id);
+      const missing = book.topics.reduce((sum, topic) => sum + topic.documents.filter((document) => !document.data).length, 0);
       download(await writeBcf(book.topics.map((topic) => toBcfTopic(topic)), extensionsOf(book)), `${project.name} - observations.bcf`);
-      if (missing > 0) this.toast(`${plural(missing, 'photo')} pas encore sur cet appareil : non écrite${missing > 1 ? 's' : ''} (synchronisez, puis exportez de nouveau).`, true);
-    }, missing > 0 ? undefined : 'Fichier .bcf enregistré.');
-  }
-
-  // ------------------------------------------------------------------ fiche d'une observation
-
-  private async edit(projectId: string, guid: string, change: (topic: Observation, author: string, now: Date) => Observation, rerender = false): Promise<void> {
-    const author = await this.author();
-    if (!author) return;
-    await this.run(async () => {
-      const topic = (await this.store.book(projectId)).topics.find((item) => item.guid === guid);
-      if (!topic) throw new Error('Observation introuvable.');
-      await this.store.saveObservation(projectId, change(topic, author, new Date()));
+      if (missing > 0) this.toast(`${plural(missing, 'photo n’est', 'photos ne sont')} pas encore sur cet appareil, donc pas dans le fichier. Synchronisez, puis exportez de nouveau.`, true);
+      else this.toast('Fichier .bcf enregistré.');
     });
-    if (rerender) await this.render();
   }
 
-  private async observationScreen(project: ProjectRow, guid: string): Promise<(Node | null)[]> {
-    const { store } = this;
-    void store.openProject(project.id);
-    const [book, role, members, plans, events, queue] = await Promise.all([store.book(project.id), store.role(project.id), store.members(project.id), store.plans(project.id), store.events(guid), store.queue()]);
-    const topic = book.topics.find((item) => item.guid === guid);
-    const back = link('‹ Observations', `#/p/${project.id}`, 'ch-back');
-    if (!topic) return [back, h('p', { text: 'Observation introuvable (supprimée, ou pas encore arrivée sur cet appareil).' })];
-    const { lists } = book;
-    const team = role !== 'guest';
-    const save = (control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, change: (value: string) => Partial<Observation>) => {
-      control.disabled = !team;
-      control.addEventListener('change', () => void this.edit(project.id, guid, (t, author, now) => touched(t, change(control.value.trim()), author, now)));
+  // ------------------------------------------------------------------ fiche : ce qui est commun
+
+  private fillSheet({ title, note, actions = [], body, foot }: Sheet): void {
+    const heading = h('h2', { class: 'ch-sheet-title', text: title, attrs: { tabindex: '-1', id: 'ch-sheet-title' } });
+    this.sheet.setAttribute('aria-labelledby', heading.id);
+    this.sheet.replaceChildren(
+      h('header', { class: 'ch-sheet-head' }, h('div', { class: 'ch-sheet-name' }, heading, note ? h('p', { class: 'ch-hint', text: note }) : null), ...actions, iconButton('close', 'Fermer', () => this.close())),
+      h('div', { class: 'ch-sheet-body' }, ...body.filter((node): node is Node => node !== null)),
+      ...(foot ? [h('footer', { class: 'ch-sheet-foot' }, foot)] : []));
+  }
+
+  /** Un volet de la fiche ; ce qu'il contient se lit à côté de son nom tant qu'il est fermé. */
+  private fold(name: string, value: string, ...children: Nodes): HTMLElement {
+    const element = h('details', { class: 'ch-fold' }, h('summary', {}, icon('chevron'), h('span', { text: name }), value ? h('small', { text: value }) : null), h('div', { class: 'ch-fold-body' }, ...children));
+    element.open = this.unfolded.has(name);
+    element.addEventListener('toggle', () => { if (element.open) this.unfolded.add(name); else this.unfolded.delete(name); });
+    return element;
+  }
+
+  /** Les boutons de photo : l'appareil photo n'est proposé qu'au doigt, où il existe. */
+  private photoPickers(onFiles: (files: File[]) => void): { take: HTMLElement | null; choose: HTMLElement; inputs: HTMLElement[] } {
+    const camera = fileInput('image/*', onFiles, { capture: 'environment' });
+    const files = fileInput('image/*', onFiles, { multiple: '' });
+    return {
+      take: TOUCH.matches ? labelButton('camera', 'Prendre une photo', () => camera.click()) : null,
+      choose: labelButton('image', TOUCH.matches ? 'Choisir des photos' : 'Ajouter des photos…', () => files.click()),
+      inputs: [camera, files],
     };
-    const title = input('text', 'Titre', topic.title, { placeholder: 'Ce qui est constaté', maxlength: '500' });
-    save(title, (value) => ({ title: value }));
-    const kind = select(lists.kinds, topic.type, 'Type');
-    save(kind, (value) => ({ type: value }));
-    const status = select([topic.status, ...allowedStatuses(lists, topic.status)], topic.status, 'Statut');
-    status.addEventListener('change', () => void this.edit(project.id, guid, (t, author, now) => changeStatus(t, status.value, lists, author, now), true));
-    const priority = select(lists.priorities, topic.priority ?? '', 'Priorité', '—');
-    save(priority, (value) => ({ priority: value || undefined }));
-    const assignees = h('datalist', { attrs: { id: 'ch-assignees' } }, ...[...new Set([...lists.companies, ...members.map((member) => member.company), ...members.map((member) => member.email)])].filter(Boolean).map((value) => h('option', { attrs: { value } })));
-    const assigned = input('text', 'Attribuée à', topic.assignedTo ?? '', { list: 'ch-assignees', placeholder: 'Entreprise ou e-mail' });
-    save(assigned, (value) => ({ assignedTo: value || undefined }));
-    const due = input('date', 'Échéance', topic.dueDate?.slice(0, 10) ?? '');
-    save(due, (value) => ({ dueDate: value ? `${value}T00:00:00Z` : undefined }));
-    const trade = select(lists.trades, topic.labels[0] ?? '', 'Lot', '—');
-    save(trade, (value) => ({ labels: value ? [value] : [] }));
-    const phase = select(lists.phases, topic.stage ?? '', 'Phase', '—');
-    save(phase, (value) => ({ stage: value || undefined }));
-    const description = h('textarea', { attrs: { rows: '4', 'aria-label': 'Description', placeholder: 'Description' } });
-    description.value = topic.description ?? '';
-    save(description, (value) => ({ description: value || undefined }));
-
-    // Emplacement : repère sur un plan du projet, ou dans la maquette (posé dans le viewer).
-    const pinned = topic.drawingPin ? plans.find((plan) => plan.id === topic.drawingPin!.plan) : undefined;
-    const placeOn = select(plans.map((plan) => plan.name), '', 'Plan', 'Choisir un plan…');
-    placeOn.addEventListener('change', () => {
-      const plan = plans.find((item) => item.name === placeOn.value);
-      if (plan) location.hash = `#/p/${project.id}/plans/${plan.id}/placer/${guid}`;
-    });
-    const where = [
-      pinned ? h('span', {}, 'Repère sur le plan ', link(`« ${pinned.name} »`, `#/p/${project.id}/plans/${pinned.id}`), '.') : topic.drawingPin ? h('span', { text: 'Repère sur un plan qui n’est pas sur cet appareil.' }) : null,
-      topic.pin || topic.point ? h('span', { text: ` Repère dans la maquette${topic.pin ? ` (plan « ${topic.pin.plan} » du viewer)` : ''}.` }) : null,
-      [topic.location.level && `Niveau ${topic.location.level}`, topic.location.room && `Local ${topic.location.room}`, topic.location.zone && `Zone ${topic.location.zone}`].filter(Boolean).join(' · ') || null,
-    ].filter(Boolean) as (Node | string)[];
-
-    // Photos : depuis l'appareil photo ou des fichiers, réduites à 1 500 px avant d'être gardées.
-    const camera = h('input', { attrs: { type: 'file', accept: 'image/*', capture: 'environment', hidden: '' } });
-    const files = h('input', { attrs: { type: 'file', accept: 'image/*', multiple: '', hidden: '' } });
-    for (const picker of [camera, files]) picker.addEventListener('change', () => {
-      const chosen = [...(picker.files ?? [])];
-      picker.value = '';
-      if (chosen.length > 0) void this.addPhotos(project.id, guid, chosen);
-    });
-    const photos = h('div', { class: 'ch-photos' });
-    for (const viewpoint of topic.viewpoints) if (viewpoint.snapshot) photos.append(h('img', { class: 'ch-photo', attrs: { src: this.url(viewpoint.snapshot), alt: 'Vue de la maquette' } }));
-    for (const document of topic.documents) {
-      const remove = team ? button('×', () => {
-        if (window.confirm(`Retirer la photo « ${document.filename} » de l’observation ?`)) void this.edit(project.id, guid, (t, author, now) => touched(t, { documents: t.documents.filter((d) => d.guid !== document.guid) }, author, now), true);
-      }, { class: 'ch-remove', title: 'Retirer cette photo', attrs: { 'aria-label': `Retirer ${document.filename}` } }) : null;
-      const src = document.data ? this.url(document.data) : '';
-      const image = src ? h('a', { attrs: { href: src, target: '_blank', rel: 'noopener' } }, h('img', { class: 'ch-photo', attrs: { src, alt: document.filename } })) : h('span', { class: 'ch-photo ch-missing', text: 'Photo pas encore sur cet appareil' });
-      photos.append(h('span', { class: 'ch-photo-box' }, image, remove));
-    }
-
-    const comment = h('textarea', { attrs: { rows: '2', 'aria-label': 'Commentaire', placeholder: 'Commentaire' } });
-    const history = [
-      ...topic.comments.map((item) => ({ at: item.date, text: `${item.author} : ${item.text}` })),
-      ...events.filter((event) => event.action === 'insert' || (event.fields ?? []).some((name) => FIELD_LABELS[name])).map((event) => ({
-        at: event.at, text: `${event.actor_name || 'Quelqu’un'} : ${event.action === 'insert' ? 'création' : `a modifié ${(event.fields ?? []).map((name) => FIELD_LABELS[name] ?? name).filter(Boolean).join(', ')}`}`,
-      })),
-    ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-    const unsent = queue.some((entry) => entry.id === guid || entry.fields.topic_id === guid);
-
-    return [
-      back,
-      h('h1', { text: `Observation ${topic.number > 0 ? `N° ${topic.number}` : '(numéro à la synchronisation)'}` }),
-      topic.files?.length ? h('p', { class: 'ch-hint', text: `Vue sur ${seenOn(topic)}` }) : null,
-      unsent ? h('p', { class: 'ch-note', text: store.account ? 'Des modifications de cette observation ne sont pas encore envoyées.' : 'Non synchronisée — connectez-vous pour la retrouver ailleurs.' }) : null,
-      !team ? h('p', { class: 'ch-note', text: 'Invité : vous changez le statut, commentez et ajoutez des photos.' }) : null,
-      field('Titre', title),
-      h('div', { class: 'ch-grid' }, field('Statut', status), field('Type', kind), field('Priorité', priority), field('Échéance', due), field('Attribuée à', assigned), field('Lot', trade), field('Phase', phase)),
-      assignees,
-      field('Description', description),
-      h('h2', { text: 'Emplacement' }),
-      h('p', { class: 'ch-hint' }, ...(where.length > 0 ? where : ['Pas encore placée.'])),
-      team && plans.length > 0 ? field(topic.drawingPin ? 'Déplacer sur un plan' : 'Placer sur un plan', placeOn) : null,
-      team && plans.length === 0 ? h('p', { class: 'ch-hint' }, 'Ajoutez un plan du projet dans ', link('Plans', `#/p/${project.id}/plans`), ' pour y placer l’observation.') : null,
-      h('h2', { text: 'Photos' }),
-      photos,
-      h('div', { class: 'ch-row' }, button('Prendre une photo', () => camera.click(), { class: 'primary' }), button('Ajouter des photos', () => files.click()), camera, files),
-      h('h2', { text: 'Commentaires et historique' }),
-      h('ol', { class: 'ch-history' }, ...history.map((item) => h('li', {}, h('span', { class: 'ch-hint', text: new Date(item.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) }), ` ${item.text}`))),
-      comment,
-      h('div', { class: 'ch-row' },
-        button('Commenter', () => {
-          const text = comment.value.trim();
-          if (text) void this.edit(project.id, guid, (t, author, now) => addComment(t, text, author, now), true);
-        }),
-        team ? button('Supprimer l’observation', () => {
-          if (!window.confirm(`Supprimer l’observation N° ${topic.number} ? Elle disparaît de la liste pour tous les membres.`)) return;
-          void this.run(async () => {
-            await store.deleteObservation(project.id, guid, await this.author());
-            location.hash = `#/p/${project.id}`;
-          });
-        }, { class: 'danger' }) : null),
-    ];
   }
 
-  /** Les photos, réduites une à une (une seule pleine taille en mémoire), puis ajoutées d'un coup. */
-  private async addPhotos(projectId: string, guid: string, files: readonly File[]): Promise<void> {
+  /** Les photos en vignettes ; chacune s'ouvre en grand, et se retire de là : pas de croix à toucher par erreur. */
+  private photoStrip(photos: readonly { name: string; src: string; remove?(): Promise<void> }[]): HTMLElement | null {
+    if (photos.length === 0) return null;
+    return h('div', { class: 'ch-photos' }, ...photos.map((photo, i) => {
+      if (!photo.src) return h('span', { class: 'ch-photo ch-missing', text: 'Pas encore reçue' });
+      const thumb = button('', () => this.showPhotos(photos.filter((item) => item.src), photos.slice(0, i).filter((item) => item.src).length), { class: 'ch-photo', title: 'Voir en grand', attrs: { 'aria-label': `Voir en grand : ${photo.name}` } });
+      thumb.append(h('img', { attrs: { src: photo.src, alt: '' } }));
+      return thumb;
+    }));
+  }
+
+  private showPhotos(photos: readonly { name: string; src: string; remove?(): Promise<void> }[], at: number): void {
+    const image = h('img'), full = h('a', { text: 'Ouvrir en taille réelle', attrs: { target: '_blank', rel: 'noopener' } });
+    const show = (next: number) => {
+      at = (next + photos.length) % photos.length;
+      image.src = full.href = photos[at].src;
+      image.alt = photos[at].name;
+      const title = box?.querySelector('.dialog-title');
+      if (title) title.textContent = name();
+      return false;
+    };
+    const name = () => (photos.length > 1 ? `Photo ${at + 1} sur ${photos.length}` : photos[0].name);
+    let box: HTMLDialogElement | null = null;
+    box = dialog({
+      title: name(), size: 'l', body: [h('div', { class: 'ch-large' }, image), full],
+      actions: [
+        ...(photos.some((photo) => photo.remove) ? [{ label: 'Retirer la photo…', danger: true, run: async () => {
+          const { remove } = photos[at];
+          if (!remove || !(await confirm({ title: 'Retirer cette photo ?', text: 'Elle disparaît de l’observation pour tous les membres.', action: 'Retirer la photo', danger: true }))) return false;
+          await remove();
+          return true;
+        } }] : []),
+        ...(photos.length > 1 ? [{ label: 'Précédente', run: () => show(at - 1) }, { label: 'Suivante', run: () => show(at + 1) }] : []),
+      ],
+    });
+    show(at);
+  }
+
+  /** Les photos choisies, réduites une à une (une seule pleine taille en mémoire). */
+  private async reduce(files: readonly File[]): Promise<Observation['documents']> {
     const documents: Observation['documents'] = [];
     for (const [i, file] of files.entries()) {
-      this.toast(`Réduction des photos… ${i + 1} sur ${files.length}`);
+      this.toast(files.length > 1 ? `Préparation des photos, ${i + 1} sur ${files.length}…` : 'Préparation de la photo…');
       try {
         documents.push({ guid: globalThis.crypto.randomUUID(), filename: `${file.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg`, data: await reducePhoto(file) });
       } catch (error) {
         this.toast(`Photo illisible : ${errorText(error)}`, true);
       }
     }
-    if (documents.length > 0) await this.edit(projectId, guid, (t, author, now) => touched(t, { documents: [...t.documents, ...documents] }, author, now), true);
-    if (documents.length > 0) this.toast(`${plural(documents.length, 'photo ajoutée', 'photos ajoutées')}.`);
+    return documents;
+  }
+
+  /** Les choix qu'on règle rarement : type, priorité, lot, phase. */
+  private sorting(lists: ObservationLists, topic: Partial<Observation>, set: (changes: Partial<Observation>) => void): HTMLElement {
+    return this.fold('Classement', present([topic.type, topic.priority, topic.labels?.[0], topic.stage]).join(', '), h('div', { class: 'ch-pair' },
+      field({ label: 'Type', control: choice(lists.kinds, topic.type ?? lists.kinds[0] ?? '', undefined, (value) => set({ type: value })) }),
+      field({ label: 'Priorité', control: choice(lists.priorities, topic.priority ?? '', 'Aucune', (value) => set({ priority: value || undefined })) }),
+      field({ label: 'Lot', control: choice(lists.trades, topic.labels?.[0] ?? '', 'Aucun', (value) => set({ labels: value ? [value] : [] })) }),
+      field({ label: 'Phase', control: choice(lists.phases, topic.stage ?? '', 'Aucune', (value) => set({ stage: value || undefined })) })));
+  }
+
+  /** À qui, et pour quand. */
+  private assignment(lists: ObservationLists, members: readonly MembershipRow[], topic: Partial<Observation>, set: (changes: Partial<Observation>) => void): HTMLElement {
+    const names = h('datalist', { attrs: { id: 'ch-assignees' } }, ...unique([...lists.companies, ...members.map((member) => member.company), ...members.map((member) => member.email)]).map((value) => h('option', { attrs: { value } })));
+    const who = field({ label: 'Attribuée à', value: topic.assignedTo ?? '', placeholder: 'Entreprise ou e-mail', attrs: { list: 'ch-assignees' } });
+    who.control.addEventListener('change', () => set({ assignedTo: who.control.value.trim() || undefined }));
+    const due = field({ label: 'Échéance', type: 'date', value: topic.dueDate?.slice(0, 10) ?? '' });
+    due.control.addEventListener('change', () => set({ dueDate: due.control.value ? `${due.control.value}T00:00:00Z` : undefined }));
+    return h('div', { class: 'ch-pair' }, who, due, names);
+  }
+
+  // ------------------------------------------------------------------ fiche : une nouvelle observation
+
+  private async newSheet(project: ProjectRow): Promise<Sheet> {
+    const [members, plans] = await Promise.all([this.store.members(project.id), this.store.plans(project.id)]);
+    const lists = listsOf(project);
+    if (this.draft?.projectId !== project.id) this.draft = { projectId: project.id, topic: { documents: [] } };
+    const { topic } = this.draft;
+    const set = (changes: Partial<Observation>) => void Object.assign(topic, changes);
+
+    const title = field({ label: 'Ce que vous constatez', value: topic.title ?? '', placeholder: 'Garde-corps à reprendre', attrs: { maxlength: '500', enterkeyhint: 'done' } });
+    title.control.addEventListener('input', () => set({ title: title.control.value }));
+    const photos = h('div', { class: 'ch-block' });
+    const showPhotos = () => {
+      photos.replaceChildren(...[this.photoStrip(topic.documents.map((document) => ({
+        name: document.filename, src: this.keptUrl(document.data!),
+        remove: async () => { topic.documents = topic.documents.filter((item) => item !== document); showPhotos(); },
+      }))), h('div', { class: pickers.take ? 'ch-shoot' : 'ch-buttons' }, pickers.take, pickers.choose, ...pickers.inputs)].filter((node): node is HTMLDivElement => node !== null));
+    };
+    const pickers = this.photoPickers((files) => void this.reduce(files).then((documents) => {
+      topic.documents = [...topic.documents, ...documents];
+      this.toastEl.hidden = documents.length === files.length;
+      showPhotos();
+      title.setError(null);
+    }));
+    showPhotos();
+    const description = field({ label: 'Précisions', control: h('textarea', { attrs: { rows: '3' } }), value: topic.description ?? '', optional: true });
+    description.control.addEventListener('input', () => set({ description: description.control.value.trim() || undefined }));
+
+    const plan = topic.drawingPin ? plans.find((item) => item.id === topic.drawingPin!.plan) : undefined;
+    const create = labelButton('plus', 'Créer l’observation', () => {
+      if (!topic.title?.trim() && topic.documents.length === 0) {
+        title.setError('Écrivez ce que vous constatez, ou ajoutez une photo.');
+        title.control.focus();
+        return;
+      }
+      void this.createObservation(project.id);
+    }, { class: 'primary wide' });
+    title.control.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.isComposing) create.click(); });
+    return {
+      title: 'Nouvelle observation', note: plan ? `Placée sur « ${plan.name} »` : undefined,
+      body: [
+        started(topic) ? h('p', { class: 'ch-resume' }, 'Vous aviez commencé cette observation. ', button('Tout effacer', () => {
+          this.draft = null;
+          this.opened = '';
+          void this.render();
+        }, { class: 'quiet small' })) : null,
+        title, photos,
+        this.assignment(lists, members, topic, set),
+        description,
+        this.sorting(lists, topic, set),
+      ],
+      foot: create,
+    };
+  }
+
+  /** L'adresse d'une photo du brouillon : gardée avec lui, pas le temps d'un affichage. */
+  private readonly draftUrls = new WeakMap<Blob, string>();
+  private keptUrl(blob: Blob): string {
+    const url = this.draftUrls.get(blob) ?? URL.createObjectURL(blob);
+    this.draftUrls.set(blob, url);
+    return url;
+  }
+
+  private async createObservation(projectId: string): Promise<void> {
+    const author = await this.author();
+    const topic = this.draft?.topic;
+    if (!author || !topic) return;
+    await this.run(async () => {
+      const book = await this.store.book(projectId);
+      const observation = newObservation({ ...topic, title: topic.title?.trim() ?? '' }, author, new Date(), book.lists, nextNumber(book.topics));
+      await this.store.saveObservation(projectId, observation);
+      for (const { data } of topic.documents) if (data && this.draftUrls.has(data)) URL.revokeObjectURL(this.draftUrls.get(data)!);
+      this.draft = null;
+      this.toast(observation.number > 0 ? `Observation n° ${observation.number} créée.` : 'Observation créée.');
+      // Retour à la liste ou au plan, pour en noter une autre ; la nouvelle est mise sous les yeux.
+      this.close();
+      const href = `#/p/${projectId}/o/${observation.guid}`;
+      setTimeout(() => this.main.querySelector(`a[href="${href}"]`)?.scrollIntoView({ block: 'center' }), 400);
+    });
+  }
+
+  // ------------------------------------------------------------------ fiche : une observation
+
+  private async edit(projectId: string, guid: string, change: (topic: Observation, author: string, now: Date) => Observation, options: { rerender?: boolean; done?: string } = {}): Promise<void> {
+    const author = await this.author();
+    if (!author) return this.render();
+    await this.run(async () => {
+      const topic = (await this.store.book(projectId)).topics.find((item) => item.guid === guid);
+      if (!topic) throw new Error('Observation introuvable.');
+      await this.store.saveObservation(projectId, change(topic, author, new Date()));
+    }, options.done);
+    if (options.rerender) await this.render();
+  }
+
+  private async observationSheet(project: ProjectRow, guid: string): Promise<Sheet> {
+    const { store } = this;
+    void store.openProject(project.id);
+    const [book, role, members, plans, events, queue] = await Promise.all([this.book(project.id), store.role(project.id), store.members(project.id), store.plans(project.id), store.events(guid), store.queue()]);
+    const topic = book.topics.find((item) => item.guid === guid);
+    if (!topic) return { title: 'Observation introuvable', body: [h('p', { class: 'ch-hint', text: 'Elle a été supprimée, ou elle n’est pas encore arrivée sur cet appareil.' })] };
+    const { lists } = book;
+    const team = role !== 'guest';
+    const save = (changes: Partial<Observation>) => void this.edit(project.id, guid, (t, author, now) => touched(t, changes, author, now), { done: 'Modification enregistrée.' });
+
+    const status = choice([topic.status, ...allowedStatuses(lists, topic.status)], topic.status, undefined, (value) => void this.edit(project.id, guid, (t, author, now) => changeStatus(t, value, lists, author, now), { rerender: true, done: `État : ${value}.` }));
+    const state = field({ label: 'État', control: status });
+    state.classList.add('ch-state-field');
+    state.style.setProperty('--c', statusColor(topic.status, lists));
+
+    const pickers = this.photoPickers((files) => void this.reduce(files).then(async (documents) => {
+      if (documents.length > 0) await this.edit(project.id, guid, (t, author, now) => touched(t, { documents: [...t.documents, ...documents] }, author, now), { rerender: true, done: `${plural(documents.length, 'photo ajoutée', 'photos ajoutées')}.` });
+    }));
+    const photos = this.photoStrip([
+      ...topic.viewpoints.flatMap((viewpoint) => (viewpoint.snapshot ? [{ name: 'Vue de la maquette', src: this.url(viewpoint.snapshot) }] : [])),
+      ...topic.documents.map((document) => ({
+        name: document.filename, src: document.data ? this.url(document.data) : '',
+        remove: team ? () => this.edit(project.id, guid, (t, author, now) => touched(t, { documents: t.documents.filter((item) => item.guid !== document.guid) }, author, now), { rerender: true, done: 'Photo retirée.' }) : undefined,
+      })),
+    ]);
+    pickers.take?.classList.add('primary', 'wide');
+
+    const late = isOverdue(topic, lists, localDay());
+    const who = team ? this.assignment(lists, members, topic, save) : h('dl', { class: 'ch-facts' }, ...[['Attribuée à', topic.assignedTo], ['Échéance', topic.dueDate && dayText(topic.dueDate)], ['Type', topic.type], ['Priorité', topic.priority], ['Lot', topic.labels[0]], ['Phase', topic.stage]]
+      .flatMap(([name, value]) => (value ? [h('dt', { text: name }), h('dd', { text: value })] : [])));
+    const description = field({ label: 'Précisions', control: h('textarea', { attrs: { rows: '3' } }), value: topic.description ?? '' });
+    description.control.addEventListener('change', () => save({ description: description.control.value.trim() || undefined }));
+
+    return {
+      title: nameOf(topic),
+      note: present([topic.number > 0 ? numberOf(topic) : 'Numéro donné à l’envoi', topic.creationAuthor, topic.creationDate && dayText(topic.creationDate)]).join(', '),
+      actions: team ? [menu({
+        label: 'Actions sur l’observation', look: 'icon',
+        items: [
+          { label: 'Changer le titre…', icon: 'edit', run: () => void askText({
+            title: 'Changer le titre', label: 'Ce que vous constatez', value: topic.title, action: 'Enregistrer le titre', missing: 'Écrivez un titre.', attrs: { maxlength: '500' },
+          }).then((value) => (value === null ? undefined : this.edit(project.id, guid, (t, author, now) => touched(t, { title: value }, author, now), { rerender: true }))) },
+          { label: 'Supprimer l’observation…', icon: 'trash', danger: true, run: () => void this.deleteObservation(project.id, topic) },
+        ],
+      })] : [],
+      body: [
+        store.account && queue.some((entry) => entry.id === guid || entry.fields.topic_id === guid) ? badge({ label: 'Pas encore envoyée', tone: 'info' }) : null,
+        state,
+        h('section', { class: 'ch-block' }, photos, h('div', { class: 'ch-buttons' }, pickers.choose, ...pickers.inputs)),
+        h('div', { class: 'ch-block' }, who, late ? badge({ label: 'En retard', tone: 'danger' }) : null),
+        team ? description : topic.description ? h('p', { class: 'ch-text', text: topic.description }) : null,
+        team ? this.sorting(lists, topic, (changes) => save(changes)) : null,
+        await this.placeBlock(project, topic, plans, lists, team),
+        this.commentsBlock(project, topic),
+        this.historyBlock(events),
+        team ? null : h('p', { class: 'ch-hint', text: 'Vous êtes invité : vous changez l’état, vous commentez et vous ajoutez des photos.' }),
+      ],
+      foot: pickers.take,
+    };
+  }
+
+  private async deleteObservation(projectId: string, topic: Observation): Promise<void> {
+    if (!(await confirm({ title: 'Supprimer cette observation ?', text: `« ${nameOf(topic)} » disparaît de la liste pour tous les membres.`, action: 'Supprimer l’observation', danger: true }))) return;
+    await this.run(async () => {
+      await this.store.deleteObservation(projectId, topic.guid, await this.author());
+      this.close();
+    }, 'Observation supprimée.');
+  }
+
+  /** Où elle est : le niveau et le local, son repère sur un plan du projet, ou dans la maquette (posé dans le viewer). */
+  private async placeBlock(project: ProjectRow, topic: Observation, plans: readonly PlanRow[], lists: ObservationLists, team: boolean): Promise<HTMLElement | null> {
+    const pinned = topic.drawingPin ? plans.find((plan) => plan.id === topic.drawingPin!.plan) : undefined;
+    const image = pinned ? await this.store.file(pinned.path) : undefined;
+    const known = present([
+      placeOf(topic), topic.drawingPin && !pinned && 'Placée sur un plan qui n’est pas sur cet appareil.',
+      (topic.pin || topic.point) && `Placée dans la maquette${topic.pin ? `, sur le plan « ${topic.pin.plan} »` : ''}.`,
+      topic.files?.length ? `Vue sur ${seenOn(topic)}.` : '',
+    ]);
+    const place = (plan: PlanRow) => this.go(`#/p/${project.id}/plans/${plan.id}/placer/${topic.guid}`);
+    const label = topic.drawingPin ? 'Déplacer sur un plan' : 'Placer sur un plan';
+    const move = !team || plans.length === 0 ? null : plans.length === 1 ? labelButton('pin', label, () => place(plans[0])) : menu({ label, icon: 'pin', items: plans.map((plan) => ({ label: plan.name, icon: 'plan' as const, run: () => place(plan) })) });
+    if (known.length === 0 && !pinned && !move) {
+      return team ? h('section', { class: 'ch-block' }, h('h3', { text: 'Emplacement' }), h('p', { class: 'ch-hint' }, 'Pour situer cette observation, ', link('ajoutez un plan au projet', `#/p/${project.id}/plans`), '.')) : null;
+    }
+    return h('section', { class: 'ch-block' }, h('h3', { text: 'Emplacement' }),
+      ...known.map((text) => h('p', { text })),
+      pinned ? h('a', { class: 'ch-mini', title: `Ouvrir « ${pinned.name} »`, attrs: { href: `#/p/${project.id}/plans/${pinned.id}` } },
+        image ? h('span', { class: 'ch-mini-plan' }, h('img', { attrs: { src: this.url(image), alt: '' } }), h('span', { class: 'ch-dot', attrs: { style: `left:${topic.drawingPin!.x * 100}%;top:${topic.drawingPin!.y * 100}%;background:${statusColor(topic.status, lists)}` } })) : null,
+        h('span', { text: pinned.name })) : null,
+      move ? h('div', { class: 'ch-buttons' }, move) : null);
+  }
+
+  private commentsBlock(project: ProjectRow, topic: Observation): HTMLElement {
+    const text = field({ label: 'Votre commentaire', control: h('textarea', { attrs: { rows: '2' } }), value: this.comments.get(topic.guid) ?? '' });
+    text.control.addEventListener('input', () => { this.comments.set(topic.guid, text.control.value); });
+    const send = () => {
+      const value = text.control.value.trim();
+      if (!value) {
+        text.setError('Écrivez un commentaire.');
+        return text.control.focus();
+      }
+      void this.edit(project.id, topic.guid, (t, author, now) => {
+        this.comments.delete(topic.guid);
+        return addComment(t, value, author, now);
+      }, { rerender: true });
+    };
+    const list = [...topic.comments].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+    return h('section', { class: 'ch-block' }, h('h3', { text: 'Commentaires' }),
+      list.length > 0 ? h('ol', { class: 'ch-comments' }, ...list.map((item) => {
+        // Un changement d'état s'écrit lui-même dans les commentaires (observations.ts) : une ligne, pas une parole.
+        if (/^Statut : .+ → .+$/.test(item.text)) return h('li', { class: 'ch-change' }, `${item.author} : ${item.text.replace(/^Statut : /, '')}, `, h('time', { text: momentText(item.date) }));
+        return h('li', {}, avatar({ name: item.author, size: 's' }), h('div', {}, h('p', { class: 'ch-by' }, h('strong', { text: item.author }), h('time', { text: momentText(item.date) })), h('p', { class: 'ch-text', text: item.text })));
+      })) : null,
+      text, h('div', { class: 'ch-buttons' }, button('Envoyer le commentaire', send)));
+  }
+
+  /** Ce que le serveur a noté de chaque modification : pour vérifier qui a changé quoi. */
+  private historyBlock(events: Awaited<ReturnType<ChantierStore['events']>>): HTMLElement | null {
+    const lines = events.flatMap((event) => {
+      const fields = present((event.fields ?? []).map((name) => FIELD_LABELS[name]));
+      return event.action === 'insert' || fields.length > 0 ? [{ at: event.at, text: `${event.actor_name || 'Quelqu’un'} : ${event.action === 'insert' ? 'création' : `modification (${fields.join(', ')})`}` }] : [];
+    });
+    if (lines.length === 0) return null;
+    return this.fold('Historique', plural(lines.length, 'modification'), h('ol', { class: 'ch-comments' }, ...lines.map((line) => h('li', { class: 'ch-change' }, `${line.text}, `, h('time', { text: momentText(line.at) })))));
   }
 
   // ------------------------------------------------------------------ plans
 
-  private async plansScreen(project: ProjectRow): Promise<(Node | null)[]> {
+  private async plansScreen(project: ProjectRow): Promise<Nodes> {
     const { store } = this;
     void store.openProject(project.id);
-    const [plans, role] = await Promise.all([store.plans(project.id), store.role(project.id)]);
+    const [plans, role, topics] = await Promise.all([store.plans(project.id), store.role(project.id), store.rows<TopicRow>('topics', project.id)]);
     const team = role !== 'guest';
-    const picker = h('input', { attrs: { type: 'file', accept: 'image/*,application/pdf,.pdf', hidden: '' } });
-    picker.addEventListener('change', () => {
-      const file = picker.files?.[0];
-      picker.value = '';
-      if (!file) return;
-      const name = window.prompt('Nom du plan :', file.name.replace(/\.[^.]+$/, ''))?.trim();
-      if (name === undefined) return;
-      this.toast('Préparation du plan…');
-      void this.run(async () => {
-        const plan = await store.addPlan(project.id, name, await planImage(file));
-        location.hash = `#/p/${project.id}/plans/${plan.id}`;
-      });
-    });
-    const rows = await Promise.all(plans.map(async (plan) => {
-      const blob = await store.file(plan.path);
-      return h('div', { class: 'ch-card ch-plan-card' },
-        h('a', { attrs: { href: `#/p/${project.id}/plans/${plan.id}` } }, blob ? h('img', { class: 'ch-thumb', attrs: { src: this.url(blob), alt: '' } }) : null, h('strong', { text: plan.name })),
-        team ? h('span', { class: 'ch-row' },
-          button('Renommer', () => {
-            const name = window.prompt('Nouveau nom du plan :', plan.name)?.trim();
-            if (name) void this.run(() => store.savePlan({ ...plan, name }, ['name']));
-          }),
-          button('Retirer', () => {
-            if (window.confirm(`Retirer le plan « ${plan.name} » ? Les observations gardent leur repère, sans plan pour l’afficher.`)) void this.run(() => store.savePlan({ ...plan, deleted_at: new Date().toISOString() }, ['deleted_at']));
-          }, { class: 'danger' })) : null);
+    const add = fileInput('image/*,application/pdf,.pdf', ([file]) => void askText({
+      title: 'Ajouter un plan', label: 'Nom du plan', value: file.name.replace(/\.[^.]+$/, ''), action: 'Ajouter le plan', missing: 'Donnez un nom au plan.',
+      save: async (name) => this.go(`#/p/${project.id}/plans/${(await store.addPlan(project.id, name, await planImage(file))).id}`),
     }));
+    const cards = await Promise.all(plans.map(async (plan) => {
+      const blob = await store.file(plan.path);
+      const pins = topics.filter((topic) => !topic.deleted_at && (topic.extra?.drawingPin as { plan?: string } | undefined)?.plan === plan.id).length;
+      return h('div', { class: 'ch-plan-card' },
+        h('a', { attrs: { href: `#/p/${project.id}/plans/${plan.id}` } }, h('span', { class: 'ch-thumb' }, blob ? h('img', { attrs: { src: this.url(blob), alt: '' } }) : icon('plan')),
+          h('span', { class: 'ch-what' }, h('strong', { text: plan.name }), h('small', { text: !blob ? 'Pas encore reçu' : pins > 0 ? plural(pins, 'observation') : 'Aucune observation placée' }))),
+        team ? menu({
+          label: `Actions sur ${plan.name}`, title: 'Renommer, retirer', look: 'icon',
+          items: [
+            { label: 'Renommer…', icon: 'edit', run: () => void askText({ title: 'Renommer le plan', label: 'Nom du plan', value: plan.name, action: 'Enregistrer le nom', missing: 'Donnez un nom au plan.', save: (name) => store.savePlan({ ...plan, name }, ['name']) }) },
+            { label: 'Retirer du projet…', icon: 'trash', danger: true, run: () => void confirm({ title: `Retirer « ${plan.name} » ?`, text: 'Les observations placées dessus restent dans la liste, sans leur repère.', action: 'Retirer le plan', danger: true })
+              .then((yes) => { if (yes) void this.run(() => store.savePlan({ ...plan, deleted_at: new Date().toISOString() }, ['deleted_at']), 'Plan retiré.'); }) },
+          ],
+        }) : null);
+    }));
+    const pick = team ? labelButton('plus', 'Ajouter un plan…', () => add.click(), { class: 'primary' }) : null;
     return [
-      this.tabs(project, 'plans'),
-      team ? h('div', { class: 'ch-row ch-actions' }, button('Ajouter un plan (image ou PDF)', () => picker.click(), { class: 'primary' }), picker) : null,
-      ...(rows.length > 0 ? rows : [h('p', { class: 'ch-hint', text: 'Aucun plan. Un plan est une image (PNG, JPEG) ou un PDF (première page) : par exemple une feuille imprimée depuis le viewer.' })]),
+      ...await this.projectTop(project, 'plans', cards.length > 0 ? pick : null), add,
+      cards.length > 0 ? h('div', { class: 'ch-plans' }, ...cards)
+        : this.empty({ icon: 'plan', title: 'Aucun plan pour l’instant', text: team ? 'Ajoutez une image ou un PDF (sa première page) : vous placerez les observations dessus d’un toucher.' : 'Les plans ajoutés par l’équipe arriveront ici.' }, pick),
     ];
   }
 
-  private zoom = 1;
-
-  private async planScreen(project: ProjectRow, planId: string, placing?: string): Promise<(Node | null)[]> {
+  private async planScreen(project: ProjectRow, planId: string, placing?: string): Promise<Screen> {
     const { store } = this;
-    const [plans, book, role] = await Promise.all([store.plans(project.id), store.book(project.id), store.role(project.id)]);
+    const [plans, book, role] = await Promise.all([store.plans(project.id), this.book(project.id), store.role(project.id)]);
     const plan = plans.find((item) => item.id === planId);
-    const back = link('‹ Plans', `#/p/${project.id}/plans`, 'ch-back');
-    if (!plan) return [back, h('p', { text: 'Plan introuvable.' })];
+    const back = { label: 'Plans', href: `#/p/${project.id}/plans` };
+    if (!plan) return { back, title: 'Plan', nodes: [emptyState({ icon: 'plan', title: 'Plan introuvable', text: 'Il a été retiré du projet, ou il n’est pas encore arrivé sur cet appareil.' })] };
     const blob = await store.file(plan.path);
-    if (!blob) return [back, h('h1', { text: plan.name }), h('p', { class: 'ch-note', text: 'Ce plan n’est pas encore sur cet appareil : il arrive à la prochaine synchronisation.' })];
+    if (!blob) return { back, title: plan.name, nodes: [this.top(plan.name, [], null), notice({ text: 'Ce plan n’est pas encore sur cet appareil : il arrive à la prochaine synchronisation.' })] };
     const target = placing && placing !== 'nouvelle' ? book.topics.find((topic) => topic.guid === placing) : undefined;
-    const board = h('div', { class: 'ch-board', attrs: { style: `width:${this.zoom * 100}%` } }, h('img', { attrs: { src: this.url(blob), alt: plan.name, draggable: 'false' } }));
-    for (const topic of book.topics.filter((item) => item.drawingPin?.plan === plan.id)) {
-      const pin = h('a', { class: 'ch-pin', text: topic.number > 0 ? String(topic.number) : '•', title: `N° ${topic.number} · ${topic.title || '(sans titre)'} · ${topic.status}`,
-        attrs: { href: `#/p/${project.id}/o/${topic.guid}`, style: `left:${topic.drawingPin!.x * 100}%;top:${topic.drawingPin!.y * 100}%;background:${statusColor(topic.status, book.lists)}` } });
-      board.append(pin);
-    }
+    const here = book.topics.filter((item) => item.drawingPin?.plan === plan.id);
+    const board = h('div', { class: 'ch-board', attrs: { style: `--ratio:${plan.width / plan.height || 1.4};--zoom:${this.zoom}` } }, h('img', { attrs: { src: this.url(blob), alt: plan.name, draggable: 'false' } }),
+      ...here.map((topic) => h('a', { class: 'ch-pin', text: topic.number > 0 ? String(topic.number) : '•', title: `${nameOf(topic)} (${topic.status})`,
+        attrs: { href: `#/p/${project.id}/o/${topic.guid}`, 'aria-label': `${numberOf(topic)}, ${nameOf(topic)}, ${topic.status}`, style: `left:${topic.drawingPin!.x * 100}%;top:${topic.drawingPin!.y * 100}%;--c:${statusColor(topic.status, book.lists)};color:${inkOn(statusColor(topic.status, book.lists))}` } })));
     board.addEventListener('click', (event) => {
       if (!placing || (event.target as Element).closest('.ch-pin')) return;
       const rect = board.getBoundingClientRect();
-      const pin = { plan: plan.id, x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)), y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)) };
-      if (placing === 'nouvelle') void this.createObservation(project.id, pin);
-      else void this.edit(project.id, placing, (t, author, now) => touched(t, { drawingPin: pin }, author, now)).then(() => { location.hash = `#/p/${project.id}/o/${placing}`; });
+      const drawingPin = { plan: plan.id, x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)), y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)) };
+      if (placing === 'nouvelle') {
+        if (this.draft?.projectId !== project.id) this.draft = { projectId: project.id, topic: { documents: [] } };
+        this.draft.topic.drawingPin = drawingPin;
+        this.go(`#/p/${project.id}/nouvelle`, true);
+      } else void this.edit(project.id, placing, (t, author, now) => touched(t, { drawingPin }, author, now), { done: 'Emplacement enregistré.' }).then(() => this.go(`#/p/${project.id}/o/${placing}`, true));
     });
+    const view = h('div', { class: `ch-plan${placing ? ' placing' : ''}` }, board);
+    // Le milieu de ce qu'on voit reste au milieu.
     const setZoom = (zoom: number) => {
+      const at = [(view.scrollLeft + view.clientWidth / 2) / view.scrollWidth, (view.scrollTop + view.clientHeight / 2) / view.scrollHeight];
       this.zoom = Math.min(4, Math.max(1, zoom));
-      board.style.width = `${this.zoom * 100}%`;
+      board.style.setProperty('--zoom', String(this.zoom));
+      view.scrollTo(at[0] * view.scrollWidth - view.clientWidth / 2, at[1] * view.scrollHeight - view.clientHeight / 2);
     };
-    const hint = placing === 'nouvelle' ? 'Touchez le plan à l’endroit de la nouvelle observation.'
-      : target ? `Touchez le plan à l’endroit de l’observation N° ${target.number} · ${target.title || '(sans titre)'}.`
-        : 'Touchez un repère pour ouvrir son observation.';
-    return [
-      back,
-      h('h1', { text: plan.name }),
-      h('div', { class: 'ch-row ch-actions' },
-        button('−', () => setZoom(this.zoom / 1.5), { title: 'Dézoomer', attrs: { 'aria-label': 'Dézoomer' } }),
-        button('+', () => setZoom(this.zoom * 1.5), { title: 'Zoomer', attrs: { 'aria-label': 'Zoomer' } }),
-        placing ? link('Annuler', target ? `#/p/${project.id}/o/${target.guid}` : `#/p/${project.id}/plans/${plan.id}`, 'button-link')
-          : role !== 'guest' ? link('Nouvelle observation sur ce plan', `#/p/${project.id}/plans/${plan.id}/placer/nouvelle`, 'button-link primary') : null),
-      h('p', { class: placing ? 'ch-note' : 'ch-hint', text: hint }),
-      h('div', { class: placing ? 'ch-plan placing' : 'ch-plan' }, board),
-    ];
+    const zoomButton = (sign: string, name: string, factor: number) => button(sign, () => setZoom(this.zoom * factor), { class: 'ch-zoom', title: `${name} le plan`, attrs: { 'aria-label': `${name} le plan` } });
+    return {
+      back, title: plan.name,
+      nodes: [
+        this.top(plan.name, [], !placing && role !== 'guest' ? linkButton('plus', 'Nouvelle observation', `#/p/${project.id}/plans/${plan.id}/placer/nouvelle`, 'button-link primary') : null),
+        h('div', { class: 'ch-plan-box' },
+          placing ? h('div', { class: 'ch-placing', attrs: { role: 'status' } }, h('span', { text: target ? `Touchez l’endroit de « ${nameOf(target)} »` : 'Touchez l’endroit de la nouvelle observation' }),
+            button('Annuler', () => this.go(target ? `#/p/${project.id}/o/${target.guid}` : `#/p/${project.id}/plans/${plan.id}`, true))) : null,
+          view),
+        h('div', { class: 'ch-plan-foot' }, h('div', { class: 'ch-legend' }, ...unique(here.map((topic) => topic.status)).map((status) => stateBadge(status, book.lists))), zoomButton('−', 'Réduire', 1 / 1.5), zoomButton('+', 'Agrandir', 1.5)),
+      ],
+    };
   }
 
-  // ------------------------------------------------------------------ membres et réglages du projet
+  // ------------------------------------------------------------------ membres
 
-  private async membersScreen(project: ProjectRow): Promise<(Node | null)[]> {
+  private async membersScreen(project: ProjectRow): Promise<Nodes> {
     const { store } = this;
     const [members, role] = await Promise.all([store.members(project.id), store.role(project.id)]);
     const admin = role === 'admin';
     const me = store.account?.email;
-    const roles = (value: Role) => {
-      const element = h('select', { attrs: { 'aria-label': 'Rôle' } }, ...(Object.entries(ROLE_LABELS) as [Role, string][]).map(([key, text]) => h('option', { text, attrs: { value: key } })));
-      element.value = value;
-      return element;
+    const roles = (value: Role, label?: string) => select({ options: (Object.entries(ROLE_LABELS) as [Role, string][]).map(([key, text]) => ({ value: key, label: text })), value, label });
+    const invite = () => {
+      // Pas de type « email » : la bulle du navigateur passerait avant notre message, dans sa langue.
+      const email = field({ label: 'Adresse e-mail', attrs: { autocomplete: 'off', autocapitalize: 'none', inputmode: 'email', spellcheck: 'false' } });
+      const access = field({ label: 'Rôle', control: roles('guest'), hint: ROLE_HELP.guest });
+      access.control.addEventListener('change', () => { access.querySelector('.field-hint')!.textContent = ROLE_HELP[access.control.value as Role]; });
+      const company = field({ label: 'Entreprise', optional: true, attrs: { maxlength: '120' } });
+      dialog({
+        title: 'Inviter une personne', body: [email, access, company],
+        actions: [{ label: 'Annuler' }, {
+          label: 'Inviter', primary: true,
+          run: async () => {
+            const address = email.control.value.trim();
+            if (!/^[^@\s]+@[^@\s]+$/.test(address)) {
+              email.setError('Écrivez une adresse e-mail complète.');
+              email.control.focus();
+              return false;
+            }
+            await store.addMember(project.id, address, access.control.value as Role, company.control.value);
+            this.toast(`${address} verra le projet en se connectant avec cette adresse.`);
+            void this.render();
+            return true;
+          },
+        }],
+      });
     };
     const rows = members.map((member) => {
-      if (!admin || member.email === me) return h('div', { class: 'ch-card' }, h('strong', { text: member.email + (member.email === me ? ' (vous)' : '') }), h('span', { class: 'ch-hint', text: [ROLE_LABELS[member.role], member.company].filter(Boolean).join(' · ') }));
-      const memberRole = roles(member.role);
-      const company = input('text', 'Entreprise', member.company, { placeholder: 'Entreprise' });
-      const save = () => void this.run(() => store.updateMember({ ...member, role: memberRole.value as Role, company: company.value.trim() }));
-      memberRole.addEventListener('change', save);
-      company.addEventListener('change', save);
-      return h('div', { class: 'ch-card' }, h('strong', { text: member.email }), h('span', { class: 'ch-row' }, memberRole, company,
-        button('Retirer', () => { if (window.confirm(`Retirer ${member.email} du projet ?`)) void this.run(() => store.removeMember(member)); }, { class: 'danger' })));
+      const mine = member.email === me;
+      const access = admin && !mine ? roles(member.role, `Rôle de ${member.email}`) : h('span', { class: 'ch-role', text: ROLE_LABELS[member.role] });
+      if (access instanceof HTMLSelectElement) access.addEventListener('change', () => void this.run(() => store.updateMember({ ...member, role: access.value as Role }), 'Rôle enregistré.'));
+      return h('div', { class: 'ch-item ch-member' }, avatar({ name: member.email }),
+        h('span', { class: 'ch-what' }, h('strong', { text: member.email }), h('small', { text: present([mine && 'Vous', member.company]).join(', ') })), access,
+        admin && !mine ? menu({
+          label: `Actions sur ${member.email}`, title: 'Modifier, retirer', look: 'icon',
+          items: [
+            { label: member.company ? 'Changer l’entreprise…' : 'Indiquer l’entreprise…', icon: 'edit', run: () => void askText({ title: 'Entreprise de cette personne', label: 'Entreprise', value: member.company, action: 'Enregistrer l’entreprise', missing: '', save: (company) => store.updateMember({ ...member, company }) }) },
+            { label: 'Retirer du projet…', icon: 'trash', danger: true, run: () => void confirm({ title: `Retirer ${member.email} ?`, text: 'Cette personne ne verra plus le projet.', action: 'Retirer du projet', danger: true })
+              .then((yes) => { if (yes) void this.run(() => store.removeMember(member), 'Personne retirée du projet.'); }) },
+          ],
+        }) : null);
     });
-    const nodes: (Node | null)[] = [
-      this.tabs(project, 'members'),
-      h('p', { class: 'ch-hint', text: 'Administrateur : membres, listes et projet. Éditeur : toutes les observations. Invité : seulement les observations attribuées à lui (son e-mail) ou à son entreprise ; il change leur statut, les commente et y ajoute des photos.' }),
-      ...rows,
-      !store.account && members.length === 0 ? h('p', { class: 'ch-hint' }, 'Connectez-vous pour partager ce projet : ', link('Compte', '#/compte'), '.') : null,
+    const canInvite = admin && store.backend;
+    // Sans compte, le partage commence par la connexion ; l'invitation peut se préparer avant.
+    const alone = !store.account && members.length === 0;
+    const inviteButton = canInvite ? labelButton('plus', 'Inviter une personne…', invite, { class: alone ? '' : 'primary' }) : null;
+    return [
+      ...await this.projectTop(project, 'members', alone ? null : inviteButton),
+      alone ? h('div', { class: 'ch-empty' }, emptyState({
+        icon: 'team', title: 'Vous êtes seul sur ce projet',
+        text: store.backend ? 'Connectez-vous pour le partager : chacun retrouve les observations, les photos et les plans sur son appareil.' : 'Ce site n’est relié à aucun serveur : le projet reste sur cet appareil. Pour le transmettre, exportez-le en .bcf.',
+        actions: store.backend ? [linkButton('user', 'Se connecter', SIGN_IN, 'button-link primary'), ...(inviteButton ? [inviteButton] : [])] : [],
+      })) : h('div', { class: 'ch-list ch-members' }, ...rows),
+      alone ? null : h('details', { class: 'ch-fold' }, h('summary', {}, icon('chevron'), h('span', { text: 'Ce que permet chaque rôle' })),
+        h('dl', { class: 'ch-roles' }, ...(Object.keys(ROLE_LABELS) as Role[]).flatMap((key) => [h('dt', { text: ROLE_LABELS[key] }), h('dd', { text: ROLE_HELP[key] })]))),
     ];
-    if (!admin) return nodes;
+  }
 
-    const email = input('email', 'E-mail', '', { placeholder: 'E-mail', autocomplete: 'off' });
-    const newRole = roles('guest');
-    const company = input('text', 'Entreprise', '', { placeholder: 'Entreprise' });
-    const add = h('form', { class: 'ch-row' }, email, newRole, company, h('button', { class: 'primary', text: 'Ajouter', attrs: { type: 'submit' } }));
-    add.addEventListener('submit', (event) => {
+  // ------------------------------------------------------------------ réglages du projet
+
+  private async settingsScreen(project: ProjectRow): Promise<Screen> {
+    const { store } = this;
+    const back = { label: project.name, href: `#/p/${project.id}` };
+    if (await store.role(project.id) !== 'admin') return { back, title: 'Réglages', nodes: [notice({ tone: 'warning', text: 'Seul un administrateur du projet peut le régler.' })] };
+    const [photos, plans] = await Promise.all([store.rows<PhotoRow>('photos', project.id), store.rows<PlanRow>('plans', project.id)]);
+    const bytes = [...photos, ...plans].filter((row) => !row.deleted_at).reduce((sum, row) => sum + Number(row.size), 0);
+
+    const name = field({ label: 'Nom du projet', value: project.name, attrs: { maxlength: '200' } });
+    const rename = h('form', { class: 'ch-card' }, name, h('div', { class: 'ch-buttons' }, h('button', { text: 'Enregistrer le nom', attrs: { type: 'submit' } })));
+    rename.addEventListener('submit', (event) => {
       event.preventDefault();
-      if (!/^[^@\s]+@[^@\s]+$/.test(email.value.trim())) return this.toast('Adresse e-mail incomplète.', true);
-      void this.run(() => store.addMember(project.id, email.value, newRole.value as Role, company.value), `${email.value.trim()} ajouté : il retrouve le projet après s’être inscrit avec cette adresse.`).then(() => this.render());
+      if (!name.control.value.trim()) return name.setError('Donnez un nom au projet.');
+      void this.run(() => store.saveProject({ ...project, name: name.control.value.trim() }, ['name']), 'Projet renommé.');
     });
 
     const lists = listsOf(project);
-    const areas = Object.fromEntries((Object.keys(LIST_LABELS) as (keyof typeof LIST_LABELS)[]).map((name) => {
-      const area = h('textarea', { attrs: { rows: '3', 'aria-label': LIST_LABELS[name], spellcheck: 'false' } });
-      area.value = lists[name].join('\n');
-      return [name, area];
-    })) as Record<keyof typeof LIST_LABELS, HTMLTextAreaElement>;
-    const saveLists = () => {
+    const areas = (Object.keys(LIST_LABELS) as (keyof typeof LIST_LABELS)[]).map((key) => ({ key, area: field({ label: LIST_LABELS[key], control: h('textarea', { attrs: { rows: '4', spellcheck: 'false' } }), value: lists[key].join('\n') }) }));
+    const save = () => {
       const next: ObservationLists = { ...lists };
-      for (const [name, area] of Object.entries(areas)) next[name as keyof typeof LIST_LABELS] = [...new Set(area.value.split('\n').map((line) => line.trim()).filter(Boolean))];
+      for (const { key, area } of areas) next[key] = unique(area.control.value.split('\n').map((line) => line.trim()));
       if (next.statuses.length === 0) next.statuses = lists.statuses;
       void this.run(() => store.saveProject({ ...project, lists: next }, ['lists']), 'Listes enregistrées.');
     };
-    const name = input('text', 'Nom du projet', project.name, { maxlength: '200' });
-    nodes.push(
-      h('h2', { text: 'Ajouter un membre' }), add,
-      h('details', {}, h('summary', { text: 'Listes du projet' }), h('p', { class: 'ch-hint', text: 'Une valeur par ligne.' }),
-        ...Object.entries(areas).map(([key, area]) => field(LIST_LABELS[key as keyof typeof LIST_LABELS], area)), button('Enregistrer les listes', saveLists, { class: 'primary' })),
-      h('details', {}, h('summary', { text: 'Projet' }),
-        field('Nom du projet', name), button('Renommer', () => { if (name.value.trim()) void this.run(() => store.saveProject({ ...project, name: name.value.trim() }, ['name']), 'Projet renommé.'); }),
-        h('p', { class: 'ch-hint', text: 'Supprimer le projet le retire pour tous ses membres.' }),
-        button('Supprimer le projet', () => {
-          if (!window.confirm(`Supprimer le projet « ${project.name} » pour tous ses membres ?`)) return;
-          void this.run(async () => {
+    return {
+      back, title: 'Réglages',
+      nodes: [h('div', { class: 'ch-narrow' }, this.top('Réglages du projet', [], null), rename,
+        h('section', { class: 'ch-card' }, h('h2', { text: 'Listes de choix' }), h('p', { class: 'ch-hint', text: 'Ce que proposent les champs d’une observation. Une valeur par ligne.' }),
+          h('div', { class: 'ch-pair' }, ...areas.map(({ area }) => area)), h('div', { class: 'ch-buttons' }, button('Enregistrer les listes', save, { class: 'primary' }))),
+        h('section', { class: 'ch-card' }, h('h2', { text: 'Supprimer le projet' }), h('p', { class: 'ch-hint', text: `Il disparaît pour tous ses membres, avec ses observations et ${bytes > 0 ? `${oneDecimal.format(bytes / 1e6)} Mo de photos et de plans` : 'ses plans'}.` }),
+          h('div', { class: 'ch-buttons' }, button('Supprimer le projet…', () => void confirm({ title: `Supprimer « ${project.name} » ?`, text: 'Tous ses membres le perdent.', action: 'Supprimer le projet', danger: true }).then((yes) => (yes ? this.run(async () => {
             await store.saveProject({ ...project, deleted_at: new Date().toISOString() }, ['deleted_at']);
-            location.hash = '#/';
-          });
-        }, { class: 'danger' })),
-    );
-    return nodes;
+            this.go('#/');
+          }, 'Projet supprimé.') : undefined)), { class: 'danger' }))))],
+    };
   }
 
   // ------------------------------------------------------------------ compte
 
-  private async accountScreen(): Promise<(Node | null)[]> {
+  private async accountScreen(): Promise<Screen> {
     const { store } = this;
     const profile = await store.profile();
+    const back = { label: 'Projets', href: '#/' };
     const legal = h('p', { class: 'ch-foot' }, link('Mentions et données personnelles', '#/mentions'));
-    const profileForm = () => {
-      const name = input('text', 'Nom affiché', profile.name, { autocomplete: 'name', maxlength: '120' });
-      const company = input('text', 'Entreprise', profile.company, { autocomplete: 'organization', maxlength: '120' });
-      const form = h('form', { class: 'ch-form' }, field('Nom affiché', name, 'Il signe vos observations et vos commentaires.'), field('Entreprise', company), h('button', { class: 'primary', text: 'Enregistrer', attrs: { type: 'submit' } }));
-      form.addEventListener('submit', (event) => {
+    const page = (title: string, ...nodes: Nodes): Screen => ({ back, title, nodes: [h('div', { class: 'ch-narrow' }, this.top(title, [], null), ...nodes, legal)] });
+    const clear = () => button('Effacer les données de cet appareil…', () => void this.clearDevice());
+    const form = (fields: readonly Field[], action: string, submit: () => Promise<void> | void) => {
+      const element = h('form', { class: 'ch-card' }, ...fields, h('div', { class: 'ch-buttons' }, h('button', { class: 'primary', text: action, attrs: { type: 'submit' } })));
+      element.addEventListener('submit', (event) => {
         event.preventDefault();
-        void this.run(() => store.saveProfile(name.value, company.value), 'Profil enregistré.');
+        void submit();
       });
-      return form;
+      return element;
     };
-    if (!store.backend) return [h('h1', { text: 'Compte' }), h('p', { class: 'ch-note', text: 'Ce site n’est relié à aucun serveur : vos données restent sur cet appareil, sans compte.' }), profileForm(), legal];
+    const profileForm = () => {
+      const name = field({ label: 'Nom affiché', value: profile.name, hint: 'Il signe vos observations et vos commentaires.', attrs: { autocomplete: 'name', maxlength: '120' } });
+      const company = field({ label: 'Entreprise', value: profile.company, optional: true, attrs: { autocomplete: 'organization', maxlength: '120' } });
+      return form([name, company], 'Enregistrer mon nom', () => this.run(() => store.saveProfile(name.control.value, company.control.value), 'Nom enregistré.'));
+    };
+    if (!store.backend) return page('Votre nom', profileForm());
 
     if (hasPlatform()) {
-      return [
-        h('h1', { text: 'Cet appareil' }),
-        h('p', { class: 'ch-hint', text: store.held ? 'Pour envoyer ces modifications, déconnectez-vous puis connectez-vous avec cet autre compte. Pour travailler ici avec le vôtre, effacez les données de cet appareil : elles seront perdues.' : (store.account ? `Connecté avec ${store.account.email}. Vos observations sont gardées sur cet appareil et envoyées au serveur.` : 'Sans compte, vos observations restent sur cet appareil. Connecté, vous les retrouvez ailleurs et les partagez avec votre équipe.') }),
-        h('div', { class: 'ch-row' },
-          store.account || store.held ? h('a', { class: 'button-link', text: 'Mon compte', attrs: { href: 'compte.html#/compte' } }) : h('a', { class: 'button-link primary', text: 'Se connecter', attrs: { href: 'compte.html?retour=chantier.html#connexion' } }),
-          button('Effacer les données de cet appareil', () => void this.clearDevice())),
-        legal,
-      ];
+      return page('Cet appareil', h('section', { class: 'ch-card' },
+        h('p', { text: store.held ? 'Pour envoyer ces modifications, déconnectez-vous puis connectez-vous avec cet autre compte. Pour travailler ici avec le vôtre, effacez les données de cet appareil : elles seront perdues.'
+          : store.account ? `Connecté avec ${store.account.email}. Vos observations sont gardées sur cet appareil et envoyées au serveur.`
+            : 'Sans compte, vos observations restent sur cet appareil. Connecté, vous les retrouvez ailleurs et les partagez avec votre équipe.' }),
+        h('div', { class: 'ch-buttons' },
+          store.account || store.held ? link('Ouvrir mon compte', 'compte.html#/compte', 'button-link') : link('Se connecter', SIGN_IN, 'button-link primary'), clear())));
     }
 
     if (store.account) {
-      return [
-        h('h1', { text: 'Compte' }),
-        h('p', { class: 'ch-me' }, avatar({ name: profile.name || store.account.email, size: 'l' }), h('span', { text: store.account.email })),
+      return page('Compte',
+        h('p', { class: 'ch-me' }, avatar({ name: profile.name || store.account.email, size: 'l' }), h('span', {}, h('strong', { text: profile.name || store.account.email }), h('small', { text: store.account.email }))),
         profileForm(),
-        h('div', { class: 'ch-row' },
-          button('Se déconnecter', () => void this.signOut()),
-          button('Effacer les données de cet appareil', () => void this.clearDevice())),
-        h('h2', { text: 'Supprimer mon compte' }),
-        h('p', { class: 'ch-hint', text: 'Vos projets dont vous êtes le seul membre sont supprimés avec leurs photos et leurs plans ; dans les projets partagés, votre nom est retiré de vos observations et commentaires. C’est définitif.' }),
-        button('Supprimer mon compte et mes données', () => void this.deleteAccount(), { class: 'danger' }),
-        legal,
-      ];
+        h('section', { class: 'ch-card' }, h('h2', { text: 'Cet appareil' }), h('p', { class: 'ch-hint', text: 'Déconnecté, vos données restent ici. Sur un appareil partagé, effacez-les.' }), h('div', { class: 'ch-buttons' }, button('Se déconnecter', () => void this.signOut()), clear())),
+        h('section', { class: 'ch-card' }, h('h2', { text: 'Supprimer mon compte' }),
+          h('p', { class: 'ch-hint', text: 'Les projets dont vous êtes le seul membre sont supprimés. Dans les autres, votre nom est retiré de vos observations et de vos commentaires. C’est définitif.' }),
+          h('div', { class: 'ch-buttons' }, button('Supprimer mon compte…', () => void this.deleteAccount(), { class: 'danger' }))));
     }
 
-    const email = input('email', 'E-mail', '', { autocomplete: 'email', required: '' });
-    const password = input('password', 'Mot de passe', '', { autocomplete: 'current-password', required: '' });
-    const signIn = h('form', { class: 'ch-form' }, field('E-mail', email), field('Mot de passe', password), h('button', { class: 'primary', text: 'Se connecter', attrs: { type: 'submit' } }));
-    signIn.addEventListener('submit', (event) => {
-      event.preventDefault();
-      void this.run(async () => {
-        await store.signIn(email.value, password.value);
-        location.hash = '#/';
-      }, 'Connecté.');
-    });
-    const newName = input('text', 'Nom affiché', profile.name, { autocomplete: 'name', required: '', maxlength: '120' });
-    const newCompany = input('text', 'Entreprise', profile.company, { autocomplete: 'organization', maxlength: '120' });
-    const newEmail = input('email', 'E-mail', '', { autocomplete: 'email', required: '' });
-    const newPassword = input('password', 'Mot de passe', '', { autocomplete: 'new-password', required: '', minlength: '8' });
-    const signUp = h('form', { class: 'ch-form' }, field('Nom affiché', newName), field('Entreprise', newCompany), field('E-mail', newEmail),
-      field('Mot de passe', newPassword, '8 caractères au moins.'), h('button', { class: 'primary', text: 'Créer le compte', attrs: { type: 'submit' } }));
-    signUp.addEventListener('submit', (event) => {
-      event.preventDefault();
-      void this.run(async () => {
-        const result = await store.signUp(newEmail.value, newPassword.value, newName.value, newCompany.value);
-        if (result.confirmEmail) this.toast(`Un e-mail de confirmation est envoyé à ${newEmail.value.trim()} (s’il n’y a pas déjà un compte à cette adresse). Ouvrez son lien, puis connectez-vous ici.`);
-        else {
-          this.toast('Compte créé, vous êtes connecté.');
-          location.hash = '#/';
-        }
-      });
-    });
-    return [
-      h('h1', { text: 'Compte' }),
-      h('p', { class: 'ch-hint', text: 'Sans compte, vos observations restent sur cet appareil. Avec un compte, elles sont envoyées au serveur du projet : vous les retrouvez ailleurs et vous les partagez avec votre équipe.' }),
-      this.options.demo ? h('p', { class: 'ch-note', text: 'Démonstration : le serveur est simulé dans ce navigateur, aucun e-mail n’est envoyé.' }) : null,
-      h('h2', { text: 'Se connecter' }), signIn,
-      h('h2', { text: 'Créer un compte' }), signUp,
-      legal,
-    ];
+    const email = (value = '') => field({ label: 'Adresse e-mail', type: 'email', value, attrs: { autocomplete: 'email', required: '' } });
+    const inEmail = email(), inPassword = field({ label: 'Mot de passe', type: 'password', attrs: { autocomplete: 'current-password', required: '' } });
+    const signIn = form([inEmail, inPassword], 'Se connecter', () => this.run(async () => {
+      await store.signIn(inEmail.control.value, inPassword.control.value);
+      this.go('#/');
+    }, 'Connecté.'));
+    const newName = field({ label: 'Nom affiché', value: profile.name, hint: 'Il signe vos observations et vos commentaires.', attrs: { autocomplete: 'name', required: '', maxlength: '120' } });
+    const newCompany = field({ label: 'Entreprise', value: profile.company, optional: true, attrs: { autocomplete: 'organization', maxlength: '120' } });
+    const newEmail = email(), newPassword = field({ label: 'Mot de passe', type: 'password', hint: '8 caractères au moins.', attrs: { autocomplete: 'new-password', required: '', minlength: '8' } });
+    const signUp = form([newName, newCompany, newEmail, newPassword], 'Créer le compte', () => this.run(async () => {
+      const result = await store.signUp(newEmail.control.value, newPassword.control.value, newName.control.value, newCompany.control.value);
+      if (result.confirmEmail) this.toast(`Ouvrez le lien envoyé à ${newEmail.control.value.trim()}, puis connectez-vous ici. S’il n’arrive pas, un compte existe peut-être déjà à cette adresse.`);
+      else {
+        this.toast('Compte créé, vous êtes connecté.');
+        this.go('#/');
+      }
+    }));
+    const show = (value: string) => {
+      signIn.hidden = value !== 'in';
+      signUp.hidden = value !== 'up';
+    };
+    show('in');
+    return page('Compte',
+      h('p', { class: 'ch-hint', text: 'Avec un compte, vous retrouvez vos observations sur vos autres appareils et vous les partagez avec votre équipe.' }),
+      this.options.demo ? notice({ text: 'Démonstration : le serveur est simulé dans ce navigateur, aucun e-mail n’est envoyé.' }) : null,
+      segmented({ label: 'Compte', value: 'in', options: [{ value: 'in', label: 'Se connecter' }, { value: 'up', label: 'Créer un compte' }], onChange: show }),
+      signIn, signUp);
   }
 
   async signOut(): Promise<void> {
     const { waiting } = await this.store.pending();
-    if (waiting > 0 && !window.confirm(`${plural(waiting, 'modification n’est', 'modifications ne sont')} pas encore envoyée${waiting > 1 ? 's' : ''}. Elle${waiting > 1 ? 's restent' : ' reste'} sur cet appareil et partira${waiting > 1 ? 'ont' : ''} à votre prochaine connexion. Se déconnecter ?`)) return;
+    if (waiting > 0 && !(await confirm({
+      title: 'Se déconnecter ?', text: `${plural(waiting, 'modification n’est', 'modifications ne sont')} pas encore envoyée${waiting > 1 ? 's' : ''}. Elle${waiting > 1 ? 's restent' : ' reste'} sur cet appareil et partir${waiting > 1 ? 'ont' : 'a'} à votre prochaine connexion.`, action: 'Se déconnecter',
+    }))) return;
     await this.run(() => this.store.signOut(), 'Déconnecté. Vos données restent sur cet appareil.');
     await this.render();
   }
 
   private async clearDevice(): Promise<void> {
     const { waiting } = await this.store.pending();
-    const warning = waiting > 0 ? ` ${plural(waiting, 'modification non envoyée sera perdue', 'modifications non envoyées seront perdues')}.` : ' Ce qui est envoyé reste sur le serveur.';
-    if (!window.confirm(`Effacer de cet appareil les projets, observations et photos du suivi de chantier ?${warning}`)) return;
+    const lost = waiting > 0 ? `${plural(waiting, 'modification non envoyée sera perdue', 'modifications non envoyées seront perdues')}.` : this.store.account ? 'Ce qui est envoyé reste sur le serveur.' : 'Sans compte, elles sont perdues.';
+    if (!(await confirm({ title: 'Effacer les données de cet appareil ?', text: `Les projets, les observations et les photos du suivi de chantier quittent cet appareil. ${lost}`, action: 'Effacer les données', danger: true }))) return;
     await this.run(() => this.store.clearDevice(), 'Données de cet appareil effacées.');
     await this.render();
   }
 
   private async deleteAccount(): Promise<void> {
-    if (!window.confirm('Supprimer votre compte ? Vos projets dont vous êtes le seul membre sont supprimés avec leurs photos ; ailleurs, votre nom est retiré de vos observations et commentaires. Cette action est définitive.')) return;
+    if (!(await confirm({ title: 'Supprimer votre compte ?', text: 'Les projets dont vous êtes le seul membre sont supprimés avec leurs photos. Cette action est définitive.', action: 'Supprimer mon compte', danger: true }))) return;
     await this.run(async () => {
       await this.store.deleteAccount();
-      location.hash = '#/';
+      this.go('#/');
     }, 'Compte supprimé. Les données de cet appareil ont été effacées.');
   }
 
   // ------------------------------------------------------------------ mentions
 
-  private legalScreen(): Node[] {
+  private legalScreen(): Screen {
     // Modèle de mentions : à relire par un juriste avant le premier client (09b, décision 9).
     const p = (text: string) => h('p', { text });
-    return [
-      link('‹ Projets', '#/', 'ch-back'),
-      h('h1', { text: 'Mentions et données personnelles' }),
-      p('Contrairement au viewer, qui n’envoie rien, le suivi de chantier garde des données sur un serveur quand vous êtes connecté : votre nom, votre adresse e-mail, votre entreprise, les observations, commentaires, photos et plans des projets dont vous êtes membre.'),
-      p('Sans compte, tout reste sur cet appareil (stockage du navigateur). Sur iPhone, installez la page sur l’écran d’accueil et connectez-vous : le navigateur peut effacer les données d’un site peu utilisé.'),
-      p('Hébergement : Supabase, dans l’Union européenne (Paris). Chaque projet appartient à l’entreprise qui le crée : elle est responsable de ses données ; nous les hébergeons et les traitons pour elle.'),
-      p('Vos droits : exportez un projet en .bcf ou en PDF depuis sa liste ; supprimez votre compte et vos données dans « Compte » ; pour toute autre demande, adressez-vous à l’administrateur du projet.'),
-      p('Les photos de chantier peuvent montrer des personnes : prenez-les avec leur accord, ou évitez les visages.'),
-    ];
+    return {
+      back: { label: 'Projets', href: '#/' }, title: 'Mentions',
+      nodes: [h('div', { class: 'ch-narrow ch-legal' }, this.top('Mentions et données personnelles', [], null),
+        p('Contrairement au viewer, qui n’envoie rien, le suivi de chantier garde des données sur un serveur quand vous êtes connecté : votre nom, votre adresse e-mail, votre entreprise, les observations, commentaires, photos et plans des projets dont vous êtes membre.'),
+        p('Sans compte, tout reste sur cet appareil (stockage du navigateur). Sur iPhone, installez la page sur l’écran d’accueil et connectez-vous : le navigateur peut effacer les données d’un site peu utilisé.'),
+        p('Hébergement : Supabase, dans l’Union européenne (Paris). Chaque projet appartient à l’entreprise qui le crée : elle est responsable de ses données ; nous les hébergeons et les traitons pour elle.'),
+        p('Vos droits : exportez un projet en .bcf ou en PDF depuis sa liste ; supprimez votre compte et vos données dans « Compte » ; pour toute autre demande, adressez-vous à l’administrateur du projet.'),
+        p('Les photos de chantier peuvent montrer des personnes : prenez-les avec leur accord, ou évitez les visages.'))],
+    };
   }
 }

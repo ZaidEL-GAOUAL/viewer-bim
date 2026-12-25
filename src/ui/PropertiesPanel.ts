@@ -1,14 +1,19 @@
 import { PATH_SEP, coerceTo, formatValue, toPropertyPath, ownValue, type PropValue } from '../data/metadata.ts';
-import { formatLength } from '../engine/Measure.ts';
+import { combineMeasures, measureElement } from '../engine/dimensions.ts';
+import { formatArea, formatLength, formatVolume } from '../engine/Measure.ts';
 import type { App } from './App.ts';
 import { button, clear, h } from './dom.ts';
+import { icon, iconButton } from './icons.ts';
+import { emptyState } from './kit.ts';
 import { integer } from '../data/text.ts';
 
 const MULTI_LIMIT = 5000;
 const MIXED = '(valeurs multiples)';
 const ADD_TITLE = 'Ajouter une propriété';
-const LOCKED_HINT = 'Propriété verrouillée par le fichier : elle identifie l’élément ou découle de la structure du modèle, et ne se modifie pas ici.';
+const LOCKED_HINT = 'Donnée par le fichier : elle identifie l’élément ou découle de la structure de la maquette, et ne se modifie pas ici.';
 const MODIFIED_HINT = 'Modifiée : différente du fichier d’origine';
+/** Au-delà, un maillage n'est pas mesuré à chaque clic : son emprise suffit. */
+const MAX_TRIANGLES = 200_000;
 
 /** Une ligne de la fiche : la valeur commune aux éléments sélectionnés, ou `undefined` si elle diffère. */
 interface Row {
@@ -26,21 +31,34 @@ interface Row {
 /** Une valeur à modifier, telle qu'on la tape : virgule décimale à la française. */
 const editText = (value: PropValue | undefined): string => value === undefined || value === null ? '' : typeof value === 'number' ? String(value).replace('.', ',') : String(value);
 
-/** Fiche de l'élément sélectionné : ses métadonnées, regroupées par catégorie, modifiables sauf verrou. */
+/**
+ * La fiche de l'élément choisi : son nom, ses dimensions, puis ses propriétés par catégorie, modifiables sauf verrou. Elle n'est là
+ * que tant qu'un élément est choisi ; la fermer vide la sélection.
+ */
 export class PropertiesPanel {
   readonly el: HTMLElement;
   private readonly app: App;
   private readonly body: HTMLElement;
-  private titleEl: HTMLElement | null = null;
+  private readonly titleEl = h('h2', { class: 'dock-title' });
   /** Catégories repliées par l'utilisateur. */
   private readonly folded = new Set<string>([ADD_TITLE]);
   /** « Modifiées seulement » : la fiche ne montre que ce qui diffère du fichier. */
   private modifiedOnly = false;
 
-  constructor(app: App) {
+  /** `history` : annuler et rétablir, au pied de la fiche tant qu'il y a de quoi. */
+  constructor(app: App, history: readonly HTMLButtonElement[]) {
     this.app = app;
     this.body = h('div', { class: 'properties-body' });
-    this.el = h('section', { class: 'panel properties-panel' }, h('h2', { class: 'panel-title', text: 'Propriétés' }), this.body);
+    const foot = h('div', { class: 'properties-history' }, ...history.map((source) => {
+      const control = button('', () => source.click(), { class: 'quiet small', title: source.title });
+      control.append(...[...source.childNodes].map((node) => node.cloneNode(true)));
+      const sync = () => { control.hidden = source.hidden; foot.hidden = history.every((item) => item.hidden); };
+      for (const event of ['history', 'model'] as const) app.on(event, sync);
+      queueMicrotask(sync);
+      return control;
+    }));
+    this.el = h('section', { class: 'panel properties-panel' },
+      h('header', { class: 'dock-head' }, this.titleEl, iconButton('close', 'Fermer', () => app.select([], 'panel'), 'Fermer la fiche (Échap)')), this.body, foot);
     app.on('selection', () => this.render());
     app.on('model', () => this.render());
     // Une modification ne redessine pas la fiche (le champ en cours garderait difficilement le
@@ -53,37 +71,25 @@ export class PropertiesPanel {
   private syncEdits(): void {
     const { app } = this;
     const indices = [...app.selection];
-    if (this.titleEl && indices.length === 1) this.titleEl.textContent = app.elementLabel(indices[0]);
+    if (indices.length === 1) this.titleEl.textContent = app.elementLabel(indices[0]);
   }
 
   private render(): void {
-    clear(this.body);
-    this.titleEl = null;
     const { app } = this;
     const { model, selection } = app;
-    if (!model) {
-      this.body.append(h('p', { class: 'hint', text: 'Chargez un modèle pour consulter les propriétés de ses éléments.' }));
-      this.syncEdits();
-      return;
-    }
-    if (selection.size === 0) {
-      this.body.append(h('p', { class: 'hint', text: 'Cliquez un élément dans la vue 3D ou dans l’arborescence.' }));
-      this.syncEdits();
-      return;
-    }
+    // Plus rien de choisi : la fiche s'en va avec ce qu'elle montrait.
+    if (!model || selection.size === 0) return;
+    clear(this.body);
 
     const indices = [...selection];
     const single = indices.length === 1;
-    const title = single ? app.elementLabel(indices[0]) : `${integer.format(indices.length)} éléments sélectionnés`;
-    this.titleEl = h('h3', { class: 'element-title', text: title });
-    this.body.append(this.titleEl);
-    if (single) this.body.append(h('code', { class: 'element-key', text: model.keys[indices[0]], title: 'Identifiant de liaison avec les métadonnées' }));
-
-    this.syncEdits();
+    this.titleEl.textContent = single ? app.elementLabel(indices[0]) : `${integer.format(indices.length)} éléments`;
+    const size = this.sizes(indices);
+    this.body.append(h('div', { class: 'key-facts' }, ...size.slice(0, 2).map(([name, value]) => h('div', {}, h('span', { text: name }), h('strong', { text: value })))));
 
     const all = this.collectRows(indices);
     const rows = this.modifiedOnly ? all.filter((row) => row.modified) : all;
-    if (all.length > 0) {
+    if (this.modifiedOnly || all.some((row) => row.modified)) {
       const only = h('input', { attrs: { type: 'checkbox' } });
       only.checked = this.modifiedOnly;
       only.addEventListener('change', () => { this.modifiedOnly = only.checked; this.render(); });
@@ -97,7 +103,7 @@ export class PropertiesPanel {
           : indices.length > MULTI_LIMIT
             ? 'Sélection trop grande pour comparer les propriétés.'
             : 'Aucune métadonnée pour ces éléments.';
-      this.body.append(h('p', { class: 'hint', text: message }));
+      this.body.append(emptyState({ title: message }));
     } else {
       // Le préfixe avant le dernier séparateur sert de titre de catégorie.
       const sections = new Map<string, Row[]>();
@@ -111,20 +117,24 @@ export class PropertiesPanel {
       for (const [category, list] of sections) this.body.append(this.section(category || 'Général', this.propertyList(list, indices)));
     }
 
-    this.body.append(this.section(ADD_TITLE, this.addForm(indices)));
-
-    // Emprise selon les axes ; les cotes détaillées (longueur, largeur, surface, volume) sont
-    // dans le menu Mesures → Cotes.
-    const size = model.sizeOf(indices);
     const geometry = h('dl', { class: 'props' });
-    for (const [name, value] of [
-      ['Emprise X', formatLength(size.x)],
-      ['Emprise Y (hauteur)', formatLength(size.y)],
-      ['Emprise Z', formatLength(size.z)],
-    ]) {
-      geometry.append(h('dt', { text: name, title: name }), h('dd', { text: value, title: value }));
+    for (const [name, value] of size.slice(2)) geometry.append(h('dt', { text: name }), h('dd', { text: value }));
+    if (single) geometry.append(h('dt', { text: 'Identifiant' }), h('dd', { class: 'element-key', text: model.keys[indices[0]], title: 'Ce qui relie l’élément à ses propriétés' }));
+    if (geometry.childElementCount > 0) this.body.append(this.section('Mesuré sur la maquette', geometry));
+    this.body.append(this.section(ADD_TITLE, this.addForm(indices)));
+  }
+
+  /** Longueur et hauteur d'abord. Un élément seul est mesuré sur son maillage, quelle que soit son orientation ; plusieurs, sur leur emprise. */
+  private sizes(indices: readonly number[]): [string, string][] {
+    const model = this.app.model!;
+    const small = indices.length === 1 && model.ranges[indices[0]].reduce((sum, range) => sum + range.count / 3, 0) <= MAX_TRIANGLES;
+    const measure = small ? measureElement(model.parts(indices[0])) : null, dims = measure && combineMeasures([measure]);
+    if (!dims) {
+      const { x, y, z } = model.sizeOf(indices);
+      return [['Longueur', formatLength(Math.max(x, z))], ['Hauteur', formatLength(y)], ['Largeur', formatLength(Math.min(x, z))]];
     }
-    this.body.append(this.section('Géométrie (calculée)', geometry));
+    const about = dims.closed ? '' : 'environ ';
+    return [['Longueur', formatLength(dims.length)], ['Hauteur', formatLength(dims.height)], ['Largeur', formatLength(dims.width)], ['Surface', about + formatArea(dims.area)], ['Volume', about + formatVolume(dims.volume)]];
   }
 
   /** Propriétés de la sélection : pour plusieurs éléments, une valeur n'est retenue que si elle est identique partout. */
@@ -173,22 +183,25 @@ export class PropertiesPanel {
       const display = row.value === undefined ? MIXED : formatValue(row.value);
       if (!row.editable) {
         list.append(
-          h('dt', { text: row.name, title: `${row.name} — ${LOCKED_HINT}`, class: 'locked' }),
+          h('dt', { text: row.name, title: `${row.name}. ${LOCKED_HINT}`, class: 'locked' }),
           h('dd', { text: display, title: display, class: row.value === undefined ? 'mixed locked' : 'locked' }),
         );
         continue;
       }
       const name = h('dt', { text: row.name });
-      const revert = button('↺', () => { if (app.revertProperty(indices, row.path)) this.render(); }, { class: 'property-revert', title: 'Revenir à la valeur du fichier d’origine', attrs: { 'aria-label': `Revenir à la valeur du fichier pour ${row.path}` } });
+      const revert = iconButton('undo', `Revenir à la valeur du fichier pour ${row.path}`, () => { if (app.revertProperty(indices, row.path)) this.render(); }, 'Revenir à la valeur du fichier d’origine');
+      const remove = iconButton('trash', `Supprimer la propriété ${row.path}`, () => { if (app.deleteProperty(indices, row.path)) this.render(); }, 'Supprimer cette propriété de la sélection');
+      revert.classList.add('small');
+      remove.classList.add('small', 'property-delete');
       // Une saisie ne redessine pas la fiche : la marque « modifiée » suit ici.
       const mark = () => {
         name.classList.toggle('modified', row.modified);
-        name.title = row.modified ? `${row.name} — ${MODIFIED_HINT}` : row.name;
+        name.title = row.modified ? `${row.name}. ${MODIFIED_HINT}` : row.name;
         revert.hidden = !row.modified;
       };
       const changed = () => { row.modified = indices.some((index) => app.propertyEdits?.isModified(index, row.path)); mark(); };
       mark();
-      list.append(name, h('dd', { class: 'editable property-edit-cell' }, this.field(row, indices, changed), revert, button('×', () => { if (app.deleteProperty(indices, row.path)) this.render(); }, { class: 'property-delete', title: `Supprimer la propriété ${row.path} de la sélection`, attrs: { 'aria-label': `Supprimer la propriété ${row.path}` } })));
+      list.append(name, h('dd', { class: 'editable property-edit-cell' }, this.field(row, indices, changed), revert, remove));
     }
     return list;
   }
@@ -292,7 +305,7 @@ export class PropertiesPanel {
 
   /** Catégorie pliable ; son état est conservé d'un élément à l'autre. */
   private section(title: string, content: HTMLElement): HTMLElement {
-    const section = h('details', { class: 'props-section' }, h('summary', { text: title }), content);
+    const section = h('details', { class: 'props-section' }, h('summary', {}, icon('next'), title), content);
     section.open = !this.folded.has(title);
     section.addEventListener('toggle', () => {
       if (section.open) this.folded.delete(title);

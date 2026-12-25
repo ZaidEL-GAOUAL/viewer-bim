@@ -22,6 +22,9 @@ import type { App } from './App.ts';
 import { APP_VERSION, deliveryPdf } from './deliveryReport.ts';
 import { button, clear, download, h, stored } from './dom.ts';
 import { elementRef, elementsPoint, openFiles } from './elementRefs.ts';
+import { fileCard, type FileCard } from './fileCard.ts';
+import { icon, iconButton, labelButton } from './icons.ts';
+import { badge, checkbox, confirm, dialog, field, menu } from './kit.ts';
 import { authorName } from './ObservationsPanel.ts';
 
 /** Lignes montrées par groupe ; le fichier Excel les a toutes. */
@@ -66,12 +69,11 @@ export class DeliveryPanel {
   readonly el: HTMLElement;
   private readonly app: App;
   private readonly source = h('select', { attrs: { 'aria-label': 'Maquette à contrôler' } });
-  private readonly sourceName = h('span', { class: 'delivery-file' });
-  private readonly ifcName = h('span', { class: 'delivery-file' });
-  private readonly idsName = h('span', { class: 'delivery-file' });
-  private readonly dropIds: HTMLButtonElement;
-  private readonly list = h('textarea', { class: 'tool-text', attrs: { rows: '10', spellcheck: 'false', 'aria-label': 'Valeurs demandées, une règle par ligne' } });
-  private readonly resetList: HTMLButtonElement;
+  private readonly sourceCard = fileCard({ label: 'Maquette', empty: 'Aucune maquette Revit ouverte : l’IFC sera contrôlé seul' }, this.source);
+  private readonly ifcCard: FileCard;
+  private readonly chooseIfc: HTMLButtonElement;
+  private readonly askedCard: FileCard;
+  private readonly list = h('textarea', { class: 'tool-text', attrs: { rows: '14', spellcheck: 'false' } });
   private readonly pairList = h('ul', { class: 'delivery-pairs' });
   private readonly paths = h('datalist', { attrs: { id: 'delivery-paths' } });
   private readonly status = h('p', { class: 'hint', attrs: { role: 'status' } });
@@ -111,27 +113,27 @@ export class DeliveryPanel {
     const idsInput = picker('.ids,.xml', (file) => void this.openIds(file));
     const pairsInput = picker('.json,.txt', (file) => void this.importPairs(file));
     this.source.addEventListener('change', () => this.outdated());
-    this.dropIds = button('×', () => { this.ids = null; this.outdated(); this.syncFiles(); }, { class: 'close-button', title: 'Ne plus utiliser cet IDS', attrs: { 'aria-label': 'Ne plus utiliser cet IDS' } });
-    this.resetList = button('Revenir à la liste de départ', () => { this.list.value = STARTER; this.keepList(); });
     this.list.addEventListener('input', () => this.keepList());
-    this.run = button('Contrôler', () => void this.check(), { class: 'primary' });
+    this.chooseIfc = button('Choisir…', () => ifcInput.click(), { class: 'quiet', title: 'Le fichier .ifc que vous allez envoyer, jusqu’à 1 Go' });
+    this.ifcCard = fileCard({ label: 'IFC à envoyer' }, this.chooseIfc);
+    this.askedCard = fileCard({ label: 'Valeurs demandées' }, menu({ label: 'Changer', look: 'quiet', bare: true, items: () => [
+      { label: 'Ouvrir un fichier IDS…', summary: 'Le cahier des charges du projet', run: () => idsInput.click() },
+      { label: this.ids ? 'Utiliser la liste plutôt que l’IDS' : 'Modifier la liste…', summary: this.ids ? undefined : 'Une règle par ligne', run: () => {
+        if (!this.ids) return this.editList();
+        this.ids = null;
+        this.outdated();
+        this.syncFiles();
+      } },
+    ] }));
+    this.run = labelButton('check', 'Contrôler', () => void this.check(), { class: 'primary wide' });
     this.stop = button('Arrêter', () => this.controller?.abort(), { attrs: { hidden: '' } });
-    const field = (label: string, ...children: (Node | null)[]) => h('div', { class: 'tool-field' }, h('span', { class: 'field-label', text: label }), h('div', { class: 'tool-row' }, ...children));
     this.el = h('section', { class: 'card tool-card delivery-card', attrs: { hidden: '', 'aria-label': this.label } },
-      h('div', { class: 'card-head' }, h('h2', { class: 'card-title', text: this.label }),
-        button('×', () => this.toggle(false), { class: 'close-button', title: 'Fermer', attrs: { 'aria-label': 'Fermer le contrôle avant livraison' } })),
-      h('p', { class: 'hint', text: 'Choisissez l’IFC à envoyer : le contrôle dit, valeur par valeur, ce qui manque dans la maquette et ce qui s’est perdu à l’export. Tout reste sur cet appareil, rien n’est envoyé.' }),
-      field('Maquette', this.sourceName, this.source),
-      field('IFC', this.ifcName, button('Choisir l’IFC…', () => ifcInput.click(), { title: 'Le fichier .ifc que vous allez envoyer (jusqu’à 1 Go) ; il n’est pas affiché, seulement lu' }), ifcInput),
-      field('Demandé', this.idsName, this.dropIds, button('Ouvrir un IDS…', () => idsInput.click(), { title: 'Le cahier des charges du projet, au format IDS 1.0 (buildingSMART)' }), idsInput),
-      h('details', {}, h('summary', { text: 'Voir ou modifier la liste' }),
-        h('p', { class: 'hint', text: 'La liste livrée est un point de départ : remplacez-la par le cahier des charges de votre projet. Une règle par ligne : « éléments -> propriétés » ; « # » donne un titre. Elle est gardée dans ce navigateur.' }),
-        this.list, this.resetList),
-      h('details', {}, h('summary', { text: 'Correspondances entre Revit et l’IFC' }),
-        h('p', { class: 'hint', text: 'Où lire dans la maquette une propriété de l’IFC, quand le viewer ne le sait pas. Le fichier de correspondance que Revit utilise à l’export (.txt) se lit aussi.' }),
-        this.pairList, h('div', { class: 'tool-row' }, button('Importer…', () => pairsInput.click()), button('Enregistrer', () => download(new Blob([pairsToJson(this.pairs)], { type: 'application/json' }), 'correspondances-ifc.json'), { title: 'Un fichier à partager avec vos collègues' }), pairsInput)),
-      h('div', { class: 'dimensions-actions' }, this.stop, this.run),
-      this.status, this.results, this.paths,
+      h('div', { class: 'file-cards' }, this.sourceCard, this.ifcCard, this.askedCard),
+      this.results, this.status, this.run, this.stop,
+      h('details', {}, h('summary', { text: 'Noms différents entre Revit et l’IFC' }), h('div', { class: 'tool-block' },
+        h('p', { class: 'hint', text: 'Où lire dans la maquette une propriété de l’IFC qui y porte un autre nom. Le fichier de correspondance de l’export Revit (.txt) se lit aussi.' }),
+        this.pairList, h('div', { class: 'tool-row' }, button('Importer…', () => pairsInput.click()), button('Enregistrer', () => download(new Blob([pairsToJson(this.pairs)], { type: 'application/json' }), 'correspondances-ifc.json'), { title: 'Un fichier à partager avec vos collègues' })))),
+      this.paths, ifcInput, idsInput, pairsInput,
     );
     this.keepList();
     this.showPairs();
@@ -181,28 +183,42 @@ export class DeliveryPanel {
     const preferred = models.find(({ index }) => String(index) === before) ?? models.find((subject) => !subject.reference && kindOf(subject.name) === 'revit') ?? models[0];
     if (preferred) this.source.value = String(preferred.index);
     this.source.hidden = models.length < 2;
-    this.sourceName.hidden = !this.source.hidden;
-    this.sourceName.textContent = models[0]?.name ?? 'Aucune maquette Revit ouverte : l’IFC sera contrôlé seul';
-    this.sourceName.classList.toggle('delivery-none', models.length === 0);
+    this.sourceCard.set(models.length > 1 ? 'À choisir parmi celles qui sont ouvertes' : models[0]?.name ?? null);
     const file = this.ifcFile;
-    this.ifcName.textContent = file ? `${file.name} (${file.size < 1e6 ? 'moins de 1' : megabytes(file.size)} Mo)` : 'Aucun fichier choisi';
-    this.ifcName.classList.toggle('delivery-none', !file);
-    this.idsName.textContent = this.requirementsName();
-    this.dropIds.hidden = !this.ids;
+    this.ifcCard.set(file ? `${file.name}${file.size < 1e6 ? '' : ` (${megabytes(file.size)} Mo)`}` : null);
+    this.chooseIfc.textContent = file ? 'Changer' : 'Choisir…';
+    this.askedCard.set(this.requirementsName());
+    this.syncRun();
     this.run.disabled = !file && models.length === 0;
     this.run.title = this.run.disabled ? 'Ouvrez une maquette ou choisissez un IFC' : '';
   }
 
+  /** Tant qu'aucun résultat n'est à jour, contrôler est l'action principale ; ensuite, c'est le rapport. */
+  private syncRun(): void {
+    this.run.classList.toggle('primary', !this.shown);
+    this.run.lastChild!.textContent = this.shown ? 'Relancer le contrôle' : this.ifcFile ? 'Contrôler' : 'Contrôler la maquette seule';
+  }
+
   private requirementsName(): string {
     if (this.ids) return this.ids.name;
-    return this.list.value.trim() === STARTER.trim() ? 'Liste de départ' : 'Votre liste';
+    return this.list.value.trim() === STARTER.trim() ? 'Liste du viewer' : 'Votre liste';
   }
 
   private keepList(): void {
     const own = this.list.value.trim() !== STARTER.trim();
     stored.set(LIST_KEY, own ? this.list.value : null);
-    this.resetList.hidden = !own;
-    this.idsName.textContent = this.requirementsName();
+    this.askedCard.set(this.requirementsName());
+  }
+
+  /** La liste s'enregistre à la frappe : le dialogue n'a qu'à se fermer. */
+  private editList(): void {
+    const before = this.list.value;
+    dialog({
+      title: 'Valeurs demandées', size: 'l',
+      body: [field({ label: 'Règles', control: this.list, hint: 'Une par ligne : les éléments, une flèche, ce qu’ils doivent porter. Une ligne qui commence par « # » donne un titre. La liste du viewer est un point de départ : mettez-y le cahier des charges de votre projet.' })],
+      actions: [{ label: 'Remettre la liste du viewer', run: () => { this.list.value = STARTER; this.keepList(); return false; } }, { label: 'Terminé', primary: true }],
+      onClose: () => { if (this.list.value !== before) this.outdated(); },
+    });
   }
 
   private async openIds(file: File): Promise<void> {
@@ -213,7 +229,7 @@ export class DeliveryPanel {
       }, { classes: IFC_CLASSES.map(({ name, kind }) => ({ name, seen: kind === 'element' || name === 'IfcSpace' })) });
       this.ids = { name: title || file.name, rules, unsupported, skipped };
       this.outdated();
-      this.say(rules.length === 0 ? 'Cet IDS ne contient aucune règle que le viewer sache vérifier.' : `IDS lu : ${plural(rules.length, 'règle')}${skipped > 0 ? `, ${plural(skipped, 'règle laissée de côté', 'règles laissées de côté')} (voir « À savoir » après le contrôle)` : ''}.`, rules.length === 0);
+      this.say(rules.length === 0 ? 'Cet IDS ne contient aucune règle que le viewer sache vérifier.' : `IDS lu : ${plural(rules.length, 'règle')}${skipped > 0 ? `, ${plural(skipped, 'règle laissée de côté', 'règles laissées de côté')} (voir « À savoir » sous le résultat)` : ''}.`, rules.length === 0);
     } catch (error) {
       this.say(`« ${file.name} » : ${errorText(error)}`, true);
     }
@@ -232,6 +248,7 @@ export class DeliveryPanel {
     this.shown = null;
     clear(this.results);
     this.say(text);
+    this.syncRun();
   }
 
   // --- Correspondances -----------------------------------------------------------------------------------------------------------
@@ -245,8 +262,8 @@ export class DeliveryPanel {
   private showPairs(): void {
     clear(this.pairList);
     for (const pair of this.pairs) {
-      this.pairList.append(h('li', {}, h('span', { text: `${pair.required} ← ${pair.source}` }),
-        button('×', () => { this.setPairs(this.pairs.filter((other) => other !== pair)); this.outdated(); }, { class: 'close-button', title: 'Retirer cette correspondance', attrs: { 'aria-label': `Retirer la correspondance de ${pair.required}` } })));
+      this.pairList.append(h('li', {}, h('span', { text: `${pair.required}, lue dans ${pair.source}` }),
+        iconButton('close', `Retirer la correspondance de ${pair.required}`, () => { this.setPairs(this.pairs.filter((other) => other !== pair)); this.outdated(); })));
     }
     this.pairList.hidden = this.pairs.length === 0;
   }
@@ -351,7 +368,7 @@ export class DeliveryPanel {
   /** Ce qu'il faut savoir pour lire le résultat : montré dans la carte et repris dans le rapport. */
   private notesOf(subject: Subject | null, data: IfcDataFile | null): string[] {
     const notes: string[] = [];
-    if (!this.ids && this.list.value.trim() === STARTER.trim()) notes.push('Les valeurs demandées sont celles de la liste de départ du viewer, pas celles d’un cahier des charges.');
+    if (!this.ids && this.list.value.trim() === STARTER.trim()) notes.push('Les valeurs demandées sont celles de la liste du viewer, pas celles d’un cahier des charges.');
     for (const text of this.ids?.unsupported ?? []) notes.push(`IDS, point non vérifié : ${text}.`);
     if (data?.summary.truncated) notes.push('L’IFC s’arrête avant sa fin : le fichier est incomplet, seul ce qui a pu être lu est contrôlé.');
     if (subject) {
@@ -396,25 +413,29 @@ export class DeliveryPanel {
     clear(this.paths);
     for (const path of app.store.paths) this.paths.append(h('option', { attrs: { value: path } }));
     const { checked, sentence } = deliverySummary(result, questions, skipped);
-    results.append(h('p', { class: 'dimensions-title', text: sentence }));
+    const wrong = questions.filter(({ id }) => id !== 'unknown'), total = wrong.reduce((sum, { count }) => sum + count, 0);
+    if (total > 0) {
+      const figure = integer.format(total);
+      // Une seule question : la phrase dit le nombre, écrit en grand, et ce qu'il compte.
+      const rest = wrong.length === 1 && sentence.startsWith(`${figure} `) ? sentence.slice(figure.length + 1).replace(/\.$/, '') : `${total > 1 ? 'valeurs' : 'valeur'} à reprendre`;
+      results.append(h('p', { class: 'figure' }, h('strong', { text: figure }), h('span', { text: rest })));
+    } else results.append(h('p', { class: 'figure' }, checked > 0 ? icon('done') : null, h('span', { text: sentence.replace(/\.$/, '') })));
     const line = (color: string, label: string, count: number) => h('li', {}, h('span', { class: 'compare-swatch', attrs: { style: `background:${color}` } }), h('span', { text: label }), h('strong', { text: integer.format(count) }));
     if (checked > 0) results.append(h('ul', { class: 'delivery-counts' }, ...questions.map(({ id, count }) => line(QUESTIONS[id].color, QUESTIONS[id].action, count)), line('#c9ccd1', 'Conforme', result.counts.ok)));
-    const failing = questions.filter(({ id }) => id !== 'unknown').flatMap(({ groups }) => groups).flatMap(({ findings }) => findings);
+    const failing = wrong.flatMap(({ groups }) => groups).flatMap(({ findings }) => findings);
     const inView = new Set(failing.map(this.elementOf).filter((i) => i !== undefined));
+    if (this.layer()) results.append(checkbox({ label: 'Montrer ces couleurs sur la maquette', look: 'switch', checked: this.coloured, onChange: (on) => {
+      this.coloured = on;
+      app.setTransient(on ? this.layer() : null);
+    } }));
+    results.append(labelButton('print', 'Créer le rapport (PDF)', () => void this.report(), { class: 'primary wide', title: 'Un rapport daté à joindre à l’envoi, avec la vue telle qu’elle est à l’écran' }),
+      h('div', { class: 'tool-row' },
+        button('Excel', () => void this.excel(), { title: 'Une ligne par constat, à filtrer' }),
+        inView.size > 0 ? labelButton('pin', 'Créer des observations', () => void this.observations(), { title: `Une par élément à reprendre (${integer.format(inView.size)}), avec la liste de ses valeurs`, attrs: { 'data-module': 'chantier' } }) : null));
     // Une règle prévue pour une autre version d'IFC n'est pas jugée : elle est nommée ici, avant les résultats des autres.
     const aside = notApplied(result), asideCount = result.rules.filter((rule) => rule.notApplied).length;
-    if (aside.length > 0) results.append(h('details', { class: 'hint warning', attrs: asideCount <= 5 ? { open: '' } : {} }, h('summary', { text: plural(asideCount, 'règle non appliquée', 'règles non appliquées') }), h('ul', {}, ...aside.map((text) => h('li', { text })))));
-    const colours = button('Couleurs', () => {
-      this.coloured = !this.coloured;
-      colours.setAttribute('aria-pressed', String(this.coloured));
-      app.setTransient(this.coloured ? this.layer() : null);
-    }, { title: 'Colorer la vue selon le résultat ; un élément qui a plusieurs constats prend la première couleur de la liste', attrs: { 'aria-pressed': String(this.coloured) } });
-    results.append(h('div', { class: 'tool-row delivery-actions' },
-      button('Rapport PDF', () => void this.report(), { class: 'primary', title: 'Un rapport daté à joindre à l’envoi, avec la vue telle qu’elle est à l’écran' }),
-      button('Excel', () => void this.excel(), { title: 'Une ligne par constat, à filtrer' }),
-      this.layer() ? colours : null,
-      inView.size > 0 ? button(`Créer des observations (${integer.format(inView.size)})`, () => this.observations(), { title: 'Une observation par élément, avec la liste de ses valeurs à reprendre (suivi de chantier, .bcf)' }) : null));
-    if (notes.length > 0) results.append(h('details', { class: 'hint' }, h('summary', { text: `À savoir (${notes.length})` }), h('ul', {}, ...notes.map((text) => h('li', { text })))));
+    if (aside.length > 0) results.append(h('details', { attrs: asideCount <= 5 ? { open: '' } : {} }, h('summary', { text: plural(asideCount, 'règle non appliquée', 'règles non appliquées') }), h('ul', { class: 'hint warning' }, ...aside.map((text) => h('li', { text })))));
+    if (notes.length > 0) results.append(h('details', {}, h('summary', {}, h('span', { text: 'À savoir' }), h('span', { class: 'count', text: String(notes.length) })), h('ul', { class: 'hint' }, ...notes.map((text) => h('li', { text })))));
     const empty = result.rules.filter((rule) => rule.idle);
     if (empty.length > 0) results.append(h('p', { class: 'hint', text: `Aucun élément concerné par : ${empty.map((rule) => rule.name).join(', ')}.` }));
     questions.forEach((question, i) => results.append(this.question(question, i < 2 && question.id !== 'unknown')));
@@ -427,11 +448,10 @@ export class DeliveryPanel {
   }
 
   private question({ id, groups, count }: DeliveryQuestion, open: boolean): HTMLElement {
-    const { title, action, color, help } = QUESTIONS[id];
+    const { title, color, help } = QUESTIONS[id];
     return h('details', { class: 'delivery-question', attrs: open ? { open: '' } : {} },
-      h('summary', {}, h('span', { text: title }), h('span', { class: 'count', text: integer.format(count) })),
-      h('p', { class: 'field-label' }, h('span', { class: 'compare-swatch', attrs: { style: `background:${color}` } }), id === 'unknown' ? 'Ni bon ni mauvais : à vérifier autrement, ou à préciser ici.' : `${action}.`),
-      help ? h('p', { class: 'hint', text: help }) : null,
+      h('summary', {}, h('span', { class: 'compare-swatch', attrs: { style: `background:${color}` } }), h('span', { text: title }), h('span', { class: 'count', text: integer.format(count) })),
+      id === 'unknown' ? h('p', { class: 'hint', text: 'Ni bon ni mauvais : à vérifier autrement, ou à préciser ici.' }) : help ? h('p', { class: 'hint', text: help }) : null,
       ...groups.map((group) => this.group(group)));
   }
 
@@ -445,7 +465,7 @@ export class DeliveryPanel {
     const body = h('div', { class: 'delivery-body' });
     const el = h('details', { class: 'delivery-group' },
       h('summary', {}, h('span', { class: 'dimensions-name', text: group.property ? `${group.rule} : ${name}` : STATUS_LABELS[group.status] }),
-        h('span', { class: 'dimensions-values', text: `${group.property ? `${reason} · ` : ''}${groupCount(group)}` })), body);
+        h('span', { class: 'dimensions-values', text: `${group.property ? `${reason}, ` : ''}${groupCount(group)}` })), body);
     // Des milliers d'éléments : leurs lignes ne sont écrites qu'à l'ouverture du groupe.
     el.addEventListener('toggle', () => { if (el.open && !body.firstChild) this.fill(body, group); });
     return el;
@@ -460,15 +480,15 @@ export class DeliveryPanel {
     const elements = findings.map(this.elementOf).filter((i) => i !== undefined);
     const marks = [...new Set(findings.map((finding) => result.placeOf(finding).mark).filter(Boolean))];
     body.append(h('div', { class: 'tool-row' },
-      elements.length > 0 ? button(`Sélectionner (${integer.format(elements.length)})`, () => this.focus(elements)) : null,
-      marks.length > 0 ? button('Copier les numéros Revit', () => void navigator.clipboard.writeText(marks.join(';')).then(() => app.toast(`${plural(marks.length, 'numéro copié', 'numéros copiés')} : dans Revit, « Sélectionner par ID ».`), () => app.toast('Le navigateur refuse la copie.', true)), { title: 'Pour « Sélectionner par ID » dans Revit' }) : null));
+      elements.length > 0 ? button(elements.length > 1 ? `Choisir ces ${integer.format(elements.length)} éléments` : 'Choisir cet élément', () => this.focus(elements), { class: 'small' }) : null,
+      marks.length > 0 ? button('Copier les numéros Revit', () => void navigator.clipboard.writeText(marks.join(';')).then(() => app.toast(`${plural(marks.length, 'numéro copié', 'numéros copiés')} : dans Revit, « Sélectionner par ID ».`), () => app.toast('Le navigateur refuse la copie.', true)), { class: 'small', title: 'Pour « Sélectionner par ID » dans Revit' }) : null));
     const rows = h('ol', { class: 'dimensions-list' });
     for (const finding of findings.slice(0, MAX_ROWS)) {
       const detail = result.detail(finding), { mark, className, level } = result.placeOf(finding), element = this.elementOf(finding);
       const values = group.property
         ? [detail.sourceValue && `Maquette : ${detail.sourceValue}`, detail.exportValue && `IFC : ${detail.exportValue}`, group.status === 'unknown' ? '' : detail.note]
         : [className, level];
-      const content = [h('span', { class: 'dimensions-name', text: result.labelOf(finding) || result.keyOf(finding) }), h('span', { class: 'dimensions-values', text: [...values, mark && `n° ${mark}`].filter(Boolean).join(' · ') })];
+      const content = [h('span', { class: 'dimensions-name', text: result.labelOf(finding) || result.keyOf(finding) }), h('span', { class: 'dimensions-values', text: [...values, mark && `n° ${mark}`].filter(Boolean).join(', ') })];
       if (element === undefined) rows.append(h('li', {}, h('div', { class: 'dimensions-row', title: `Identifiant IFC ${result.keyOf(finding)}` }, ...content)));
       else {
         const row = h('button', { class: 'dimensions-row', attrs: { type: 'button' } }, ...content);
@@ -498,10 +518,10 @@ export class DeliveryPanel {
     const { inView, twins } = this.shown!;
     const elements = check.source.length > 0 ? check.source : check.export.map((i) => twins.get(i) ?? inView.get(i)).filter((i) => i !== undefined);
     return h('div', { class: `delivery-check ${check.level}` },
-      h('p', { class: 'dimensions-name', text: `${check.title} : ${CHECK_LEVELS[check.level].toLowerCase()}` }),
+      h('p', { class: 'dimensions-name', text: check.title }, check.level === 'attention' ? badge({ label: CHECK_LEVELS[check.level], tone: 'warning' }) : null),
       h('p', { class: 'dimensions-values', text: check.text }),
       check.lines.length > 0 ? h('details', { class: 'dimensions-values' }, h('summary', { text: 'Détail' }), h('ul', {}, ...check.lines.slice(0, MAX_ROWS).map((text) => h('li', { text })))) : null,
-      elements.length > 0 && check.level !== 'ok' ? h('div', { class: 'tool-row' }, button(`Sélectionner (${integer.format(elements.length)})`, () => this.focus(elements))) : null);
+      elements.length > 0 && check.level !== 'ok' ? button(elements.length > 1 ? `Choisir ces ${integer.format(elements.length)} éléments` : 'Choisir cet élément', () => this.focus(elements), { class: 'small' }) : null);
   }
 
   // --- Sorties -------------------------------------------------------------------------------------------------------------------
@@ -570,7 +590,7 @@ export class DeliveryPanel {
   }
 
   /** Une observation par élément, avec ses valeurs à reprendre et ce qu'il y a à faire. */
-  private observations(): void {
+  private async observations(): Promise<void> {
     const { app } = this, { result, questions } = this.shown!;
     const byElement = new Map<number, string[]>();
     for (const { id, groups } of questions) {
@@ -586,7 +606,7 @@ export class DeliveryPanel {
         byElement.set(element, lines);
       }
     }
-    if (byElement.size > 200 && !window.confirm(`Créer ${integer.format(byElement.size)} observations ?`)) return;
+    if (byElement.size > 200 && !await confirm({ title: `Créer ${integer.format(byElement.size)} observations ?`, text: 'Une par élément à reprendre. Vous les retrouverez dans « Observations ».', action: 'Créer' })) return;
     const author = authorName() || 'Viewer BIM', now = new Date();
     const { lists, settings } = app.observations;
     const list = [...byElement].map(([element, lines]) => {
@@ -599,6 +619,6 @@ export class DeliveryPanel {
     });
     const { book, added } = addObservations(app.observations, list);
     app.setObservations(book);
-    app.toast(added > 0 ? `${plural(added, 'observation créée', 'observations créées')} : groupe « Chantier », outil « Observations ».` : 'Ces éléments ont déjà leurs observations.');
+    app.toast(added > 0 ? `${plural(added, 'observation créée', 'observations créées')} : ouvrez « Observations » pour les suivre.` : 'Ces éléments ont déjà leurs observations.');
   }
 }

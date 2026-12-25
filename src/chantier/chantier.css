@@ -1,64 +1,250 @@
-/* Page « Suivi de chantier » : ce qui s'ajoute à la feuille du viewer (mêmes jetons). Une colonne, faite pour un téléphone ;
-   plus large sur un ordinateur. L'en-tête est celui des trois pages (ui/header.ts). */
+/* Page « Suivi de chantier » : ce qui s'ajoute à la feuille commune (mêmes jetons). Une page qui défile, et la fiche d'une
+   observation : à côté sur un ordinateur, par-dessus en dessous de 1080 px, plein écran sur un téléphone (720 px). Sur un
+   téléphone, l'action principale reste au bas de l'écran, sous le pouce. L'en-tête est celui des trois pages (ui/header.ts). */
 
-html, body { height: auto; min-height: 100%; overflow: auto; }
-/* Des contrôles plus hauts que dans le viewer : on s'en sert debout. */
-.ch-column { --control: var(--control-l); --size-field: var(--size-l); max-width: 784px; margin: 0 auto; padding: 0 var(--space-3) calc(var(--space-8) + env(safe-area-inset-bottom)); font-size: var(--size-l); }
+html, body { height: auto; min-height: 100%; overflow: visible; }
+.ch-app { --fiche: clamp(400px, 36vw, 520px); }
 .ch-app > .topbar { position: sticky; top: 0; }
+/* Sur le fond de la page, un bouton gris doit rester visible. */
+.ch-page { --fill: color-mix(in srgb, var(--fill-strong) 60%, var(--bg)); max-width: calc(1180px + 2 * clamp(16px, 4vw, 56px)); margin: 0 auto; padding: var(--space-4) clamp(16px, 4vw, 56px) var(--space-8); }
+.ch-page h1, .ch-page h2, .ch-page h3, .ch-page p, .ch-sheet :is(h2, h3, p) { margin: 0; }
+.ch-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+.ch-hint, .ch-foot, .ch-legend { color: var(--muted); }
+.ch-text { overflow-wrap: anywhere; white-space: pre-line; }
 
+/* D'où l'on vient, et où en est l'envoi. */
+.ch-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-4); min-height: var(--control); }
+.ch-back { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--control); margin-left: -10px; padding: 0 10px; border-radius: var(--radius); color: var(--muted); font-weight: 550; text-decoration: none; }
+.ch-back:hover { background: var(--fill); color: var(--text); }
+.ch-back svg { width: 18px; height: 18px; }
+.ch-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); margin-left: auto; }
+.ch-status .badge { color: var(--muted); font-weight: 500; }
+.ch-status a { display: inline-flex; align-items: center; min-height: var(--control); font-size: var(--size-s); font-weight: 600; }
+.ch-alerts { display: grid; gap: var(--space-2); }
+.ch-alerts:not(:empty) { margin: var(--space-2) 0 var(--space-4); }
+
+/* Le titre et ses actions. */
+.ch-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-2); }
+.ch-top h1 { flex: 1 1 240px; min-width: 0; font-size: var(--size-xxl); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.ch-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ch-narrow { display: grid; gap: var(--space-5); width: 100%; max-width: 720px; }
+.ch-narrow > .segmented { justify-self: start; }
+.ch-legal p { max-width: 68ch; }
+.ch-foot { font-size: var(--size-s); }
+.ch-foot a { display: inline-flex; align-items: center; min-height: var(--control); }
+
+/* Une carte de réglages ou de compte. */
+.ch-card { display: grid; gap: var(--space-4); margin: 0; padding: var(--space-5) var(--space-6) var(--space-6); border: 1px solid var(--border); border-radius: 14px; background: var(--panel); }
+.ch-card h2 { font-size: var(--size-xl); }
+.ch-card h2 + .ch-hint { margin-top: calc(-1 * var(--space-3)); }
+.ch-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-4) var(--space-3); min-width: 0; }
+.ch-pair > .field > input { width: 100%; }
 .ch-me { display: flex; align-items: center; gap: var(--space-3); }
+.ch-me strong, .ch-me small { display: block; overflow-wrap: anywhere; }
+.ch-me small { color: var(--muted); font-size: var(--size-s); }
 
-.ch-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--panel); border: 1px solid var(--border); color: var(--muted); font-size: var(--size-m); }
-.ch-status.warning { color: var(--text); border-left: 3px solid var(--signal); }
-.ch-refused { color: var(--danger); }
-.ch-demo { display: inline-flex; align-items: center; gap: var(--space-1); }
+/* ------------------------------------------------------------- les listes
+   Une ligne par chose, son nom en gras. La liste des observations a des colonnes quand elle a la place ; sinon l'état reste à
+   droite du nom, et « à qui, pour quand » passe dessous. */
 
-.ch-main h1 { margin: var(--space-3) 0 var(--space-2); font-size: var(--size-xxl); }
-.ch-main h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--size-l); }
-.ch-head { margin-bottom: var(--space-2); }
-.ch-back { display: inline-flex; align-items: center; min-height: var(--control); text-decoration: none; }
+.ch-list { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); container: liste / inline-size; }
+.ch-item { display: flex; align-items: center; gap: var(--space-3); min-height: 64px; padding: var(--space-3) var(--space-4); color: var(--text); text-decoration: none; }
+.ch-list > * + .ch-item { border-top: 1px solid var(--border); }
+a.ch-item:hover:not([aria-current]) { background: var(--panel-alt); }
+a.ch-item:focus-visible { border-radius: 14px; outline-offset: -3px; }
+.ch-item[aria-current='true'] { background: var(--accent-soft); }
+.ch-item[aria-current='true'] strong { color: var(--accent); }
+.ch-item > svg { width: 24px; height: 24px; color: var(--muted); }
+.ch-item > svg:last-child { width: 18px; height: 18px; }
+.ch-what { flex: 1; min-width: 0; }
+.ch-what strong, .ch-what small { display: block; overflow-wrap: anywhere; }
+.ch-what strong { font-weight: 600; }
+.ch-what small { color: var(--muted); font-size: var(--size-s); }
+.ch-state::before { background: var(--c); }
+.ch-empty { border: 1px solid var(--border); border-radius: 14px; background: var(--panel); }
+.ch-empty .empty-state { padding: var(--space-6); }
 
-.ch-main button { font-size: inherit; }
-.ch-main :is(input:not([type='checkbox']), textarea) { width: 100%; }
+.ch-observations .ch-item { flex-wrap: wrap; align-items: flex-start; gap: var(--space-half) var(--space-3); }
+.ch-observations .ch-what { flex: 1 1 60%; }
+.ch-observations .ch-who { flex: 1 1 40%; min-width: 0; color: var(--muted); font-size: var(--size-s); overflow-wrap: anywhere; }
+.ch-observations .ch-when { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); color: var(--muted); font-size: var(--size-s); }
+.ch-observations .none, .ch-columns { display: none; }
+@container liste (min-width: 760px) {
+  .ch-observations :is(.ch-columns, .ch-item) { display: grid; grid-template-columns: minmax(0, 1fr) 120px minmax(120px, 200px) 150px; gap: var(--space-4); align-items: center; padding-inline: 18px; }
+  .ch-columns { min-height: 48px; color: var(--muted); font-size: var(--size-s); font-weight: 600; }
+  .ch-observations :is(.ch-who, .ch-when) { color: var(--text); font-size: inherit; }
+  .ch-observations .none { display: block; color: var(--muted); }
+}
 
-.ch-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.ch-row > input { flex: 1 1 180px; width: auto; }
-.ch-actions { margin: var(--space-3) 0; }
-.ch-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-2); margin: var(--space-2) 0; }
-.ch-check { display: inline-flex; align-items: center; gap: var(--space-2); }
-.ch-form { display: flex; flex-direction: column; gap: var(--space-3); max-width: 420px; }
-.ch-field { display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-2) 0; }
-.ch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0 var(--space-3); }
-.ch-hint { color: var(--muted); font-size: var(--size-m); }
-.ch-note { padding: var(--space-2) var(--space-3); border-left: 3px solid var(--accent); background: var(--accent-soft); }
-.ch-note.warning { border-left-color: var(--signal); background: var(--signal-soft); }
-.ch-main .empty-state { padding: var(--space-2) 0; }
-.ch-error { color: var(--danger); }
-.ch-foot { margin-top: var(--space-6); font-size: var(--size-m); }
+.ch-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.ch-tools input { flex: 1 1 170px; }
+.ch-tools .tab-count { margin-left: -2px; font-weight: 400; }
+.ch-tools .menu-trigger[aria-expanded='true'] svg { rotate: 180deg; }
+.ch-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-3); }
+.ch-results { display: grid; gap: var(--space-2); min-width: 0; }
+.ch-count { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--control-s); color: var(--muted); }
+.ch-count button { color: var(--text); }
 
-.ch-card { display: flex; flex-direction: column; gap: var(--space-half); padding: var(--space-3) var(--space-3); margin: var(--space-2) 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--text); text-decoration: none; }
-a.ch-card:hover { border-color: var(--muted); }
-.ch-dot { display: inline-block; width: 10px; height: 10px; margin-right: var(--space-2); border-radius: var(--round); }
-.ch-plan-card a { display: flex; align-items: center; gap: var(--space-3); color: var(--text); text-decoration: none; }
-.ch-thumb { width: 72px; height: 54px; object-fit: contain; background: #fff; border: 1px solid var(--border); }
+.ch-member select { flex: 0 1 180px; }
+.ch-role { color: var(--muted); }
+.ch-roles { display: grid; gap: var(--space-half) var(--space-4); margin: 0; padding: var(--space-2) 0 0; }
+.ch-roles dt { font-weight: 600; }
+.ch-roles dd { margin: 0 0 var(--space-2); color: var(--muted); }
 
-.ch-photos { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }
-.ch-photo-box { position: relative; }
-.ch-photo { display: block; width: 120px; height: 90px; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--border); }
-.ch-missing { display: grid; place-items: center; padding: var(--space-2); color: var(--muted); font-size: var(--size-s); text-align: center; }
-.ch-main .ch-remove { position: absolute; top: 2px; right: 2px; min-height: var(--control); height: var(--control); padding: 0 var(--space-2); }
-.ch-history { padding-left: var(--space-4); }
-.ch-history li { margin: var(--space-1) 0; }
+/* Un volet : son nom, et ce qu'il contient en gris. */
+.ch-fold > summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control); border-radius: var(--radius); font-weight: 600; list-style: none; cursor: pointer; }
+.ch-fold > summary::-webkit-details-marker { display: none; }
+.ch-fold > summary > svg { width: 16px; height: 16px; color: var(--muted); rotate: -90deg; }
+.ch-fold[open] > summary > svg { rotate: 0deg; }
+.ch-fold > summary > small { overflow: hidden; flex: 1; min-width: 0; color: var(--muted); font-size: var(--size-s); font-weight: 400; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.ch-fold[open] > summary > small { visibility: hidden; }
+.ch-fold-body { padding-top: var(--space-3); }
 
-.ch-plan { overflow: auto; max-height: 75vh; border: 1px solid var(--border); background: #fff; touch-action: pan-x pan-y pinch-zoom; }
-.ch-plan.placing { outline: 2px solid var(--accent); cursor: crosshair; }
-.ch-board { position: relative; min-width: 100%; }
+/* --------------------------------------------------------------- la fiche */
+
+.ch-sheet { position: fixed; z-index: 15; top: calc(var(--header) + env(safe-area-inset-top)); right: 0; bottom: 0; display: flex; flex-direction: column; width: var(--fiche); border-left: 1px solid var(--border); background: var(--panel); }
+.ch-scrim { display: none; }
+.ch-app:has(> .ch-sheet:not([hidden])) > .ch-body { padding-right: var(--fiche); }
+.ch-sheet-head { display: flex; flex: none; align-items: flex-start; gap: var(--space-half); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5); }
+.ch-sheet-name { flex: 1; min-width: 0; padding-top: 6px; }
+.ch-sheet-title { font-size: var(--size-xl); overflow-wrap: anywhere; outline: none; }
+.ch-sheet-name .ch-hint { margin-top: var(--space-half); font-size: var(--size-s); }
+.ch-sheet-body { display: flex; flex: 1; flex-direction: column; gap: var(--space-5); min-height: 0; padding: var(--space-2) var(--space-5) var(--space-8); overflow-y: auto; overscroll-behavior: contain; }
+.ch-sheet-body > * { flex: none; }
+.ch-sheet-foot { flex: none; padding: var(--space-3) var(--space-5) max(var(--space-3), env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
+.ch-sheet h3 { font-size: var(--size-l); }
+.ch-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.ch-block > .badge { justify-self: start; }
+.ch-resume { color: var(--muted); }
+.ch-resume button { color: var(--text); }
+/* La pastille de l'état, dans son champ. */
+.ch-state-field { position: relative; }
+.ch-state-field select { padding-left: 34px; font-weight: 600; }
+.ch-state-field::after { content: ''; position: absolute; bottom: calc(var(--control) / 2 - 5px); left: 14px; width: 10px; height: 10px; border-radius: 50%; background: var(--c); pointer-events: none; }
+.ch-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px var(--space-4); margin: 0; }
+.ch-facts dt { color: var(--muted); }
+.ch-facts dd { margin: 0; overflow-wrap: anywhere; text-align: right; }
+
+/* Au doigt, deux grandes touches côte à côte. */
+.ch-shoot { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-2); }
+.ch-shoot button { flex-direction: column; gap: 6px; min-height: 84px; padding: var(--space-2); }
+.ch-shoot svg { width: 26px; height: 26px; }
+.ch-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--space-2); }
+.ch-photo { display: block; width: 100%; height: auto; min-height: 0; aspect-ratio: 4 / 3; padding: 0; overflow: hidden; border-radius: var(--radius); background: var(--fill); }
+.ch-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ch-missing { display: grid; place-items: center; padding: var(--space-2); color: var(--muted); font-size: var(--size-xs); text-align: center; }
+.ch-large { display: grid; place-items: center; min-height: 200px; border-radius: var(--radius); background: var(--panel-alt); overflow: hidden; }
+.ch-large img { display: block; max-width: 100%; max-height: 60dvh; }
+
+.ch-mini { display: inline-grid; gap: var(--space-2); justify-self: start; width: min(260px, 100%); font-weight: 600; text-decoration: none; }
+.ch-mini > span:last-child { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.ch-mini-plan { position: relative; display: block; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
+.ch-mini-plan img { display: block; width: 100%; height: auto; }
+.ch-dot { position: absolute; width: 16px; height: 16px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); translate: -50% -50%; }
+
+.ch-comments { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.ch-comments li { display: flex; gap: 10px; min-width: 0; }
+.ch-comments li > div { min-width: 0; }
+.ch-comments time { color: var(--muted); font-size: var(--size-s); }
+.ch-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+.ch-comments .ch-change { display: block; color: var(--muted); font-size: var(--size-s); }
+
+/* --------------------------------------------------------------- les plans */
+
+.ch-plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: var(--space-4); }
+.ch-plan-card { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); }
+.ch-plan-card > a { display: block; color: var(--text); text-decoration: none; }
+.ch-plan-card > a:hover { background: var(--panel-alt); }
+.ch-plan-card > a:focus-visible { border-radius: 14px; outline-offset: -3px; }
+.ch-plan-card .ch-what { display: block; padding: var(--space-3) 60px var(--space-3) var(--space-4); }
+.ch-plan-card > .menu-wrap { position: absolute; right: var(--space-2); bottom: 14px; }
+.ch-thumb { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; border-bottom: 1px solid var(--border); background: #fff; color: #5a5e57; overflow: hidden; }
+.ch-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; padding: var(--space-2); object-fit: contain; }
+.ch-thumb svg { width: 40px; height: 40px; }
+
+.ch-plan-box { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: #fff; }
+.ch-plan { --tall: max(300px, calc(100dvh - 300px)); max-height: var(--tall); overflow: auto; touch-action: pan-x pan-y pinch-zoom; }
+.ch-plan.placing { cursor: crosshair; }
+/* À sa taille de départ, le plan se voit en entier. */
+.ch-board { position: relative; width: calc(min(100%, var(--tall) * var(--ratio)) * var(--zoom)); margin: 0 auto; }
 .ch-board img { display: block; width: 100%; height: auto; user-select: none; }
-.ch-pin { position: absolute; display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 var(--space-1); transform: translate(-50%, -50%); border: 2px solid #fff; border-radius: var(--round); color: #fff; font-size: var(--size-s); font-weight: 700; text-decoration: none; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); }
+.ch-pin { position: absolute; display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 var(--space-1); border: 2px solid #fff; border-radius: var(--round); background: var(--c); box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); font-size: var(--size-xs); font-weight: 700; line-height: 1; text-decoration: none; translate: -50% -50%; }
+/* Un doigt ganté : la zone est plus grande que le repère. */
+.ch-pin::after { content: ''; position: absolute; inset: -10px; }
+.ch-pin[aria-current='true'] { z-index: 1; outline: 3px solid #c03e09; outline-offset: 2px; }
+/* La fiche d'une nouvelle observation est ouverte : son bouton n'a plus d'effet. */
+.noting .ch-primary { display: none; }
+.placing .ch-pin { opacity: 0.6; pointer-events: none; }
+.ch-placing { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4); background: var(--primary); color: var(--primary-text); font-weight: 550; }
+.ch-placing button { flex: none; background: none; color: inherit; }
+.ch-placing button:hover:not(:disabled) { background: color-mix(in srgb, var(--primary-text) 18%, transparent); }
+.ch-plan-foot { display: flex; align-items: flex-start; gap: var(--space-2); }
+.ch-zoom { flex: none; width: 48px; padding: 0; font-size: 22px; font-weight: 500; }
+.ch-legend { display: flex; flex: 1; align-self: center; flex-wrap: wrap; gap: var(--space-1) var(--space-5); }
 
-.ch-toast { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: min(92vw, 640px); }
+.ch-toast { position: fixed; z-index: 45; bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; width: max-content; max-width: min(92vw, 560px); translate: -50%; }
 
+/* --------------------------------- fenêtre étroite : la fiche par-dessus */
 
-/* Les listes du projet et le projet lui-même, repliés sous les membres. */
-.ch-column details { margin-top: var(--space-4); }
-.ch-column summary { display: list-item; min-height: var(--control); align-content: center; cursor: pointer; font-weight: 500; }
+@media (max-width: 1080px) {
+  .ch-app { --fiche: min(520px, 88vw); }
+  .ch-app:has(> .ch-sheet:not([hidden])) > .ch-body { padding-right: 0; }
+  .ch-sheet { z-index: 31; top: 0; border: 0; box-shadow: var(--shadow); }
+  .ch-scrim { position: fixed; z-index: 30; inset: 0; display: block; background: var(--scrim); }
+  html:has(.ch-sheet:not([hidden])) { overflow: hidden; }
+}
+
+/* Le titre et l'action principale tiennent sur une ligne : le rapport passe dans « Plus ». */
+@media (max-width: 860px) {
+  .ch-wide-only { display: none; }
+}
+@media (max-width: 1340px) {
+  .ch-app:has(> .ch-sheet:not([hidden])) .ch-wide-only { display: none; }
+}
+
+@media (max-width: 720px) {
+  .ch-page { padding-top: var(--space-2); padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .ch-main { gap: var(--space-4); }
+  .ch-top { flex-wrap: nowrap; }
+  .ch-top h1 { flex: 1; font-size: 24px; }
+  /* Sous le pouce, quelle que soit la longueur de la liste. */
+  .ch-primary { position: fixed; z-index: 14; right: 0; bottom: 0; left: 0; padding: var(--space-3) var(--space-4) max(var(--space-3), env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--panel); }
+  .ch-primary > * { width: 100%; min-height: 52px; }
+  .ch-tools .segmented { width: 100%; }
+  .ch-tools .segmented button { flex: 1 1 auto; padding: 0 var(--space-1); }
+  .ch-card { padding: var(--space-4); }
+  /* Le nom d'abord, sur toute la largeur ; le rôle dessous. */
+  .ch-member { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+  .ch-member select, .ch-member .ch-role { grid-area: 2 / 2 / auto / -1; width: 100%; }
+  .ch-member .menu-wrap { grid-area: 1 / 3; }
+  .ch-pair:has(> .field > input[type='date']) { grid-template-columns: minmax(0, 1.3fr) minmax(148px, 1fr); }
+  .ch-sheet { width: 100%; }
+  .ch-sheet-foot { padding-inline: var(--space-4); }
+  .ch-sheet-foot > * { min-height: 52px; }
+  .ch-sheet-head { padding-left: var(--space-4); border-bottom: 1px solid var(--border); }
+  .ch-sheet-body { padding: var(--space-4) var(--space-4) var(--space-8); }
+  .ch-toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
+  /* Précédente et Suivante côte à côte, sous le pouce ; retirer une photo, à part. */
+  .dialog:has(.ch-large) .dialog-foot .danger { flex-basis: 100%; order: 1; }
+  .ch-plan { --tall: max(260px, calc(100dvh - 330px)); }
+}
+
+/* --------------------------------------------------------- le mouvement */
+
+@media (prefers-reduced-motion: no-preference) {
+  .ch-sheet { transition: opacity var(--out), translate var(--out), display 0.15s allow-discrete; }
+  .ch-scrim { transition: opacity var(--out), display 0.15s allow-discrete; }
+  .ch-sheet[hidden] { opacity: 0; translate: 40px 0; }
+  .ch-scrim[hidden] { opacity: 0; }
+  .ch-sheet:not([hidden]), .ch-scrim:not([hidden]) { transition-duration: 0.2s; transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @starting-style {
+    .ch-sheet:not([hidden]) { opacity: 0; translate: 40px 0; }
+    .ch-scrim:not([hidden]) { opacity: 0; }
+  }
+  .ch-fold > summary > svg { transition: rotate var(--in); }
+}
+/* Par-dessus la page, elle entre d'un bloc : en fondu, les deux textes se mêleraient. */
+@media (max-width: 1080px) and (prefers-reduced-motion: no-preference) {
+  .ch-sheet[hidden] { opacity: 1; translate: 100% 0; }
+  @starting-style { .ch-sheet:not([hidden]) { opacity: 1; translate: 100% 0; } }
+}

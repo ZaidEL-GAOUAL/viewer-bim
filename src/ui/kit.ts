@@ -152,6 +152,7 @@ export function segmented<V extends string>({ label, options, value, onChange }:
 
 export interface MenuItem {
   label: string;
+  icon?: IconName;
   summary?: string;
   /** L'action, ou l'adresse à ouvrir. */
   run?(): void;
@@ -172,14 +173,16 @@ export interface MenuOptions {
   items: readonly MenuEntry[] | (() => readonly MenuEntry[]);
   look?: 'button' | 'quiet' | 'icon';
   icon?: IconName;
+  /** Sans chevron : un outil dans une barre d'icônes. */
+  bare?: boolean;
 }
 /** Le bouton et sa liste ; `trigger` est le bouton, pour le désactiver ou le renommer. */
 export type Menu = HTMLElement & { readonly trigger: HTMLButtonElement };
 
 /** Un bouton qui ouvre une courte liste d'actions. Flèches, Début, Fin et Échap au clavier ; un clic ailleurs la referme. */
-export function menu({ label, title = label, items, look = 'button', icon: glyph }: MenuOptions): Menu {
-  const trigger = h('button', { class: look === 'icon' ? 'icon-button quiet' : `menu-trigger${look === 'quiet' ? ' quiet' : ''}`, title, attrs: { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' } },
-    look === 'icon' ? icon(glyph ?? 'more') : null, look !== 'icon' && glyph ? icon(glyph) : null, look !== 'icon' ? h('span', { class: 'menu-label', text: label }) : null, look !== 'icon' ? icon('chevron') : null);
+export function menu({ label, title = label, items, look = 'button', icon: glyph, bare = false }: MenuOptions): Menu {
+  const trigger = h('button', { class: look === 'icon' ? 'icon-button' : `${bare ? '' : 'menu-trigger'}${look === 'quiet' ? ' quiet' : ''}`.trim(), title, attrs: { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' } },
+    look === 'icon' ? icon(glyph ?? 'more') : null, look !== 'icon' && glyph ? icon(glyph) : null, look !== 'icon' ? h('span', { class: 'menu-label', text: label }) : null, look !== 'icon' && !bare ? icon('chevron') : null);
   if (look === 'icon') trigger.setAttribute('aria-label', label);
   // `popover` met la liste au-dessus de tout, sans être coupée par une barre ou un tableau qui défile.
   const list = h('div', { class: 'menu-list', attrs: { role: 'menu', 'aria-label': label, popover: 'manual', hidden: '' } });
@@ -212,7 +215,7 @@ export function menu({ label, title = label, items, look = 'button', icon: glyph
         ...(item.checked === undefined ? {} : { 'aria-checked': String(item.checked) }),
         ...(item.href ? { href: item.href } : { type: 'button' }), ...(item.disabled ? { 'aria-disabled': 'true' } : {}),
       },
-    }, h('span', { class: 'dock-row-name', text: item.label }), item.summary ? h('span', { class: 'dock-row-summary', text: item.summary }) : null);
+    }, item.icon ? icon(item.icon) : null, h('span', { class: 'dock-row-name', text: item.label }), item.summary ? h('span', { class: 'dock-row-summary', text: item.summary }) : null);
     row.addEventListener('click', (event) => {
       if (item.disabled) return event.preventDefault();
       if (!item.stay) close(!item.href);
@@ -229,7 +232,7 @@ export function menu({ label, title = label, items, look = 'button', icon: glyph
   const place = () => {
     const at = trigger.getBoundingClientRect(), { innerWidth: width, innerHeight: height } = window, gap = 4, edge = 8;
     const below = height - at.bottom - gap - edge, above = at.top - gap - edge;
-    const up = below < Math.min(list.scrollHeight, 240) && above > below;
+    const up = below < list.scrollHeight && above > below;
     list.style.maxHeight = `${Math.max(96, up ? above : below)}px`;
     const left = at.left + at.width / 2 > width / 2 ? at.right - list.offsetWidth : at.left;
     list.style.left = `${Math.max(edge, Math.min(left, width - edge - list.offsetWidth))}px`;
@@ -415,7 +418,8 @@ export function dialog({ title, text, body = [], actions = [], size = 'm', closa
     return element;
   });
   const content = h('div', { class: 'dialog-body' }, text ? h('p', { class: 'dialog-text', text }) : null, ...body, problem);
-  const form = h('form', { class: 'dialog-form' }, h('header', { class: 'dialog-head' }, heading, closable ? cross : null), content,
+  // `novalidate` : nos messages, en français et sous le champ, et non la bulle du navigateur.
+  const form = h('form', { class: 'dialog-form', attrs: { novalidate: '' } }, h('header', { class: 'dialog-head' }, heading, closable ? cross : null), content,
     buttons.length > 0 ? h('footer', { class: 'dialog-foot' }, ...buttons) : null);
   const el = h('dialog', { class: `dialog dialog-${size}`, attrs: { 'aria-labelledby': heading.id } }, form);
   const run = async (action: DialogAction, element: HTMLButtonElement) => {

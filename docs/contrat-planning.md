@@ -8,8 +8,9 @@ de l’USD et du JSON de propriétés : modifier ses dates ne nécessite pas de 
 
 Ouvrir **Planning 4D**, en bas du viewer, puis **Importer un planning…**. Le lecteur propose
 lecture/pause, retour au début, date, curseur et vitesse en jours par seconde. Cliquer une tâche
-met la lecture en pause, rejoint son début et sélectionne ses objets. **Planning JSON ↓**
-exporte le planning courant, ou un modèle de fichier lorsqu’aucun planning n’est chargé.
+met la lecture en pause, rejoint son début et sélectionne ses objets. Le menu ⋯ du planning
+l’enregistre dans un fichier (« Enregistrer le planning ») ; sans planning, « Enregistrer un modèle de fichier »
+donne un exemple à remplir.
 Le petit bâtiment de démonstration possède aussi un **Planning d’exemple**, aux dates fictives
 du 5 janvier au 16 juin 2026 : six lots, 42 regroupements et une tâche pour chacun des 220 objets.
 Les lots se chevauchent et se décomposent par niveau, poste et objet : plateforme RDC, gros œuvre,

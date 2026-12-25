@@ -7,7 +7,7 @@
   <meta name="description" content="Ouvrez une maquette Revit ou IFC dans le navigateur, sans installation. Voyez les propriétés absentes de la maquette ou perdues à l’export IFC, et sortez un rapport daté à joindre à votre livraison.">
   <link rel="canonical" href="{{env "SITE_URL"}}/">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#2647c8">
+  <meta name="theme-color" content="#1b1d1a">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="fr_FR">
   <meta property="og:site_name" content="Viewer BIM">
@@ -19,7 +19,7 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/images/icone.svg" type="image/svg+xml">
-  <link rel="preload" href="/polices/barlow-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/polices/public-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
   <script type="application/ld+json">
   {
@@ -77,8 +77,8 @@
         <p class="note">Rien à installer. Pas de compte pour ouvrir un fichier. Il reste sur votre poste tant que vous ne l’enregistrez pas dans un projet.</p>
       </div>
 
-      <figure class="planche">
-        <div class="planche-table" role="region" aria-label="Exemple de contrôle" tabindex="0">
+      <figure class="exemple">
+        <div class="exemple-table" role="region" aria-label="Exemple de contrôle" tabindex="0">
           <table>
             <thead><tr><th scope="col">Valeur demandée</th><th scope="col">Dans Revit</th><th scope="col">Dans l’IFC</th><th scope="col">Résultat</th></tr></thead>
             <tbody>
@@ -90,7 +90,6 @@
             </tbody>
           </table>
         </div>
-        <figcaption class="cartouche"><span>Exemple de lecture</span><span>Contrôle avant livraison</span><span>Revit et IFC</span></figcaption>
       </figure>
     </section>
 
@@ -132,7 +131,7 @@
 
     <section id="metiers" class="bloc">
       <h2>Chacun voit d’abord ses outils</h2>
-      <p class="intro">Choisissez votre métier : les outils utiles passent devant, les autres restent à un clic.</p>
+      <p class="intro">L’administrateur de l’entreprise donne à chacun un profil : ses outils sont dans la barre, les autres à un clic ou fermés. Des profils sont prêts pour ces métiers.</p>
       <dl class="metiers">
         <div><dt>BIM manager, coordinateur</dt><dd>Contrôle des livraisons, exigences IDS, conflits, comparaison de versions.</dd></div>
         <div><dt>Architecte</dt><dd>Relecture de la maquette, étude de site, impression à l’échelle, contrôle avant envoi.</dd></div>
@@ -150,7 +149,7 @@
         <ul class="liste">
           <li><strong>Projets et versions.</strong> Les maquettes et documents rangés par projet. Enregistrer le même nom ajoute une version.</li>
           <li><strong>Accès par personne ou par équipe.</strong> Administrateur, éditeur ou invité, projet par projet, y compris pour vos partenaires.</li>
-          <li><strong>Outils au choix.</strong> L’entreprise active ou masque les outils, pour tous ou pour un projet.</li>
+          <li><strong>Outils au choix.</strong> L’entreprise active ou masque les outils, pour tous, pour un projet, ou par personne avec un profil.</li>
           <li><strong>Consommation visible.</strong> Espace utilisé et assistant IA, par personne et par projet, avec des limites.</li>
         </ul>
         <div class="encadre">

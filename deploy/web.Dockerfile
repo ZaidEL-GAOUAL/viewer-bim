@@ -14,4 +14,4 @@ FROM caddy:2-alpine
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY landing /site/accueil
 COPY --from=construction /viewer/dist /site/app
-COPY --from=construction /viewer/node_modules/@fontsource/barlow/files/barlow-latin-400-normal.woff2 /viewer/node_modules/@fontsource/barlow/files/barlow-latin-500-normal.woff2 /viewer/node_modules/@fontsource/barlow/files/barlow-latin-600-normal.woff2 /viewer/node_modules/@fontsource/barlow-semi-condensed/files/barlow-semi-condensed-latin-500-normal.woff2 /site/accueil/polices/
+COPY --from=construction /viewer/node_modules/@fontsource-variable/public-sans/files/public-sans-latin-wght-normal.woff2 /site/accueil/polices/

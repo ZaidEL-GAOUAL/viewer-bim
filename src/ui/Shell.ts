@@ -1,32 +1,32 @@
-// L'ossature de l'interface : un rail de groupes à gauche et, à côté, un panneau où s'ouvre un groupe à la fois. Un groupe
-// montre soit son contenu (arborescence, assistant…), soit la liste de ses outils ; un outil s'ouvre à la place de la liste,
-// avec un retour. Les cartes d'outils (`section.card`, que leur propre `toggle` affiche ou masque) sont logées ici : plus rien
-// ne flotte sur la maquette. Une carte qui s'ouvre d'ailleurs (raccourci, bouton de la vue) amène son groupe devant.
+// L'ossature de la page Maquette : une barre d'outils, un bouton par outil, et à côté un panneau où s'ouvre un outil à la fois.
+// Une entrée montre son contenu (arborescence, assistant…), sa carte (`main`), et au besoin des lignes qui ouvrent un outil voisin à
+// la même place, avec un retour. Une carte qui s'ouvre d'ailleurs (raccourci, bouton de la vue) amène son entrée devant.
 //
-// Chaque groupe et chaque outil peut dépendre d'un module (`setModules`) : fermé par l'entreprise, il est absent ; seulement
-// hors du métier choisi, il se range derrière « Plus d'outils », au bout du rail, d'où il s'ouvre comme d'habitude.
+// La barre commence par l'essentiel du profil (platform/modules.ts). « Plus d'outils » ne liste que ce qui n'y est pas : on ouvre un
+// outil d'un clic, on l'ajoute avec l'épingle. Tant que cette liste est ouverte, une croix sur chaque bouton de la barre l'en retire.
+// Fermer le panneau (croix) ferme l'outil et ses couleurs ; recliquer son bouton ne fait que replier le panneau.
 
-import { MODULES, type ModuleId } from '../platform/modules.ts';
+import { FIXED, type ModuleId } from '../platform/modules.ts';
 import { button, h } from './dom.ts';
 import { icon, iconButton, type IconName } from './icons.ts';
-import { planGroup, type GroupPlan, type ModuleSets } from './modules.ts';
+import type { ModuleSets } from './modules.ts';
+import { panelGrip } from './panelSize.ts';
 
 export interface ShellTool {
   label: string;
   summary: string;
-  /** Le module dont l'outil dépend ; absent, celui de son groupe. */
+  /** Le module dont l'outil dépend, s'il n'est pas celui de son entrée. */
   module?: ModuleId;
-  /** La carte de l'outil, s'il en a une : la liste du groupe s'efface quand elle s'ouvre. */
+  icon?: IconName;
+  /** La carte de l'outil : le panneau la montre quand elle s'ouvre. Absente, l'outil est une simple action. */
   el?: HTMLElement;
-  /** Ouvre l'outil, ou lance l'action. */
   open(): void;
-  /** Ferme la carte ; absent : la carte est simplement masquée. */
   close?(): void;
-  /** Outil sans carte actuellement en service (une mesure en cours) : sa ligne est marquée. */
-  active?(): boolean;
+  /** Un mode de la vue (la carte du monde) : ouvrir un autre outil ne le quitte pas. */
+  stays?: true;
 }
 
-/** Une carte d'outil que le rail ouvre et ferme (la plupart des panneaux du viewer). */
+/** Une carte qui s'ouvre et se ferme par son propre `toggle` (la plupart des panneaux). */
 export interface MenuCard {
   label: string;
   summary: string;
@@ -34,316 +34,273 @@ export interface MenuCard {
   toggle(open?: boolean): boolean;
 }
 
-export interface ShellGroup {
+export interface ShellEntry {
   id: string;
-  /** Nom court, sous l'icône du rail. */
+  /** Ce dont l'entrée dépend : elle existe dès que l'un d'eux est ouvert, et entre dans la barre avec eux. */
+  modules: readonly ModuleId[];
+  /** Le titre du panneau, et le nom court sous l'icône de la barre. */
   label: string;
-  /** Titre du panneau, s'il est plus long que le nom du rail. */
-  title?: string;
+  short: string;
   icon: IconName;
-  /** Le module du contenu, et des outils qui n'en nomment pas un autre ; absent, toujours montré. */
-  module?: ModuleId;
-  /** Une phrase sous le titre : ce qu'on fait ici. */
-  intro?: string;
-  /** Contenu toujours présent dans le groupe (arborescence, assistant, liste d'exports). */
+  summary: string;
   content?: HTMLElement[];
+  main?: ShellTool;
   tools?: ShellTool[];
-  /** Sections sous la liste et sous l'outil ouvert, qui restent quand un outil s'ouvre (les réglages du mode carte). */
-  footer?: HTMLElement[];
+  /** Ce qui vient sous les lignes. */
+  after?: HTMLElement[];
+  /** Sans maquette ouverte, l'entrée le dit au lieu de montrer des commandes sans effet. */
+  needsModel?: true;
+  /** L'outil se sert de la sélection : choisir un élément ne le remplace pas par la fiche. */
+  usesSelection?: true;
+  /** Ni dans la barre ni dans la liste : s'ouvre d'un bouton de la vue (coupes, cotes). */
+  aside?: true;
 }
 
-interface Page { group: ShellGroup; plan: GroupPlan; el: HTMLElement; intro: HTMLElement | null; list: HTMLElement | null; rows: HTMLButtonElement[]; railButton: HTMLButtonElement }
+interface Page { entry: ShellEntry; el: HTMLElement; list: HTMLElement | null; rows: HTMLButtonElement[]; item: HTMLElement; button: HTMLButtonElement }
 
-/** La page « Plus d'outils » : ce que le métier choisi ne montre pas d'emblée. */
 const MORE = 'plus';
+/** Sur un téléphone, la barre montre autant d'outils, puis « Plus d'outils ». */
+const NEAR = 4;
 
 export class Shell {
   readonly rail: HTMLElement;
   readonly dock: HTMLElement;
-  /** Le rail demande d'afficher (`true`) ou de replier le panneau. */
+  /** La barre demande d'afficher (`true`) ou de replier le panneau. */
   onDockVisible: (visible: boolean) => void = () => {};
-  /** « Garder dans la barre », sur un outil rangé derrière « Plus d'outils ». */
-  onKeep: (module: ModuleId) => void = () => {};
+  /** L'épingle ou la croix : mettre ces modules dans la barre, ou les en retirer. */
+  onKeep: (modules: readonly ModuleId[], keep: boolean) => void = () => {};
   private readonly title = h('h2', { class: 'dock-title' });
-  private readonly back: HTMLButtonElement;
+  private readonly back = iconButton('back', 'Revenir', () => this.goBack());
+  private readonly pin = iconButton('keep', '', () => this.togglePin());
   private readonly pages = new Map<string, Page>();
-  private readonly moreButton: HTMLButtonElement;
-  private readonly morePage: HTMLElement;
-  private readonly moreList = h('div', { class: 'more-list' });
-  private readonly moreRows = new Map<ShellTool, HTMLButtonElement>();
-  /** Le contenu d'un groupe rangé, ouvert depuis « Plus d'outils ». */
-  private unfolded = false;
+  private readonly more: { button: HTMLButtonElement; item: HTMLElement; page: HTMLElement; list: HTMLElement };
+  private sets: ModuleSets = { available: new Set(), bar: [] };
+  /** Les entrées de la barre, dans l'ordre. */
+  private bar: Page[] = [];
   private current = '';
   private visible = true;
 
-  constructor(groups: readonly ShellGroup[]) {
-    this.back = button('', () => this.goBack(), { class: 'dock-back', attrs: { hidden: '' } });
-    this.back.append(icon('back'));
+  constructor(entries: readonly ShellEntry[]) {
     const body = h('div', { class: 'dock-body' });
-    this.rail = h('nav', { class: 'rail', attrs: { 'aria-label': 'Outils' } });
-    for (const group of groups) {
-      const railButton = this.railButton(group.id, group.label, group.icon, group.intro ?? group.title ?? group.label);
-      const el = h('section', { class: 'dock-page', attrs: { 'aria-label': group.title ?? group.label, hidden: '' } });
-      const intro = group.intro ? h('p', { class: 'dock-intro', text: group.intro }) : null;
-      if (intro) el.append(intro);
-      for (const content of group.content ?? []) el.append(content);
-      const rows: HTMLButtonElement[] = [];
-      let list: HTMLElement | null = null;
-      if (group.tools?.length) {
-        list = h('div', { class: 'dock-list' });
-        for (const tool of group.tools) {
-          const row = this.toolRow(tool);
-          rows.push(row);
-          list.append(row);
-        }
-        el.append(list);
-        for (const tool of group.tools) {
-          if (!tool.el) continue;
-          el.append(tool.el);
-          // La carte s'ouvre ou se ferme d'elle-même (sa croix, un raccourci, un autre bouton) : le panneau suit.
-          new MutationObserver(() => this.onCard(group, tool)).observe(tool.el, { attributes: true, attributeFilter: ['hidden'] });
-        }
+    for (const entry of entries) {
+      const { item, button: control } = this.barItem(entry.id, entry.short, entry.icon, `${entry.label} : ${entry.summary}`);
+      const el = h('section', { class: 'dock-page', attrs: { 'aria-label': entry.label, hidden: '' } }, ...(entry.content ?? []), entry.main?.el);
+      const rows = (entry.tools ?? []).map((tool) => toolRow(tool.label, tool.summary, tool.icon, () => this.openRow(tool)));
+      entry.tools?.forEach((tool, i) => { if (tool.module) rows[i].dataset.module = tool.module; });
+      const list = rows.length > 0 ? h('div', { class: 'dock-list' }, ...rows) : null;
+      if (list) el.append(list);
+      for (const tool of [entry.main, ...(entry.tools ?? [])]) {
+        if (!tool?.el) continue;
+        if (tool !== entry.main) el.append(tool.el);
+        // La carte s'ouvre ou se ferme d'elle-même (un raccourci, un autre bouton) : le panneau suit.
+        new MutationObserver(() => this.onCard(entry.id, tool)).observe(tool.el, { attributes: true, attributeFilter: ['hidden'] });
       }
-      for (const section of group.footer ?? []) el.append(section);
+      if (entry.after) el.append(...entry.after);
+      if (entry.needsModel) el.append(h('p', { class: 'dock-needs', text: 'Ouvrez d’abord une maquette.' }));
       body.append(el);
-      this.pages.set(group.id, { group, plan: planGroup(group, EVERYTHING), el, intro, list, rows, railButton });
+      this.pages.set(entry.id, { entry, el, list, rows, item, button: control });
     }
-    this.moreButton = this.railButton(MORE, 'Plus d’outils', 'more', 'Les outils que votre métier ne montre pas d’emblée');
-    this.moreButton.hidden = true;
-    this.morePage = h('section', { class: 'dock-page', attrs: { 'aria-label': 'Plus d’outils', hidden: '' } },
-      h('p', { class: 'dock-intro', text: 'Ces outils ne font pas partie de votre métier, mais restent à votre disposition. L’épingle en garde un dans la barre.' }), this.moreList);
-    body.append(this.morePage);
-    const hide = iconButton('close', 'Fermer le panneau', () => this.setVisible(false));
-    hide.classList.add('quiet', 'dock-close');
-    this.dock = h('aside', { class: 'sidebar left dock' }, h('header', { class: 'dock-head' }, this.back, this.title, hide), body);
-    if (groups.length > 0) this.show(groups[0].id);
+    const list = h('div', { class: 'more-list' });
+    const page = h('section', { class: 'dock-page', attrs: { 'aria-label': 'Plus d’outils', hidden: '' } },
+      h('p', { class: 'dock-intro', text: 'Ouvrez un outil, ou ajoutez-le à votre barre avec l’épingle. Pour en retirer un, cliquez la croix sur son bouton.' }), list);
+    body.append(page);
+    this.more = { ...this.barItem(MORE, 'Plus d’outils', 'tools', 'Les outils qui ne sont pas dans votre barre'), page, list };
+    this.back.classList.add('dock-back');
+    this.back.hidden = true;
+    this.pin.classList.add('dock-pin');
+    this.rail = h('nav', { class: 'rail', attrs: { 'aria-label': 'Outils' } });
+    this.dock = h('aside', { class: 'sidebar left dock' }, panelGrip('left'),
+      h('header', { class: 'dock-head' }, this.back, this.title, this.pin, iconButton('close', 'Fermer', () => this.close())), body);
+    this.current = entries[0].id;
+    this.show(this.current);
   }
 
-  /** Amène ce groupe devant et affiche le panneau. */
+  /** Ce qu'on voit dans le panneau : l'entrée ouverte, ou `null` s'il est replié. */
+  get shown(): string | null { return this.visible ? this.current : null; }
+
+  get usesSelection(): boolean { return this.visible && this.pages.get(this.current)?.entry.usesSelection === true; }
+
+  /** Amène cette entrée devant, avec sa carte, et affiche le panneau. */
   open(id: string): void {
+    const page = this.pages.get(id);
     this.show(id);
+    if (page && !this.openTool(page)) page.entry.main?.open();
     this.setVisible(true);
   }
 
-  /** L'état du panneau, quand il change par ailleurs (bouton de repli, fenêtre étroite). */
+  /** Ouvre l'entrée ; déjà devant, la ferme. */
+  toggle(id: string): void {
+    if (this.shown === id) this.close();
+    else this.open(id);
+  }
+
+  /** Ferme le panneau et l'outil ouvert, dont les couleurs s'en vont. */
+  close(): void {
+    const page = this.pages.get(this.current), held = this.dock.contains(document.activeElement);
+    this.setVisible(false);
+    if (page) for (const tool of toolsOf(page.entry)) if (isOpen(tool)) shut(tool);
+    if (held) this.anchor()?.focus();
+  }
+
+  /** L'état du panneau, quand il change par ailleurs (fenêtre étroite). */
   setVisible(visible: boolean, notify = true): void {
     this.visible = visible;
-    this.syncRail();
+    this.sync();
     if (notify) this.onDockVisible(visible);
   }
 
-  /** Remet à jour les marques des outils sans carte (mesure en cours). */
-  refresh(): void {
-    for (const page of this.pages.values()) page.group.tools?.forEach((tool, i) => {
-      const active = String(tool.active?.() ?? false);
-      page.rows[i].setAttribute('aria-pressed', active);
-      this.moreRows.get(tool)?.setAttribute('aria-pressed', active);
-    });
-  }
-
-  /** Ce qui existe et ce qui est montré : l'absent disparaît (un outil ouvert se ferme), le reste passe derrière « Plus d'outils ». */
+  /** Ce qui existe et ce qui est dans la barre : l'absent disparaît, et un outil ouvert qui n'existe plus se ferme. */
   setModules(sets: ModuleSets): void {
-    let folded = 0;
-    for (const page of this.pages.values()) {
-      const { group } = page;
-      page.plan = planGroup(group, sets);
-      folded += [page.plan.content, ...page.plan.tools].filter((place) => place === 'folded').length;
-      page.railButton.hidden = !page.plan.onRail;
-      page.plan.tools.forEach((place, i) => {
-        const tool = group.tools![i];
-        page.rows[i].hidden = place !== 'shown';
-        if (place === 'off' && tool.el && !tool.el.hidden) this.close(tool);
-        else if (place === 'off' && tool.active?.()) tool.close?.();
-      });
-    }
-    this.moreButton.hidden = folded === 0;
-    this.fillMore();
+    this.sets = sets;
+    const pages = [...this.pages.values()], place = (page: Page) => Math.min(...page.entry.modules.map((id) => sets.bar.indexOf(id)).filter((at) => at >= 0));
+    this.bar = pages.filter((page) => !page.entry.aside && Number.isFinite(place(page))).sort((a, b) => place(a) - place(b));
+    this.rail.replaceChildren(...this.bar.map((page) => page.item), h('hr', { class: 'rail-line' }), this.more.item);
+    for (const page of pages) for (const tool of toolsOf(page.entry)) if (isOpen(tool) && !this.exists(page.entry, tool)) shut(tool);
     const page = this.pages.get(this.current);
-    const first = [...this.pages.values()].find((item) => item.plan.onRail);
-    const lost = page ? !page.plan.onRail && !this.openTool(page) && !(this.unfolded && page.plan.content === 'folded') : folded === 0;
-    if (lost && first) this.show(first.group.id);
-    else this.syncPage();
-    this.syncRail();
+    if (page && !this.exists(page.entry)) this.show(this.bar[0].entry.id);
+    else if (this.current === MORE) this.fillMore();
+    this.sync();
   }
 
-  private railButton(id: string, label: string, name: IconName, title: string): HTMLButtonElement {
+  private exists(entry: ShellEntry, tool?: ShellTool): boolean {
+    return tool?.module ? this.sets.available.has(tool.module) : entry.modules.some((id) => this.sets.available.has(id));
+  }
+
+  private barItem(id: string, label: string, name: IconName, title: string): { item: HTMLElement; button: HTMLButtonElement } {
     const element = h('button', { class: 'rail-button', title, attrs: { type: 'button', 'aria-pressed': 'false' } }, icon(name), h('span', { text: label }));
     element.addEventListener('click', () => {
-      if (this.railId() === id && this.visible) {
-        // Le même bouton replie le panneau ; « Plus d'outils », depuis un de ses outils, revient d'abord à sa liste.
-        if (id === MORE && this.current !== MORE) this.show(MORE);
-        else this.setVisible(false);
-      } else this.open(id);
+      // Le même bouton replie le panneau ; « Plus d'outils », depuis un de ses outils, revient d'abord à sa liste.
+      if (this.visible && this.current === id) this.setVisible(false);
+      else this.open(id);
     });
-    this.rail.append(element);
-    return element;
+    return { item: h('div', { class: 'rail-item' }, element), button: element };
   }
 
-  private toolRow(tool: ShellTool): HTMLButtonElement {
-    const row = h('button', { class: 'dock-row', attrs: { type: 'button' } }, h('span', { class: 'dock-row-name', text: tool.label }), h('span', { class: 'dock-row-summary', text: tool.summary }));
-    row.addEventListener('click', () => {
-      tool.open();
-      this.refresh();
-      // La carte ouverte remplace la liste : le clavier passe à son retour (son groupe est peut-être un autre que celui affiché).
-      if (tool.el && !tool.el.hidden) {
-        const id = [...this.pages].find(([, page]) => page.group.tools?.includes(tool))?.[0];
-        if (id && id !== this.current) this.open(id);
-        else this.syncPage();
-        this.back.focus();
-      }
-    });
-    return row;
+  private openRow(tool: ShellTool): void {
+    tool.open();
+    if (isOpen(tool)) this.back.focus();
   }
 
-  /** La liste de « Plus d'outils », par groupe, chaque ligne avec son épingle. */
+  /** La liste : ce qui existe et n'est pas dans la barre, rien d'autre. */
   private fillMore(): void {
-    const sections: HTMLElement[] = [];
-    this.moreRows.clear();
-    for (const page of this.pages.values()) {
-      const { group, plan } = page, lines: HTMLElement[] = [];
-      const line = (row: HTMLButtonElement, module: ModuleId | undefined) => {
-        if (!module) return;
-        const name = MODULES.find((item) => item.id === module)!.label;
-        const keep = iconButton('keep', `Garder « ${name} » dans la barre`, () => {
-          this.onKeep(module);
-          (this.moreButton.hidden ? this.rail.querySelector<HTMLElement>('[aria-pressed="true"]') : this.moreList.querySelector<HTMLElement>('.dock-row'))?.focus();
-        });
-        keep.classList.add('quiet');
-        lines.push(h('div', { class: 'more-line' }, row, keep));
-      };
-      if (plan.content === 'folded') {
-        const module = MODULES.find((item) => item.id === group.module)!;
-        const row = h('button', { class: 'dock-row', attrs: { type: 'button' } }, h('span', { class: 'dock-row-name', text: module.label }), h('span', { class: 'dock-row-summary', text: module.summary }));
-        row.addEventListener('click', () => {
-          this.show(group.id, true);
-          this.back.focus();
-        });
-        line(row, group.module);
-      }
-      plan.tools.forEach((place, i) => {
-        if (place !== 'folded') return;
-        const tool = group.tools![i], row = this.toolRow(tool);
-        row.setAttribute('aria-pressed', String(tool.active?.() ?? false));
-        this.moreRows.set(tool, row);
-        line(row, tool.module ?? group.module);
+    const rest = [...this.pages.values()].filter((page) => !page.entry.aside && !this.bar.includes(page) && this.exists(page.entry));
+    this.more.list.replaceChildren(...rest.map(({ entry }) => {
+      const pin = iconButton('keep', `Ajouter « ${entry.label} » à la barre`, () => {
+        const at = rest.findIndex((page) => page.entry === entry);
+        this.onKeep(entry.modules, true);
+        // La liste vient d'être refaite, sans cette ligne : le clavier passe à la suivante.
+        const lines = [...this.more.list.querySelectorAll<HTMLElement>('.icon-button')];
+        (lines[Math.min(at, lines.length - 1)] ?? this.more.button).focus();
       });
-      // Un groupe d'une seule ligne au même nom se passe d'intertitre.
-      const title = group.title ?? group.label;
-      const same = lines.length === 1 && lines[0].querySelector('.dock-row-name')?.textContent === title;
-      if (lines.length > 0) sections.push(h('section', { class: 'more-group' }, same ? null : h('h3', { class: 'more-title', text: title }), ...lines));
+      return h('div', { class: 'more-line' }, toolRow(entry.label, entry.summary, entry.icon, () => { this.open(entry.id); this.back.focus(); }), pin);
+    }));
+    if (rest.length === 0) this.more.list.append(h('p', { class: 'dock-intro', text: 'Tous vos outils sont dans la barre.' }));
+    for (const { entry, item } of this.bar) {
+      if (entry.modules.includes(FIXED) || item.querySelector('.rail-cut')) continue;
+      const cut = iconButton('close', `Retirer « ${entry.label} » de la barre`, () => {
+        this.onKeep(entry.modules, false);
+        this.more.button.focus();
+      });
+      cut.classList.add('rail-cut');
+      item.append(cut);
     }
-    this.moreList.replaceChildren(...sections);
   }
 
-  private show(id: string, unfolded = false): void {
-    // La page quittée emporterait le clavier avec elle : il passe au retour, sinon au bouton du rail.
-    const held = id !== this.current && [this.morePage, ...[...this.pages.values()].map((page) => page.el)].some((el) => !el.hidden && el.contains(document.activeElement));
+  private show(id: string): void {
+    // La page quittée emporterait le clavier avec elle : il passe au bouton de la barre.
+    const held = id !== this.current && this.dock.querySelector('.dock-body')!.contains(document.activeElement);
     this.current = id;
-    this.unfolded = unfolded;
     for (const [key, page] of this.pages) page.el.hidden = key !== id;
-    this.morePage.hidden = id !== MORE;
+    this.more.page.hidden = id !== MORE;
     if (id === MORE) this.fillMore();
-    this.syncPage();
-    this.syncRail();
-    if (held) (this.back.hidden ? this.railId() === MORE ? this.moreButton : this.pages.get(id)?.railButton : this.back)?.focus();
+    this.sync();
+    if (held) this.anchor()?.focus();
   }
 
-  /** Le bouton du rail qui correspond à ce qu'on voit : « Plus d'outils » pour ce qu'il range. */
-  private railId(): string {
-    const page = this.pages.get(this.current);
-    return page && this.fromMore(page) ? MORE : this.current;
-  }
-
-  /** Ce qui est affiché vient-il de « Plus d'outils » (un contenu rangé, ou un outil rangé ouvert) ? */
-  private fromMore(page: Page): boolean {
-    const tool = this.openTool(page);
-    return tool ? page.plan.tools[page.group.tools!.indexOf(tool)] === 'folded' : this.unfolded && page.plan.content === 'folded';
-  }
-
-  private syncRail(): void {
-    const id = this.railId();
-    for (const [key, page] of this.pages) page.railButton.setAttribute('aria-pressed', String(this.visible && key === id));
-    this.moreButton.setAttribute('aria-pressed', String(this.visible && id === MORE));
+  /** Le bouton de la barre qui correspond à ce qu'on voit. */
+  private anchor(): HTMLButtonElement {
+    return this.bar.find((page) => page.entry.id === this.current)?.button ?? this.more.button;
   }
 
   private openTool(page: Page): ShellTool | undefined {
-    return page.group.tools?.find((tool) => tool.el && !tool.el.hidden);
+    const open = toolsOf(page.entry).filter(isOpen);
+    // La ligne ouverte passe devant la carte de l'entrée.
+    return open.find((tool) => tool !== page.entry.main) ?? open[0];
   }
 
-  /** Le titre, le retour, le contenu et la liste du groupe affiché, selon qu'un de ses outils est ouvert. */
-  private syncPage(): void {
-    const page = this.pages.get(this.current);
-    if (!page) {
-      this.back.hidden = true;
-      this.title.textContent = 'Plus d’outils';
-      return;
-    }
-    const tool = this.openTool(page), fromMore = this.fromMore(page), alone = fromMore && !tool;
-    if (page.list) page.list.hidden = tool !== undefined || alone || !page.plan.tools.includes('shown');
-    if (page.intro) page.intro.classList.toggle('folded', alone);
-    // Un contenu rangé ou fermé ne se voit pas dans son groupe ; `folded` n'écrase pas son propre `hidden`.
-    for (const content of page.group.content ?? []) content.classList.toggle('folded', !(alone || page.plan.content === 'shown'));
-    this.back.hidden = tool === undefined && !alone;
-    const back = fromMore ? 'Revenir à « Plus d’outils »' : 'Revenir à la liste des outils';
+  /** Le titre, le retour, l'épingle, les lignes, et les marques de la barre. */
+  private sync(): void {
+    const page = this.pages.get(this.current), tool = page && this.openTool(page), sub = tool !== undefined && tool !== page!.entry.main;
+    const listed = page !== undefined && !page.entry.aside, inBar = page !== undefined && this.bar.includes(page);
+    this.title.textContent = !page ? 'Plus d’outils' : sub ? tool.label : page.entry.label;
+    if (page?.list) page.list.hidden = sub;
+    page?.el.classList.toggle('in-tool', sub);
+    this.back.hidden = !sub && !(listed && !inBar);
+    const back = sub ? `Revenir à « ${page!.entry.label} »` : 'Revenir à « Plus d’outils »';
     this.back.title = back;
     this.back.setAttribute('aria-label', back);
-    this.title.textContent = tool ? tool.label : page.group.title ?? page.group.label;
-    page.el.classList.toggle('in-tool', tool !== undefined);
-  }
-
-  private onCard(group: ShellGroup, tool: ShellTool): void {
-    const page = this.pages.get(group.id)!;
-    if (tool.el && !tool.el.hidden) {
-      // Un module fermé ne s'ouvre pas non plus d'un bouton placé ailleurs.
-      if (page.plan.tools[group.tools!.indexOf(tool)] === 'off') return this.close(tool);
-      // Un outil à la fois : les autres cartes ouvertes se referment.
-      for (const item of this.pages.values()) for (const other of item.group.tools ?? []) if (other !== tool && other.el && !other.el.hidden) this.close(other);
-      this.open(group.id);
+    this.pin.hidden = !listed || sub || page.entry.modules.includes(FIXED);
+    if (!this.pin.hidden) {
+      const label = inBar ? 'Retirer de la barre' : 'Ajouter à la barre';
+      this.pin.title = label;
+      this.pin.setAttribute('aria-label', label);
+      this.pin.setAttribute('aria-pressed', String(inBar));
     }
-    this.syncPage();
-    this.syncRail();
-    if (!tool.el?.hidden) return;
-    // Refermée de l'intérieur (son bouton, Échap) alors que le clavier y était : il revient à la ligne de l'outil.
-    const active = document.activeElement;
-    this.leave(page, tool, !active || active === document.body || tool.el.contains(active));
+    const anchor = page?.entry.aside ? null : this.anchor(), at = this.bar.findIndex((item) => item.button === anchor);
+    this.bar.forEach((item, i) => {
+      item.button.setAttribute('aria-pressed', String(this.visible && item.button === anchor));
+      // Sur un téléphone, l'outil ouvert prend la dernière place s'il n'est pas parmi les premiers.
+      item.item.classList.toggle('far', i !== at && i >= (at >= NEAR ? NEAR - 1 : NEAR));
+    });
+    this.more.button.setAttribute('aria-pressed', String(this.visible && this.more.button === anchor));
+    this.rail.classList.toggle('editing', this.visible && this.current === MORE);
   }
 
-  private close(tool: ShellTool): void {
-    if (tool.close) tool.close();
-    else if (tool.el) tool.el.hidden = true;
+  private togglePin(): void {
+    const page = this.pages.get(this.current);
+    if (page) this.onKeep(page.entry.modules, !this.bar.includes(page));
   }
 
   private goBack(): void {
-    const page = this.pages.get(this.current);
-    if (!page) return;
-    const tool = this.openTool(page), row = tool?.label ?? MODULES.find((item) => item.id === page.group.module)?.label;
-    if (this.fromMore(page)) {
-      if (tool) this.close(tool);
+    const page = this.pages.get(this.current), tool = page && this.openTool(page);
+    if (page && tool && tool !== page.entry.main) {
+      shut(tool);
+      page.entry.main?.open();
+      this.sync();
+      page.rows[page.entry.tools!.indexOf(tool)].focus();
+    } else {
+      const label = page?.entry.label;
       this.show(MORE);
-      this.focusMore(row);
-    } else if (tool) {
-      this.close(tool);
-      this.leave(page, tool, true);
+      if (page) for (const item of toolsOf(page.entry)) if (isOpen(item) && !item.stays) shut(item);
+      [...this.more.list.querySelectorAll<HTMLElement>('.dock-row')].find((row) => row.querySelector('.dock-row-name')?.textContent === label)?.focus();
     }
   }
 
-  /** L'outil vient de se fermer : retour à la liste d'où il a été ouvert, le clavier sur sa ligne. */
-  private leave(page: Page, tool: ShellTool, focus: boolean): void {
-    // Un autre outil du groupe vient de prendre sa place : rien à faire.
-    if (page.group.id !== this.current || this.openTool(page)) return;
-    const at = page.group.tools!.indexOf(tool);
-    if (page.plan.tools[at] === 'folded') {
-      this.show(MORE);
-      if (focus) this.focusMore(tool.label);
-      return;
+  private onCard(id: string, tool: ShellTool): void {
+    const page = this.pages.get(id)!;
+    if (isOpen(tool)) {
+      // Un outil fermé par l'entreprise ne s'ouvre pas non plus d'un bouton placé ailleurs.
+      if (!this.exists(page.entry, tool)) return shut(tool);
+      // Un outil à la fois : les autres cartes ouvertes se referment.
+      for (const item of this.pages.values()) for (const other of toolsOf(item.entry)) if (other !== tool && !other.stays && isOpen(other)) shut(other);
+      if (this.current !== id) this.show(id);
+      this.setVisible(true);
+    } else if (this.current === id && !this.openTool(page)) {
+      // La carte s'est refermée d'elle-même : son entrée n'a plus rien à montrer, sauf ses lignes.
+      if (tool === page.entry.main && !page.entry.content) this.setVisible(false);
+      else this.sync();
     }
-    this.syncPage();
-    if (focus && !page.list?.hidden) page.rows[at]?.focus();
-  }
-
-  private focusMore(label: string | undefined): void {
-    [...this.moreList.querySelectorAll<HTMLElement>('.dock-row')].find((row) => row.firstElementChild?.textContent === label)?.focus();
   }
 }
 
-const EVERYTHING: ModuleSets = { available: new Set(MODULES.map((module) => module.id)), shown: new Set(MODULES.map((module) => module.id)) };
+const toolsOf = (entry: ShellEntry): ShellTool[] => [...(entry.main ? [entry.main] : []), ...(entry.tools ?? [])];
+const isOpen = (tool: ShellTool): boolean => tool.el !== undefined && !tool.el.hidden;
+const shut = (tool: ShellTool): void => { if (tool.close) tool.close(); else if (tool.el) tool.el.hidden = true; };
+
+/** Une ligne de liste : l'icône, le nom et ce que fait l'outil. */
+export function toolRow(label: string, summary: string, name: IconName | undefined, run: () => void): HTMLButtonElement {
+  const row = button('', run, { class: 'dock-row' });
+  if (name) row.append(icon(name));
+  row.append(h('span', { class: 'dock-row-name', text: label }), h('span', { class: 'dock-row-summary', text: summary }));
+  return row;
+}

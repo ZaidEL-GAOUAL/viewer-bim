@@ -13,6 +13,8 @@ import { solidFromParts, solidProblem } from '../engine/splitMesh.ts';
 import { STANDARD_VIEWS } from '../engine/views.ts';
 import type { App } from './App.ts';
 import { button, clear, h } from './dom.ts';
+import { iconButton } from './icons.ts';
+import { checkbox, confirm, field, select } from './kit.ts';
 import { toolContext } from './toolContext.ts';
 import { captureView, newViewId } from './userViews.ts';
 
@@ -85,7 +87,7 @@ export function cutRefusal(model: Model, element: number, split: boolean): strin
 type Step = 'what' | 'how' | 'where' | 'check' | 'done';
 type Mode = 'lines' | 'levels' | 'axis';
 
-const STEP_TITLES: Record<Step, string> = { what: 'Quoi couper', how: 'Comment', where: 'Où', check: 'Aperçu', done: 'Terminé' };
+const STEP_TITLES: Record<Step, string> = { what: 'quoi couper', how: 'comment couper', where: 'où couper', check: 'vérifier', done: 'terminé' };
 /** Couleurs des pièces de l'aperçu, en alternance (les mêmes que les teintes des zones, voir styles.css). */
 const TONES = [0x4e79a7, 0xf28e2b, 0x59a14f, 0xe15759, 0xb07aa1, 0xedc948];
 /** Au-delà de ces triangles sélectionnés, l'étape 1 ne vérifie plus que les maillages sont fermés : le découpage le dira. */
@@ -155,45 +157,43 @@ export class SplitPanel {
   private readonly merge: HTMLButtonElement;
   private readonly choices: HTMLButtonElement[];
   private readonly levelsLine = h('span', { class: 'split-choice-line' });
-  private readonly snap = h('input', { attrs: { type: 'checkbox', checked: '' } });
-  private readonly freeTrace = h('input', { attrs: { type: 'checkbox' } });
+  private readonly snapLine = checkbox({ label: 'S’accrocher aux sommets et aux arêtes', look: 'switch', checked: true, hint: 'Alt tenu : sans accrochage' });
+  private readonly snap = this.snapLine.control;
+  private readonly freeLine = checkbox({ label: 'Tracé libre', look: 'switch', hint: 'Plusieurs points ; chaque segment ne coupe que là où il passe' });
+  private readonly freeTrace = this.freeLine.control;
   private readonly trace: HTMLButtonElement;
   private readonly cuts = h('div', { class: 'views-list' });
   private readonly levels = h('div', { class: 'tool-checks' });
-  private readonly axis = h('select', { attrs: { 'aria-label': 'Axe' } }, h('option', { text: 'Le long de X (est)', attrs: { value: 'x' } }), h('option', { text: 'Le long de Y (nord)', attrs: { value: 'z' } }));
-  private readonly kind = h('select', { attrs: { 'aria-label': 'Répartition' } },
-    h('option', { text: 'Parts égales (nombre)', attrs: { value: 'count' } }),
-    h('option', { text: 'Tous les … m', attrs: { value: 'interval' } }),
-    h('option', { text: 'À … m du bord ouest ou sud (liste)', attrs: { value: 'positions' } }));
-  private readonly amount = h('input', { attrs: { type: 'text', value: '4', 'aria-label': 'Valeur', inputmode: 'decimal' } });
-  private readonly planStart = h('input', { attrs: { type: 'date', 'aria-label': 'Début du planning' } });
-  private readonly planDays = h('input', { attrs: { type: 'text', value: '1', inputmode: 'numeric', 'aria-label': 'Jours par séquence' } });
+  private readonly axis = select({ options: [{ value: 'x', label: 'Le long de X (est)' }, { value: 'z', label: 'Le long de Y (nord)' }] });
+  private readonly kind = select({ options: [{ value: 'count', label: 'En parts égales' }, { value: 'interval', label: 'Tous les … mètres' }, { value: 'positions', label: 'À des distances du bord ouest ou sud' }] });
+  private readonly amount = h('input', { attrs: { type: 'text', value: '4', inputmode: 'decimal' } });
+  /** Gardés d'un affichage à l'autre : un champ refait perdrait le curseur pendant la saisie. */
+  private readonly axisFields = h('div', { class: 'tool-block' }, field({ label: 'Sens', control: this.axis }), field({ label: 'Répartition', control: this.kind }), field({ label: 'Nombre de parts', control: this.amount }));
+  private readonly planStart = h('input', { attrs: { type: 'date' } });
+  private readonly planDays = h('input', { attrs: { type: 'text', value: '1', inputmode: 'numeric' } });
 
   constructor(app: App) {
     this.app = app;
     app.viewer.overlay.add(this.pieces);
-    this.trace = button('', () => (this.tracing ? app.setTool('select') : this.startTrace()), { attrs: { 'aria-pressed': 'false' } });
-    this.merge = button('Réunir les 2 pièces sélectionnées', () => this.mergeSelected(), { title: 'Deux pièces voisines d’un même élément deviennent une seule (celle du plus petit numéro)' });
+    this.trace = button('', () => (this.tracing ? app.setTool('select') : this.startTrace()), );
+    this.merge = button('Réunir ces deux pièces', () => this.mergeSelected(), { title: 'Deux pièces voisines d’un même élément n’en font plus qu’une' });
     const choice = (mode: Mode, title: string, line: HTMLElement, d: string) => {
       const element = button('', () => this.choose(mode), { class: 'split-choice' });
       element.append(pictogram(d), h('span', { class: 'split-choice-text' }, h('strong', { text: title }), line));
       return element;
     };
     this.choices = [
-      choice('lines', 'Je trace les coupes', h('span', { class: 'split-choice-line', text: 'Deux clics dans le plan : la coupe traverse toute la sélection.' }), 'M3 7h18v10H3z M9 3l6 18'),
+      choice('lines', 'Je trace les coupes', h('span', { class: 'split-choice-line', text: 'Deux clics : la coupe traverse tout.' }), 'M3 7h18v10H3z M9 3l6 18'),
       choice('levels', 'Aux niveaux', this.levelsLine, 'M5 4h14v16H5z M2 9.5h20 M2 14.5h20'),
-      choice('axis', 'À intervalles réguliers', h('span', { class: 'split-choice-line', text: 'Parts égales, tous les N mètres, ou à des distances choisies.' }), 'M3 6h18v12H3z M7.5 6v12 M12 6v12 M16.5 6v12'),
+      choice('axis', 'À intervalles réguliers', h('span', { class: 'split-choice-line', text: 'En parts égales, ou tous les tant de mètres.' }), 'M3 6h18v12H3z M7.5 6v12 M12 6v12 M16.5 6v12'),
     ];
     this.snap.addEventListener('change', () => (app.sketch.snap = this.snap.checked));
     this.freeTrace.addEventListener('change', () => this.startTrace());
     for (const input of [this.axis, this.kind, this.amount, this.levels]) input.addEventListener(input === this.amount ? 'input' : 'change', () => this.schedulePreview());
-    this.existing = h('div', { class: 'split-step' },
-      h('p', { class: 'field-label', text: 'Découpages' }), this.list, this.merge,
-      h('p', { class: 'hint', text: 'Avec plusieurs maquettes, seuls les éléments de la première se découpent.' }),
-      h('p', { class: 'hint', text: 'Les pièces copient les propriétés de l’original et reçoivent « Pièce / Numéro », « Pièce / Séquence » (à modifier pour l’ordre du planning) et leurs propres quantités. Elles s’enregistrent comme une définition de coupe avec « Enregistrer mes modifications » et « Toutes les propriétés » (groupe Exporter) ; « Maquette 3D » contient les pièces à la place des originaux.' }));
+    this.existing = h('div', { class: 'split-step split-existing' },
+      h('h3', { class: 'block-title', text: 'Découpages faits' }), this.list, this.merge,
+      h('p', { class: 'hint', text: 'Les pièces gardent les propriétés de l’original et ont leurs propres quantités. « Pièce / Séquence » donne leur ordre dans le planning.' }));
     this.el = h('section', { class: 'card tool-card split-card', attrs: { hidden: '', 'aria-label': this.label } },
-      h('div', { class: 'card-head' }, h('h2', { class: 'card-title', text: this.label }),
-        button('×', () => this.toggle(false), { class: 'close-button', title: 'Fermer : la vue d’avant revient', attrs: { 'aria-label': 'Fermer le découpage' } })),
       this.progress, this.sentence, this.body, this.status, this.actions, this.existing,
     );
     let model = app.model;
@@ -216,8 +216,8 @@ export class SplitPanel {
 
   private get blocked(): string {
     const { app } = this;
-    if (!app.model || !app.splits) return 'Ouvrez d’abord un modèle.';
-    if (app.mapOpen) return 'Fermez la carte pour découper : le globe dessine sa propre copie de la maquette, qui ne suit pas les pièces.';
+    if (!app.model || !app.splits) return 'Ouvrez d’abord une maquette.';
+    if (app.mapOpen) return 'Fermez la carte pour découper.';
     return '';
   }
 
@@ -265,11 +265,12 @@ export class SplitPanel {
     if (this.el.hidden) return;
     const { app } = this;
     const step = this.step;
-    this.progress.textContent = step === 'done' ? 'Terminé' : `Étape ${['what', 'how', 'where', 'check'].indexOf(step) + 1} sur 4 · ${STEP_TITLES[step]}`;
+    this.progress.textContent = step === 'done' ? 'Terminé' : `Étape ${['what', 'how', 'where', 'check'].indexOf(step) + 1} sur 4 : ${STEP_TITLES[step]}`;
     clear(this.body);
     clear(this.actions);
     this.status.textContent = this.blocked || this.note;
-    this.existing.hidden = step !== 'what' && step !== 'done';
+    this.status.hidden = !this.status.textContent;
+    this.existing.hidden = (step !== 'what' && step !== 'done') || !app.splits?.definitions.length;
     if (step === 'what') this.renderWhat();
     else if (step === 'how') this.renderHow();
     else if (step === 'where') this.renderWhere();
@@ -286,14 +287,14 @@ export class SplitPanel {
 
   private renderWhat(): void {
     const { app } = this;
-    this.sentence.textContent = 'Sélectionnez les éléments à couper (dalle, mur, toiture), dans la vue ou dans l’arborescence.';
+    this.sentence.textContent = 'Choisissez les éléments à couper : une dalle, un mur, une toiture.';
     const { ready, refused } = this.candidates();
-    if (app.selection.size === 0) this.body.append(h('p', { class: 'hint', text: 'Aucun élément sélectionné.' }));
+    if (app.selection.size === 0) this.body.append(h('p', { class: 'hint', text: app.model && app.model.sources.length > 1 ? 'Un clic sur la maquette, Maj + clic pour en ajouter. Seuls les éléments de la première maquette se découpent.' : 'Un clic sur la maquette, Maj + clic pour en ajouter.' }));
     if (ready.length > 0) this.body.append(h('p', { text: `${plural(ready.length, 'élément prêt', 'éléments prêts')} à couper : ${this.names(ready)}.` }));
     if (refused.length > 0) {
       const items = refused.slice(0, 8).map(([i, reason]) => h('li', { text: `« ${app.elementLabel(i)} » : ${reason}.` }));
       if (refused.length > 8) items.push(h('li', { text: `… et ${integer.format(refused.length - 8)} autres.` }));
-      this.body.append(h('p', { class: 'field-label', text: 'Ne peuvent pas être coupés' }), h('ul', { class: 'warning' }, ...items));
+      this.body.append(h('p', { class: 'field-label', text: 'Impossibles à couper' }), h('ul', { class: 'warning' }, ...items));
     }
     const next = button('Continuer', () => {
       this.chosen = ready;
@@ -309,7 +310,7 @@ export class SplitPanel {
     this.sentence.textContent = `Comment couper ${this.chosen.length === 1 ? `« ${app.elementLabel(this.chosen[0])} »` : `ces ${integer.format(this.chosen.length)} éléments`} ?`;
     const levels = app.levels.length > 0;
     this.choices[1].disabled = !levels;
-    this.levelsLine.textContent = levels ? 'Une coupe horizontale à chaque niveau choisi.' : 'Ce modèle n’a pas de niveaux.';
+    this.levelsLine.textContent = levels ? 'Une coupe horizontale à chaque niveau choisi.' : 'Cette maquette n’a pas de niveaux.';
     this.choices.forEach((choice, i) => choice.setAttribute('aria-pressed', String(['lines', 'levels', 'axis'][i] === this.mode)));
     this.body.append(h('div', { class: 'split-choices' }, ...this.choices));
     this.actions.append(button('Retour', () => void this.go('what')));
@@ -320,29 +321,29 @@ export class SplitPanel {
     if (this.mode === 'lines') {
       const free = this.freeTrace.checked;
       this.sentence.textContent = free
-        ? 'Tracé libre : cliquez chaque point du tracé ; chaque segment doit traverser l’élément de part en part. Cliquez de nouveau le dernier point pour finir.'
-        : 'Cliquez un point, puis un second : la coupe traverse toute la sélection. Un nouveau clic commence la coupe suivante.';
+        ? 'Cliquez chaque point du tracé, puis de nouveau le dernier pour finir. Chaque segment doit traverser l’élément.'
+        : 'Cliquez deux points : la coupe traverse tout. Un nouveau clic commence la suivante.';
       this.trace.textContent = this.tracing ? 'Arrêter le tracé' : 'Reprendre le tracé';
-      this.trace.setAttribute('aria-pressed', String(this.tracing));
       this.trace.disabled = this.blocked !== '';
       clear(this.cuts);
       app.sketch.lines.forEach((_, i) => {
         this.cuts.append(h('div', { class: 'view-row' }, h('span', { class: 'view-item', text: `Coupe ${i + 1}` }),
-          button('×', () => app.sketch.removeLine(i), { class: 'view-action', title: 'Retirer cette coupe', attrs: { 'aria-label': `Retirer la coupe ${i + 1}` } })));
+          iconButton('close', `Retirer la coupe ${i + 1}`, () => app.sketch.removeLine(i))));
       });
-      if (app.sketch.lines.length === 0) this.cuts.append(h('p', { class: 'hint', text: 'Aucune coupe pour l’instant.' }));
       this.body.append(
-        h('div', { class: 'tool-row' }, h('label', { class: 'tool-check', title: 'Le curseur s’accroche aux sommets, milieux et arêtes ; Alt tenu : sans aimant' }, this.snap, 'Aimanter'),
-          h('label', { class: 'tool-check', title: 'Plusieurs points ; chaque segment ne coupe que là où il passe' }, this.freeTrace, 'Tracé libre'), this.trace),
-        h('p', { class: 'hint', text: 'Alt : sans aimant · Maj : horizontal ou vertical · Retour arrière : retirer la dernière coupe.' }),
+        this.snapLine, this.freeLine,
+        h('p', { class: 'hint', text: 'Maj tenu : droit, horizontal ou vertical. Retour arrière : retirer la dernière coupe.' }),
+        this.trace,
         this.cuts);
     } else if (this.mode === 'levels') {
-      this.sentence.textContent = 'Cochez les niveaux où couper : une coupe horizontale à chacun.';
+      this.sentence.textContent = 'Cochez les niveaux où couper.';
       this.syncLevels();
       this.body.append(this.levels);
     } else {
-      this.sentence.textContent = 'Choisissez l’axe et la répartition : les coupes s’affichent en pointillés, les pièces en couleurs.';
-      this.body.append(h('div', { class: 'tool-axis' }, this.axis, this.kind, this.amount));
+      this.sentence.textContent = 'Choisissez le sens et la répartition des coupes.';
+      this.body.append(this.axisFields);
+      const label = { count: 'Nombre de parts', interval: 'Distance (m)', positions: 'Distances (m), séparées par « ; »' }[this.kind.value]!;
+      this.axisFields.lastElementChild!.querySelector('label')!.textContent = label;
     }
     this.status.textContent = this.blocked || this.previewNote;
     const next = button('Voir l’aperçu', () => void this.go('check'), { class: 'primary' });
@@ -359,13 +360,13 @@ export class SplitPanel {
       this.body.append(h('p', { text: `${plural(count, 'pièce')}, en couleurs et numérotées dans la vue.` }));
       for (const split of outcome.splits.slice(0, 12)) {
         this.body.append(h('p', { class: 'field-label', text: `${app.elementLabel(split.element)} : ${plural(split.parts.length, 'pièce')}` }),
-          h('ol', {}, ...split.parts.slice(0, 30).map((part) => h('li', { text: `${formatVolume(part.volume)}${part.valid ? '' : ' (maillage non valide : indicatif)'}` }))));
+          h('ol', {}, ...split.parts.slice(0, 30).map((part) => h('li', { text: `${formatVolume(part.volume)}${part.valid ? '' : ' (volume approché)'}` }))));
       }
       if (outcome.splits.length > 12) this.body.append(h('p', { class: 'hint', text: `… et ${plural(outcome.splits.length - 12, 'autre élément', 'autres éléments')}.` }));
       const notes = describeOutcome(outcome, (i) => app.elementLabel(i));
       if (notes.length > 0) this.body.append(h('p', { class: 'warning', text: notes.join(' ') }));
     }
-    const apply = button(this.editing ? 'Refaire les pièces' : 'Découper', () => this.apply(), { class: 'primary' });
+    const apply = button(this.editing ? 'Refaire les pièces' : 'Découper', () => void this.apply(), { class: 'primary' });
     apply.disabled = this.blocked !== '' || !outcome || outcome.splits.length === 0;
     this.actions.append(button('Modifier', () => void this.go('where')), apply);
   }
@@ -375,10 +376,9 @@ export class SplitPanel {
     if (!this.planStart.value) this.planStart.value = new Date().toISOString().slice(0, 10);
     this.body.append(
       h('p', { text: this.doneNote }),
-      button('Numéroter la séquence', () => this.numberSequence(), { title: 'Ouvre « Pièce / Séquence » de la première pièce dans les propriétés' }),
-      h('div', { class: 'tool-row split-plan' },
-        button('Planifier par séquence', () => this.plan(), { title: 'Écrit les dates des pièces dans l’ordre de « Pièce / Séquence » et ouvre le Planning 4D' }),
-        h('label', { class: 'tool-check' }, 'à partir du', this.planStart), h('label', { class: 'tool-check' }, this.planDays, 'jour(s) par séquence')),
+      button('Numéroter les pièces', () => this.numberSequence(), { title: 'Leur ordre de réalisation : « Pièce / Séquence », dans la fiche' }),
+      h('div', { class: 'field-grid' }, field({ label: 'Début', control: this.planStart }), field({ label: 'Jours par numéro', control: this.planDays })),
+      button('Créer le planning', () => this.plan(), { title: 'Écrit les dates des pièces dans l’ordre de leur numéro et ouvre le planning' }),
     );
     this.actions.append(button('Couper autre chose', () => void this.go('what')), button('Fermer', () => this.toggle(false), { title: 'La vue d’avant revient' }));
   }
@@ -387,18 +387,15 @@ export class SplitPanel {
     const { app } = this;
     const model = app.model, splits = app.splits;
     clear(this.list);
-    if (!model || !splits || splits.definitions.length === 0) {
-      this.list.append(h('p', { class: 'hint', text: 'Aucun découpage.' }));
-      return;
-    }
+    if (!model || !splits) return;
     splits.definitions.forEach((definition, index) => {
       const keys = new Set(definition.elements);
       const parts = model.parents.flatMap((parent, i) => (parent >= 0 && keys.has(model.keys[parent]) ? [i] : []));
       const how = definition.lines ? plural(definition.lines.length, 'coupe tracée', 'coupes tracées') : definition.references?.levels ? `niveaux ${definition.references.levels.join(', ')}` : 'intervalles réguliers';
-      const item = button('', () => { app.select(parts, 'panel'); if (parts.length) app.fitTo(parts); }, { class: 'view-item', title: 'Sélectionner les pièces' });
-      item.append(h('span', { class: 'view-name', text: `Découpage ${index + 1} : ${plural(parts.length, 'pièce')}` }), h('span', { class: 'view-note', text: `${plural(definition.elements.length, 'élément')} · ${how}` }));
-      const edit = button('✎', () => this.edit(definition), { class: 'view-action', title: 'Modifier ses coupes', attrs: { 'aria-label': `Modifier le découpage ${index + 1}` } });
-      const remove = button('×', () => this.remove(definition.id), { class: 'view-action', title: 'Retirer le découpage : les pièces disparaissent, les originaux reviennent', attrs: { 'aria-label': `Retirer le découpage ${index + 1}` } });
+      const item = button('', () => { app.select(parts, 'panel'); if (parts.length) app.fitTo(parts); }, { class: 'view-item', title: 'Choisir ces pièces' });
+      item.append(h('span', { class: 'view-name', text: `Découpage ${index + 1} : ${plural(parts.length, 'pièce')}` }), h('span', { class: 'view-note', text: `${plural(definition.elements.length, 'élément')}, ${how}` }));
+      const edit = iconButton('edit', `Modifier le découpage ${index + 1}`, () => this.edit(definition));
+      const remove = iconButton('trash', `Retirer le découpage ${index + 1}`, () => void this.remove(definition.id), 'Retirer : les originaux reviennent');
       edit.disabled = remove.disabled = this.blocked !== '';
       this.list.append(h('div', { class: 'view-row' }, item, edit, remove));
     });
@@ -614,20 +611,21 @@ export class SplitPanel {
 
   // ------------------------------------------------------------- étape 4 et après
 
-  private apply(): void {
+  private async apply(): Promise<void> {
     const { app } = this;
     const model = app.model, splits = app.splits, preview = this.preview;
     if (!model || !splits || !preview || this.blocked) return;
     const { definition, outcome } = preview;
     // Modifier un découpage refait ses pièces : elles repartent de l'original (leur forme change), modifications comprises.
     const renew = this.editing ? this.partsOf(this.editing).map((i) => model.keys[i]) : [];
-    if (renew.length > 0 && !this.confirmLoss(renew, 'Refaire les pièces ?')) return;
+    if (renew.length > 0 && !await this.confirmLoss(renew, 'Refaire les pièces ?', 'Refaire')) return;
+    if (app.model !== model || this.preview !== preview) return;
     // Seuls les éléments effectivement coupés entrent dans la définition enregistrée.
     const done = { ...definition, elements: outcome.splits.map((split) => model.keys[split.element]) };
     app.changeParts(splits.put(done, outcome.splits, this.source(), renew));
     this.created = this.partsOf(done);
     const invalid = this.created.filter((i) => app.store.propsOf(i)?.['Pièce / Maillage valide'] === false).length;
-    this.doneNote = [invalid ? `${integer.format(invalid)} pièce${invalid > 1 ? 's' : ''} au maillage non valide : quantités indicatives.` : '',
+    this.doneNote = [invalid ? `${integer.format(invalid)} pièce${invalid > 1 ? 's' : ''} au volume approché.` : '',
       ...describeOutcome(outcome, (i) => app.elementLabel(i)), 'Elles sont sélectionnées. Ensuite :'].filter(Boolean).join(' ');
     this.clearPreview();
     app.sketch.lines.length = 0;
@@ -655,7 +653,7 @@ export class SplitPanel {
     field?.scrollIntoView({ block: 'center' });
     field?.focus();
     field?.select();
-    this.doneNote = `« ${app.elementLabel(first)} » est sélectionnée : tapez son numéro d’ordre dans « Séquence » (panneau Propriétés), puis cliquez la pièce suivante dans la vue.`;
+    this.doneNote = `« ${app.elementLabel(first)} » est sélectionnée : tapez son numéro d’ordre dans « Séquence », dans sa fiche, puis cliquez la pièce suivante.`;
     this.render();
   }
 
@@ -707,21 +705,21 @@ export class SplitPanel {
   }
 
   /** Vrai si aucune pièce `keys` n'a de modification, ou si l'utilisateur accepte de les perdre. */
-  private confirmLoss(keys: readonly string[], question: string): boolean {
+  private async confirmLoss(keys: readonly string[], title: string, action: string): Promise<boolean> {
     const { app } = this;
     const model = app.model!, edits = app.propertyEdits;
     const parts = new Set(keys);
     const modified = edits ? Object.keys(edits.diff(model.keys).elements).filter((key) => parts.has(key)).length : 0;
-    return modified === 0 || window.confirm(`${plural(modified, 'pièce modifiée', 'pièces modifiées')} dans ce découpage : ces modifications seront perdues (« Enregistrer mes modifications » les enregistre d’abord). ${question}`);
+    return modified === 0 || confirm({ title, action, danger: true, text: `Vous avez modifié ${plural(modified, 'pièce')} de ce découpage : ces modifications seront perdues.` });
   }
 
-  private remove(id: string): void {
+  private async remove(id: string): Promise<void> {
     const { app } = this;
     const model = app.model;
     const definition = app.splits?.definitions.find((item) => item.id === id);
     if (!app.splits || !model || !definition || this.blocked) return;
     // Les modifications faites sur ses pièces disparaissent avec elles (voir PropertyEdits.reindex).
-    if (!this.confirmLoss(this.partsOf(definition).map((i) => model.keys[i]), 'Retirer le découpage ?')) return;
+    if (!await this.confirmLoss(this.partsOf(definition).map((i) => model.keys[i]), 'Retirer le découpage ?', 'Retirer') || app.model !== model) return;
     const change = app.splits.remove(id, this.source());
     this.note = 'Découpage retiré : les originaux sont de retour.';
     if (change) app.changeParts(change);

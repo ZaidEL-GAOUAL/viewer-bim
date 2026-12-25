@@ -191,9 +191,9 @@ export class Sketch {
   }
 
   get hint(): string {
-    if (this.mode === 'polygon') return 'Cliquez les sommets de la zone ; cliquez le premier point (ou Entrée) pour la fermer. Alt : sans aimant. Maj : tracé droit. Échap : terminer.';
-    if (this.mode === 'free') return 'Tracé libre : cliquez chaque point ; chaque segment doit traverser l’élément de part en part. Cliquez de nouveau le dernier point pour finir. Retour arrière : effacer.';
-    return 'Cliquez deux points par coupe ; la coupe traverse toute la sélection. Alt : sans aimant. Maj : tracé droit. Retour arrière : effacer la dernière.';
+    if (this.mode === 'polygon') return 'Cliquez les sommets, puis le premier point pour fermer la zone. Maj : tracé droit.';
+    if (this.mode === 'free') return 'Cliquez chaque point du tracé, puis de nouveau le dernier pour finir.';
+    return 'Cliquez deux points : la coupe traverse tout. Maj : tracé droit.';
   }
 
   start(mode: SketchMode, height: number): void {

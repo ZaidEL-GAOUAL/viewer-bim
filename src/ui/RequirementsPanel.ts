@@ -6,6 +6,9 @@ import { addObservations, locate, observationFromFailures } from '../data/observ
 import { runSliced } from '../engine/sliced.ts';
 import type { App } from './App.ts';
 import { button, clear, download, h } from './dom.ts';
+import { fileCard } from './fileCard.ts';
+import { iconButton, labelButton } from './icons.ts';
+import { confirm, field } from './kit.ts';
 import { elementRef, elementsPoint, openFiles } from './elementRefs.ts';
 import { authorName } from './ObservationsPanel.ts';
 
@@ -23,9 +26,14 @@ export class RequirementsPanel {
   readonly summary = 'Vérifier une liste ou un fichier IDS, remplir ce qui manque';
   readonly el: HTMLElement;
   private readonly app: App;
-  private readonly list = h('textarea', { class: 'tool-text', attrs: { rows: '4', spellcheck: 'false', 'aria-label': 'Règles, une par ligne', placeholder: 'Catégorie = Mur -> Résistance au feu ; Niveau\n* -> Lot' } });
-  private readonly classProperty = h('input', { attrs: { type: 'text', value: (ifcPreset as IdsMapping).classProperty, 'aria-label': 'Propriété qui porte la classe IFC' } });
-  private readonly idsName = h('span', { class: 'hint' });
+  private readonly list = h('textarea', { class: 'tool-text', attrs: { rows: '4', spellcheck: 'false', placeholder: 'Catégorie = Mur -> Résistance au feu\n* -> Lot' } });
+  private readonly classProperty = h('input', { attrs: { type: 'text', value: (ifcPreset as IdsMapping).classProperty } });
+  /** Le fichier IDS ouvert, et de quoi le retirer. */
+  private readonly idsCard = fileCard({ label: 'Fichier IDS' }, iconButton('close', 'Retirer ce fichier IDS', () => {
+    this.ids = null;
+    this.idsCard.hidden = true;
+    clear(this.results);
+  }));
   private readonly results = h('div', { class: 'requirement-results' });
   private ids: { name: string; xml: string } | null = null;
   private rules: RequirementRule[] = [];
@@ -44,15 +52,14 @@ export class RequirementsPanel {
       if (chosen) void chosen.text().then((xml) => { this.ids = { name: chosen.name, xml }; void this.check(); });
     });
     this.el = h('section', { class: 'card tool-card', attrs: { hidden: '', 'aria-label': this.label } },
-      h('div', { class: 'card-head' }, h('h2', { class: 'card-title', text: this.label }),
-        button('×', () => this.toggle(false), { class: 'close-button', title: 'Fermer', attrs: { 'aria-label': 'Fermer les propriétés requises' } })),
-      h('p', { class: 'hint', text: 'Une règle par ligne : « éléments -> propriétés ». Les éléments : « * » ou « Propriété = valeur » ; les propriétés séparées par « ; », chacune seule (doit être renseignée) ou « Propriété = valeur ».' }),
-      this.list,
-      h('div', { class: 'tool-row' }, button('Ouvrir un IDS…', () => file.click(), { title: 'Fichier IDS 1.0 (buildingSMART) : entité, attribut, propriété' }), this.idsName, file),
-      h('label', { class: 'tool-field' }, h('span', { class: 'field-label', text: 'Classe IFC (IDS)' }), this.classProperty),
-      h('div', { class: 'dimensions-actions' }, button('Vérifier', () => void this.check(), { class: 'primary' })),
+      field({ label: 'Règles', control: this.list, hint: 'Une par ligne : les éléments, une flèche, ce qu’ils doivent porter. « * » veut dire tous les éléments.' }),
+      labelButton('file', 'Ouvrir un fichier IDS…', () => file.click(), { title: 'Les exigences au format buildingSMART IDS 1.0' }), this.idsCard, file,
+      labelButton('list', 'Vérifier', () => void this.check(), { class: 'primary wide' }),
       this.results,
+      h('details', {}, h('summary', { text: 'Réglages' }), h('div', { class: 'tool-block' },
+        field({ label: 'Propriété qui porte la classe IFC', control: this.classProperty, hint: 'Lue pour vérifier un fichier IDS.' }))),
     );
+    this.idsCard.hidden = true;
     app.on('model', () => { this.failures = []; clear(this.results); });
     // Pièces refaites, maquette ajoutée ou retirée : les numéros ont changé, « Remplir », les observations et le CSV viseraient d'autres éléments.
     app.on('metadata', () => {
@@ -81,14 +88,15 @@ export class RequirementsPanel {
         const parsed = parseIds(this.ids.xml, { ...(ifcPreset as IdsMapping), classProperty: this.classProperty.value.trim() || (ifcPreset as IdsMapping).classProperty });
         this.rules.push(...parsed.rules);
         unsupported = parsed.unsupported;
-        this.idsName.textContent = `${parsed.title || this.ids.name} : ${plural(parsed.rules.length, 'règle')}`;
+        this.idsCard.set(`${parsed.title || this.ids.name} (${plural(parsed.rules.length, 'règle')})`);
+        this.idsCard.hidden = false;
       }
     } catch (error) {
       this.results.append(h('p', { class: 'hint warning', text: error instanceof Error ? error.message : String(error) }));
       return;
     }
     if (this.rules.length === 0) {
-      this.results.append(h('p', { class: 'hint', text: 'Écrivez une règle ou ouvrez un fichier IDS.' }));
+      this.results.append(h('p', { class: 'hint', text: 'Écrivez une règle, ou ouvrez un fichier IDS.' }));
       return;
     }
     // Les originaux remplacés par leurs pièces ne comptent pas : leurs pièces sont vérifiées à leur place.
@@ -106,11 +114,12 @@ export class RequirementsPanel {
     this.failures = failures;
     unsupported.push(...[...undecided].map(([text, count]) => `${text} (${plural(count, 'élément')})`));
     const failing = new Set(this.failures.map((failure) => failure.element));
-    this.results.append(h('p', { class: 'dimensions-title', text: this.failures.length === 0 ? (undecided.size > 0 ? 'Tout ce qui a pu être vérifié est conforme.' : 'Tout est conforme.') : `${plural(this.failures.length, 'manquement')} sur ${plural(failing.size, 'élément')}` }));
+    this.results.append(h('p', { class: 'dimensions-title', text: this.failures.length === 0 ? (undecided.size > 0 ? 'Tout ce qui a pu être vérifié est conforme' : 'Tout est conforme') : `${plural(this.failures.length, 'manque')} sur ${plural(failing.size, 'élément')}` }));
     if (unsupported.length > 0) {
-      this.results.append(h('details', { class: 'hint' }, h('summary', { text: `${plural(unsupported.length, 'point')} de l’IDS non vérifié${unsupported.length > 1 ? 's' : ''}` }),
-        h('ul', {}, ...unsupported.map((text) => h('li', { text })))));
+      this.results.append(h('details', {}, h('summary', { text: `${plural(unsupported.length, 'point')} non vérifié${unsupported.length > 1 ? 's' : ''}` }),
+        h('ul', { class: 'hint' }, ...unsupported.map((text) => h('li', { text })))));
     }
+    const first = this.failures.reduce((low, failure) => Math.min(low, failure.rule), Infinity);
     this.rules.forEach((rule, r) => {
       const failures = this.failures.filter((failure) => failure.rule === r);
       if (failures.length === 0) return;
@@ -119,30 +128,30 @@ export class RequirementsPanel {
       for (const failure of failures.slice(0, MAX_ROWS)) {
         const row = h('button', { class: 'dimensions-row', attrs: { type: 'button' } },
           h('span', { class: 'dimensions-name', text: app.elementLabel(failure.element) }),
-          h('span', { class: 'dimensions-values', text: `${failure.property} · requis : ${failure.required} · en place : ${failure.actual}` }));
+          h('span', { class: 'dimensions-values', text: failure.required === 'renseignée' ? `${failure.property} n’est pas rempli` : `${failure.property} : ${failure.actual}, demandé : ${failure.required}` }));
         row.addEventListener('click', () => { app.select([failure.element], 'panel'); app.fitTo([failure.element]); });
         rows.append(h('li', {}, row));
       }
-      this.results.append(h('div', { class: 'requirement-rule' },
-        h('p', { class: 'field-label', text: `${rule.name} (${integer.format(failures.length)})` }),
-        rows,
-        failures.length > MAX_ROWS ? h('p', { class: 'hint', text: `… et ${integer.format(failures.length - MAX_ROWS)} autres, dans le CSV.` }) : null,
-        h('div', { class: 'tool-row' }, button(`Sélectionner (${integer.format(elements.length)})`, () => app.select(elements, 'panel'))),
+      this.results.append(h('details', { class: 'requirement-rule', attrs: r === first ? { open: '' } : {} },
+        h('summary', {}, h('span', { text: rule.name }), h('span', { class: 'count', text: integer.format(failures.length) })),
         ...this.fillers(failures),
+        rows,
+        failures.length > MAX_ROWS ? h('p', { class: 'hint', text: `… et ${integer.format(failures.length - MAX_ROWS)} autres, dans l’export.` }) : null,
+        button(elements.length > 1 ? `Choisir ces ${integer.format(elements.length)} éléments` : 'Choisir cet élément', () => app.select(elements, 'panel'), { class: 'small' }),
       ));
     });
     if (this.failures.length > 0) {
-      this.results.append(h('div', { class: 'dimensions-actions' },
-        button(`Créer des observations (${integer.format(failing.size)})`, () => this.observations(), { title: 'Une observation par élément en défaut, avec la liste de ce qui manque (suivi de chantier)', attrs: { 'data-module': 'chantier' } }),
-        button('Exporter en CSV', () => {
+      this.results.append(h('div', { class: 'tool-row' },
+        labelButton('pin', 'Créer des observations', () => void this.observations(), { title: 'Une par élément en défaut, avec la liste de ce qui manque', attrs: { 'data-module': 'chantier' } }),
+        button('Exporter (CSV)', () => {
           const csv = failuresCsv(this.failures, this.rules, model.keys, (i) => app.elementLabel(i));
-          download(new Blob(['﻿', csv], { type: 'text/csv' }), 'proprietes-requises.csv');
-        })));
+          download(new Blob(['\uFEFF', csv], { type: 'text/csv' }), 'proprietes-requises.csv');
+        }, { title: 'Pour Excel ou un tableur' })));
     }
   }
 
   /** Une observation par élément en défaut (une seule fois par élément), avec ses manquements en description. */
-  private observations(): void {
+  private async observations(): Promise<void> {
     const { app } = this;
     const byElement = new Map<number, string[]>();
     for (const failure of this.failures) {
@@ -150,7 +159,7 @@ export class RequirementsPanel {
       lines.push(`${failure.property} : requis ${failure.required}, en place ${failure.actual}`);
       byElement.set(failure.element, lines);
     }
-    if (byElement.size > 200 && !window.confirm(`Créer ${integer.format(byElement.size)} observations ?`)) return;
+    if (byElement.size > 200 && !await confirm({ title: `Créer ${integer.format(byElement.size)} observations ?`, text: 'Une par élément en défaut. Vous les retrouverez dans « Observations ».', action: 'Créer' })) return;
     const author = authorName() || 'Viewer BIM', now = new Date();
     const { lists, settings } = app.observations;
     const files = openFiles(app);
@@ -161,7 +170,7 @@ export class RequirementsPanel {
     }));
     const { book, added } = addObservations(app.observations, list);
     app.setObservations(book);
-    app.toast(added > 0 ? `${plural(added, 'observation créée', 'observations créées')} : groupe « Chantier », outil « Observations ».` : 'Ces éléments ont déjà leurs observations.');
+    app.toast(added > 0 ? `${plural(added, 'observation créée', 'observations créées')} : ouvrez « Observations » pour les suivre.` : 'Ces éléments ont déjà leurs observations.');
   }
 
   /** Un champ par propriété requise : la valeur saisie est écrite sur les éléments en défaut, en une étape annulable. */
@@ -175,7 +184,7 @@ export class RequirementsPanel {
       else byProperty.set(failure.property, [failure.element]);
     }
     return [...byProperty].map(([property, elements]) => {
-      const input = h('input', { attrs: { type: 'text', 'aria-label': `Valeur de ${property}`, placeholder: `Valeur de ${property}` } });
+      const input = h('input', { attrs: { type: 'text', 'aria-label': `Valeur de ${property}`, placeholder: `${property} à écrire partout` } });
       const fill = button('Remplir', () => {
         const value = input.value.trim();
         if (!value) return;

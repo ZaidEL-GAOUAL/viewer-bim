@@ -6,7 +6,9 @@ import { cadFrame, cutPaths } from '../engine/cutPaths.ts';
 import { runSliced } from '../engine/sliced.ts';
 import { integer, plural } from '../data/text.ts';
 import type { App } from './App.ts';
-import { button, clear, download, h } from './dom.ts';
+import { clear, download, h } from './dom.ts';
+import { labelButton } from './icons.ts';
+import { checkbox, field } from './kit.ts';
 import { viewFacts } from './printJob.ts';
 
 export interface DxfOptions {
@@ -16,7 +18,7 @@ export interface DxfOptions {
   notes: boolean;
 }
 
-export const NO_PLANE_REASON = 'Ouvrez un plan ou une coupe vue de face : le DXF contient les lignes de coupe de la vue.';
+export const NO_PLANE_REASON = 'Ouvrez d’abord un plan ou une coupe vue de face : ce sont ses lignes qui partent en DXF.';
 
 /**
  * Le DXF de la coupe vue de face (un plan d'étage ou une coupe). Les mètres sont ceux du modèle d'origine, passés en axes de
@@ -77,25 +79,23 @@ export async function buildDxf(app: App, options: DxfOptions, onProgress: (progr
 
 /** Carte « DXF » : la propriété qui nomme les calques, les textes, l'export. */
 export class DxfDialog {
-  readonly label = 'DXF (AutoCAD, BricsCAD, Revit)';
+  readonly label = 'Lignes DXF';
   readonly el: HTMLElement;
   private readonly app: App;
-  private readonly property = h('select', { attrs: { 'aria-label': 'Propriété des calques' } });
-  private readonly notes = h('input', { attrs: { type: 'checkbox', checked: '' } });
+  private readonly property = h('select');
+  private readonly notes = checkbox({ label: 'Ajouter les textes', hint: 'Le nom de la vue, l’altitude et le repère', checked: true });
   private readonly status = h('p', { class: 'hint' });
   private readonly run: HTMLButtonElement;
 
   constructor(app: App) {
     this.app = app;
-    this.run = button('Exporter le DXF', () => void this.export(), { class: 'primary' });
+    this.run = labelButton('export', 'Enregistrer le DXF', () => void this.export(), { class: 'primary wide' });
     this.el = h('section', { class: 'card tool-card', attrs: { hidden: '', 'aria-label': this.label } },
-      h('div', { class: 'card-head' }, h('h2', { class: 'card-title', text: this.label }),
-        button('×', () => this.toggle(false), { class: 'close-button', title: 'Fermer', attrs: { 'aria-label': 'Fermer l’export DXF' } })),
-      h('p', { class: 'hint', text: 'Les lignes de coupe du plan ou de la coupe affichée, en mètres, à leur taille réelle. Pas de DWG : le DXF s’ouvre dans AutoCAD, BricsCAD et Revit.' }),
-      h('label', { class: 'tool-field' }, h('span', { class: 'field-label', text: 'Calques par' }), this.property),
-      h('label', { class: 'tool-check' }, this.notes, h('span', { text: 'Ajouter les textes (vue, altitude, repère)' })),
+      h('p', { class: 'hint', text: 'Les lignes de la coupe affichée, en mètres, à leur taille réelle. S’ouvre dans AutoCAD, BricsCAD et Revit.' }),
+      field({ label: 'Un calque par', control: this.property }),
+      this.notes,
       this.status,
-      h('div', { class: 'dimensions-actions' }, this.run));
+      this.run);
     for (const event of ['model', 'view', 'grouping'] as const) app.on(event, () => this.sync());
   }
 
@@ -111,11 +111,12 @@ export class DxfDialog {
     if (this.el.hidden) return;
     const chosen = this.property.value || app.grouping[0] || '';
     clear(this.property);
-    this.property.append(h('option', { text: 'Un seul calque', attrs: { value: '' } }), ...app.store.paths.map((path) => h('option', { text: path, attrs: { value: path } })));
+    this.property.append(h('option', { text: 'Tout sur un calque', attrs: { value: '' } }), ...app.store.paths.map((path) => h('option', { text: path, attrs: { value: path } })));
     this.property.value = app.store.paths.includes(chosen) ? chosen : '';
     const ready = app.model !== null && !app.mapOpen && viewFacts(app).facing.length > 0;
     this.run.disabled = !ready;
     this.status.textContent = ready ? '' : NO_PLANE_REASON;
+    this.status.hidden = ready;
   }
 
   private async export(): Promise<void> {
@@ -123,7 +124,7 @@ export class DxfDialog {
     this.run.disabled = true;
     try {
       app.busy('Export DXF…');
-      const drawing = await buildDxf(app, { property: this.property.value || null, notes: this.notes.checked }, (progress) => app.busy(`Export DXF… ${Math.round(progress * 100)} %`));
+      const drawing = await buildDxf(app, { property: this.property.value || null, notes: this.notes.control.checked }, (progress) => app.busy(`Export DXF… ${Math.round(progress * 100)} %`));
       if (drawing.count === 0) {
         app.toast('Rien n’est coupé par ce plan : aucun fichier écrit.', true);
         return;

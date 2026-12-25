@@ -1,6 +1,7 @@
 import { PHASE_STATUSES, resolveFilter, type PhaseStatus } from '../data/phases.ts';
 import type { App } from './App.ts';
 import { clear, h } from './dom.ts';
+import { field } from './kit.ts';
 import { integer, s } from '../data/text.ts';
 
 /** Les états d'un élément dans une phase (voir data/phases.ts), au pluriel, pour le bilan sous les listes. */
@@ -29,21 +30,14 @@ export class PhasePanel {
 
   constructor(app: App) {
     this.app = app;
-    this.phase = h('select', { attrs: { id: 'phase-select', 'aria-label': 'Phase' } });
-    this.filter = h('select', { attrs: { id: 'phase-filter-select', 'aria-label': 'Filtre de phase' } });
-    this.summary = h('p', { class: 'hint phase-summary', attrs: { role: 'status' } });
+    this.phase = h('select', );
+    this.filter = h('select', );
+    this.summary = h('p', { class: 'hint', attrs: { role: 'status' } });
     this.phase.addEventListener('change', () => this.choose());
     this.filter.addEventListener('change', () => this.choose());
 
-    this.el = h('section', { class: 'phase-section', attrs: { 'aria-label': 'Phases', hidden: '' } },
-      h('h3', { text: 'Phases' }),
-      h('p', { class: 'hint', text: 'Le modèle tel qu’il est dans une phase du projet : le filtre décide ce que devient chaque élément (nouveau, existant, démoli…).' }),
-      h('div', { class: 'phase-fields' },
-        h('label', { class: 'field-label', attrs: { for: 'phase-select' }, text: 'Phase' }), this.phase,
-        h('label', { class: 'field-label', attrs: { for: 'phase-filter-select' }, text: 'Filtre de phase' }), this.filter,
-      ),
-      this.summary,
-    );
+    this.el = h('section', { class: 'filter-block', attrs: { 'aria-label': 'Phase', hidden: '' } },
+      field({ label: 'Phase du projet', control: this.phase }), field({ label: 'Éléments montrés', control: this.filter }), this.summary);
 
     app.on('model', () => this.rebuild());
     app.on('phase', () => this.sync());
@@ -58,7 +52,7 @@ export class PhasePanel {
     clear(this.phase);
     clear(this.filter);
     if (!phases) return;
-    this.phase.append(h('option', { text: 'Aucune (tout le modèle)', attrs: { value: NONE } }));
+    this.phase.append(h('option', { text: 'Toutes', attrs: { value: NONE } }));
     for (const name of phases.order) this.phase.append(h('option', { text: name, attrs: { value: name } }));
     for (const filter of phases.filters) this.filter.append(h('option', { text: filter.default ? `${filter.name} (par défaut)` : filter.name, attrs: { value: filter.name } }));
     this.sync();
@@ -89,7 +83,6 @@ export class PhasePanel {
     const evaluation = this.app.phaseEvaluation;
     clear(this.summary);
     if (!selection || !evaluation) {
-      this.summary.textContent = 'Aucune phase choisie : tout le modèle est affiché.';
       return;
     }
     const parts = PHASE_STATUSES.filter((status) => evaluation.counts[status] > 0).map((status) => `${integer.format(evaluation.counts[status])} ${STATUS_LABELS[status]}`);

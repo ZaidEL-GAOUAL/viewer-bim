@@ -15,6 +15,8 @@ import { withoutExtension } from '../engine/fileKinds.ts';
 import { Pins } from '../engine/pins.ts';
 import type { App } from './App.ts';
 import { button, clear, download, h, stored } from './dom.ts';
+import { icon, iconButton, labelButton } from './icons.ts';
+import { checkbox, confirm, dialog, emptyState, field, menu } from './kit.ts';
 import { aimedCamera, bcfContext, elementRef, elementsPoint, isRevitSession, lookPoint, openFiles, refResolver } from './elementRefs.ts';
 import { observationsPdf } from './observationReport.ts';
 import { markerOf, snapshotFrom } from './observationSnapshot.ts';
@@ -31,19 +33,19 @@ const localDay = () => new Date().toLocaleDateString('sv-SE');
 const mm = (v: readonly number[]): Vec3 => v.map((x) => Math.round(x * 1000) / 1000 + 0) as Vec3;
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-function choice(values: readonly string[], value: string, label: string, empty?: string): HTMLSelectElement {
+/** Une liste qui garde la valeur de l'observation, même absente des listes du projet. */
+function choice(values: readonly string[], value: string, empty?: string): HTMLSelectElement {
   const options = [...new Set([...values, ...(value ? [value] : [])])];
-  const select = h('select', { attrs: { 'aria-label': label } }, ...(empty !== undefined ? [h('option', { text: empty, attrs: { value: '' } })] : []), ...options.map((option) => h('option', { text: option, attrs: { value: option } })));
+  const select = h('select', {}, ...(empty !== undefined ? [h('option', { text: empty, attrs: { value: '' } })] : []), ...options.map((option) => h('option', { text: option, attrs: { value: option } })));
   select.value = value;
   return select;
 }
-const field = (label: string, control: HTMLElement) => h('label', { class: 'tool-field' }, h('span', { class: 'field-label', text: label }), control);
 
 /**
- * Carte « Observations » (menu « Chantier ») : le suivi de chantier dans le viewer, pour une personne, en fichiers. Une
+ * Carte « Observations » : le suivi de chantier dans le viewer, pour une personne, en fichiers. Une
  * observation se crée depuis la sélection ou d'un clic sur la maquette ou sur un plan ouvert : la vue, la coupe et une image
- * sont gardées avec elle. Photos (réduites à 1 500 px), commentaires signés, statut aux transitions permises. Liste filtrée,
- * triée, groupée ; un clic ouvre la vue et sélectionne l'élément. Repères dans la vue, couleurs par statut (état passager).
+ * sont gardées avec elle. Photos (réduites à 1 500 px), commentaires signés, statut aux transitions permises. La liste, filtrée,
+ * triée, groupée, ou la fiche d'une observation, jamais les deux ; un clic ouvre la vue et sélectionne l'élément. Repères dans la vue, couleurs par statut (état passager).
  * Enregistrement : section `observations` des JSON (sans photos) et fichier .bcf (avec) ; rapport PDF et CSV.
  */
 export class ObservationsPanel {
@@ -62,24 +64,35 @@ export class ObservationsPanel {
   private quiet = false;
   private readonly note = h('p', { class: 'hint', attrs: { role: 'status' } });
   private readonly counts = h('p', { class: 'hint' });
+  /** Le nom et le nombre de choix faits dans « Filtrer et trier ». */
+  private readonly filterName = h('span', { text: 'Filtrer et trier' });
+  private readonly filterCount = h('span', { class: 'count' });
+  private readonly add: HTMLButtonElement;
+  /** Tout ce qui n'a de sens qu'avec des observations. */
+  private readonly listTools: HTMLElement;
+  private readonly home: HTMLElement;
+  private readonly exportMenu = menu({ label: 'Exporter', icon: 'export', items: [
+    { label: 'Rapport PDF', summary: 'Un tableau, puis une fiche par observation', run: () => void this.report() },
+    { label: 'Tableau (CSV)', summary: 'Pour Excel ou un tableur', run: () => this.csv() },
+    { label: 'Fichier BCF', summary: 'Tout, avec les photos, pour Revit ou un autre outil', run: () => void this.exportBcf() },
+  ] });
   private readonly list = h('div', { class: 'observation-list' });
   private readonly editor = h('div', { class: 'observation-editor', attrs: { hidden: '' } });
-  private readonly author = h('input', { attrs: { type: 'text', 'aria-label': 'Votre nom', placeholder: 'Signe les observations', autocomplete: 'name' } });
-  private readonly colour: HTMLButtonElement;
+  private readonly author = h('input', { attrs: { type: 'text', autocomplete: 'name' } });
+  private readonly colour = checkbox({ label: 'Colorer la maquette par statut', look: 'switch', onChange: (on) => this.setColouring(on) });
   private readonly filters = {
-    status: h('select', { attrs: { 'aria-label': 'Statut' } }), company: h('select', { attrs: { 'aria-label': 'Entreprise' } }),
-    trade: h('select', { attrs: { 'aria-label': 'Lot' } }), level: h('select', { attrs: { 'aria-label': 'Niveau' } }),
-    due: h('select', { attrs: { 'aria-label': 'Échéance' } }, h('option', { text: 'Toutes échéances', attrs: { value: '' } }), h('option', { text: 'En retard', attrs: { value: 'overdue' } }), h('option', { text: 'Échéance au plus tard le…', attrs: { value: 'before' } })),
+    status: h('select'), company: h('select'), trade: h('select'), level: h('select'),
+    due: h('select', {}, h('option', { text: 'Toutes', attrs: { value: '' } }), h('option', { text: 'En retard', attrs: { value: 'overdue' } }), h('option', { text: 'Au plus tard le…', attrs: { value: 'before' } })),
     before: h('input', { attrs: { type: 'date', 'aria-label': 'Échéance au plus tard le', hidden: '' } }),
-    text: h('input', { attrs: { type: 'search', 'aria-label': 'Rechercher', placeholder: 'Rechercher' } }),
-    sort: h('select', { attrs: { 'aria-label': 'Trier par' } }, ...Object.entries(SORT_LABELS).map(([value, text]) => h('option', { text: `Tri : ${text}`, attrs: { value } }))),
-    group: h('select', { attrs: { 'aria-label': 'Grouper par' } }, ...Object.entries(GROUP_LABELS).map(([value, text]) => h('option', { text: value === 'none' ? text : `Par ${text.toLowerCase()}`, attrs: { value } }))),
+    text: h('input', { attrs: { type: 'search', 'aria-label': 'Chercher une observation', placeholder: 'Chercher une observation' } }),
+    sort: h('select', {}, ...Object.entries(SORT_LABELS).map(([value, text]) => h('option', { text, attrs: { value } }))),
+    group: h('select', {}, ...Object.entries(GROUP_LABELS).map(([value, text]) => h('option', { text: value === 'none' ? 'Aucun' : text, attrs: { value } }))),
   };
   private readonly settings = {
-    level: h('input', { attrs: { type: 'text', list: 'observation-paths', 'aria-label': 'Propriété du niveau' } }),
-    room: h('input', { attrs: { type: 'text', list: 'observation-paths', 'aria-label': 'Propriété du local' } }),
-    zone: h('input', { attrs: { type: 'text', list: 'observation-paths', 'aria-label': 'Propriété de la zone' } }),
-    lists: Object.fromEntries((['kinds', 'statuses', 'done', 'trades', 'priorities', 'phases', 'companies'] as const).map((name) => [name, h('textarea', { class: 'tool-text', attrs: { rows: '3', spellcheck: 'false', 'aria-label': name } })])) as Record<Exclude<keyof ObservationLists, 'transitions'>, HTMLTextAreaElement>,
+    level: h('input', { attrs: { type: 'text', list: 'observation-paths' } }),
+    room: h('input', { attrs: { type: 'text', list: 'observation-paths' } }),
+    zone: h('input', { attrs: { type: 'text', list: 'observation-paths' } }),
+    lists: Object.fromEntries((['kinds', 'statuses', 'done', 'trades', 'priorities', 'phases', 'companies'] as const).map((name) => [name, h('textarea', { class: 'tool-text', attrs: { rows: '3', spellcheck: 'false' } })])) as Record<Exclude<keyof ObservationLists, 'transitions'>, HTMLTextAreaElement>,
   };
   private readonly paths = h('datalist', { attrs: { id: 'observation-paths' } });
   private readonly companies = h('datalist', { attrs: { id: 'observation-companies' } });
@@ -95,35 +108,32 @@ export class ObservationsPanel {
       bcfInput.value = '';
       if (file) void this.importBcf(file);
     });
-    this.colour = button('Couleurs par statut', () => this.setColouring(this.layer === null), { title: 'Colorer les éléments selon le statut de leurs observations (affichage seulement)', attrs: { 'aria-pressed': 'false' } });
     for (const control of Object.values(this.filters)) control.addEventListener(control instanceof HTMLInputElement && control.type === 'search' ? 'input' : 'change', () => this.refresh(false));
     const labels: Record<string, string> = { kinds: 'Types', statuses: 'Statuts', done: 'Statuts terminés', trades: 'Lots', priorities: 'Priorités', phases: 'Phases', companies: 'Entreprises' };
-    this.el = h('section', { class: 'card tool-card observations-card', attrs: { hidden: '', 'aria-label': this.label } },
-      h('div', { class: 'card-head' }, h('h2', { class: 'card-title', text: this.label }),
-        button('×', () => this.toggle(false), { class: 'close-button', title: 'Fermer', attrs: { 'aria-label': 'Fermer les observations' } })),
-      this.note,
-      field('Votre nom', this.author),
+    this.add = labelButton('plus', 'Noter une observation', () => this.start(), { class: 'primary wide' });
+    this.listTools = h('div', { class: 'observation-tools' },
+      this.filters.text,
+      h('details', {}, h('summary', {}, this.filterName, this.filterCount), h('div', { class: 'field-grid' },
+        field({ label: 'Statut', control: this.filters.status }), field({ label: 'Entreprise', control: this.filters.company }),
+        field({ label: 'Lot', control: this.filters.trade }), field({ label: 'Niveau', control: this.filters.level }),
+        h('div', {}, field({ label: 'Échéance', control: this.filters.due }), this.filters.before), field({ label: 'Trier par', control: this.filters.sort }),
+        field({ label: 'Regrouper par', control: this.filters.group }))),
+      this.counts);
+    this.home = h('div', { class: 'observation-home' },
+      this.add, this.note, this.listTools, this.list, this.colour,
       h('div', { class: 'tool-row' },
-        button('Depuis la sélection', () => void this.fromSelection(), { class: 'primary', title: 'Une observation sur les éléments sélectionnés, avec la vue et la coupe du moment' }),
-        button('Pointer sur la maquette', () => this.app.setTool('pin'), { title: 'Le prochain clic sur la maquette, ou sur un plan ouvert, pose l’observation' })),
-      h('div', { class: 'tool-row' },
-        button('Ouvrir un .bcf…', () => bcfInput.click(), { title: 'Ajouter les observations d’un fichier BCF (2.1 ou 3.0) ; une observation déjà là est mise à jour' }),
-        button('Exporter .bcf', () => void this.exportBcf(), { title: 'Toutes les observations, avec photos et images, en BCF 3.0' }),
-        button('Rapport PDF', () => void this.report(), { title: 'Les observations de la liste : tableau, puis une fiche chacune, par entreprise et par niveau' }),
-        button('CSV', () => this.csv(), { title: 'Les observations de la liste, pour un tableur' }),
-        this.colour, bcfInput),
+        this.exportMenu,
+        button('Ouvrir un BCF…', () => bcfInput.click(), { title: 'Ajouter les observations d’un fichier .bcf ; une observation déjà là est mise à jour' }), bcfInput),
       h('details', {},
         h('summary', { text: 'Réglages' }),
-        h('p', { class: 'hint', text: 'Propriétés des éléments lues comme emplacement d’une observation :' }),
-        field('Niveau', this.settings.level), field('Local', this.settings.room), field('Zone', this.settings.zone), this.paths,
-        h('p', { class: 'hint', text: 'Listes, une valeur par ligne :' }),
-        ...Object.entries(this.settings.lists).map(([name, area]) => field(labels[name], area)),
-        h('div', { class: 'dimensions-actions' }, button('Appliquer', () => this.applySettings(), { title: 'Garder les réglages et recalculer l’emplacement des observations' }))),
-      h('div', { class: 'tool-row' }, this.filters.status, this.filters.company, this.filters.trade, this.filters.level),
-      h('div', { class: 'tool-row' }, this.filters.due, this.filters.before, this.filters.text),
-      h('div', { class: 'tool-row' }, this.filters.sort, this.filters.group),
-      this.counts, this.list, this.editor, this.companies,
-    );
+        h('div', { class: 'tool-block' },
+          field({ label: 'Votre nom', control: this.author, hint: 'Il signe vos observations et vos commentaires.' }),
+          h('p', { class: 'hint', text: 'Propriétés des éléments qui disent où se trouve une observation :' }),
+          field({ label: 'Niveau', control: this.settings.level }), field({ label: 'Local', control: this.settings.room }), field({ label: 'Zone', control: this.settings.zone }), this.paths,
+          h('p', { class: 'hint', text: 'Les listes à choisir, une valeur par ligne :' }),
+          ...Object.entries(this.settings.lists).map(([name, area]) => field({ label: labels[name], control: area })),
+          button('Appliquer', () => this.applySettings(), { title: 'Garder les réglages et recalculer l’emplacement des observations' }))));
+    this.el = h('section', { class: 'card tool-card observations-card', attrs: { hidden: '', 'aria-label': this.label } }, this.home, this.editor, this.companies);
     app.viewClick = (event) => this.click(event);
     app.on('observations', () => this.refresh(!this.quiet));
     app.on('model', () => {
@@ -133,6 +143,7 @@ export class ObservationsPanel {
       this.refresh();
     });
     app.on('map', () => this.refresh(false));
+    for (const event of ['selection', 'tool'] as const) app.on(event, () => { if (!this.el.hidden) this.syncAdd(); });
   }
 
   toggle(open = this.el.hidden): boolean {
@@ -159,13 +170,47 @@ export class ObservationsPanel {
     return this.cache.resolve(ref);
   }
 
-  private requireAuthor(): string {
-    const name = this.author.value.trim();
-    if (!name) {
-      this.app.toast('Indiquez d’abord votre nom (en haut de la carte) : il signe les observations et les commentaires.', true);
-      this.author.focus();
-    } else stored.set(AUTHOR_KEY, name);
-    return name;
+  /** Le nom qui signe : demandé une fois, puis gardé. Vide si la personne renonce. */
+  private requireAuthor(): Promise<string> | string {
+    const known = this.author.value.trim();
+    if (known) return known;
+    return new Promise((resolve) => {
+      let name = '';
+      const input = field({ label: 'Votre nom', attrs: { autocomplete: 'name' } });
+      dialog({
+        title: 'Qui note ?', text: 'Votre nom signe vos observations et vos commentaires. Il reste dans ce navigateur.', size: 's', body: [input],
+        actions: [{ label: 'Annuler' }, { label: 'Continuer', primary: true, run: () => {
+          name = input.control.value.trim();
+          if (name) return true;
+          input.setError('Écrivez votre nom.');
+          input.control.focus();
+          return false;
+        } }],
+        onClose: () => {
+          if (name) {
+            this.author.value = name;
+            stored.set(AUTHOR_KEY, name);
+          }
+          resolve(name);
+        },
+      });
+    });
+  }
+
+  /** Le bouton dit où ira l'observation : sur les éléments choisis, ou là où l'on cliquera. */
+  private syncAdd(): void {
+    const placing = this.app.tool === 'pin', count = this.app.selection.size;
+    this.add.firstChild!.replaceWith(icon(placing ? 'close' : 'plus'));
+    this.add.lastChild!.textContent = placing ? 'Annuler' : count > 0 ? `Noter sur ${count > 1 ? `${integer.format(count)} éléments` : 'l’élément choisi'}` : 'Noter une observation';
+    this.add.classList.toggle('primary', !placing);
+    this.add.disabled = !this.app.model;
+  }
+
+  private start(): void {
+    const { app } = this;
+    if (app.tool === 'pin') app.setTool('select');
+    else if (app.selection.size > 0) void this.fromSelection();
+    else app.setTool('pin');
   }
 
   /** Remplace une observation ; `quiet` : la fiche n'est pas redessinée. */
@@ -179,9 +224,9 @@ export class ObservationsPanel {
     }
   }
 
-  private update(guid: string, change: (topic: Observation, author: string, now: Date) => Observation, quiet = false): void {
+  private async update(guid: string, change: (topic: Observation, author: string, now: Date) => Observation, quiet = false): Promise<void> {
+    const known = this.author.value.trim(), author = known || await this.requireAuthor();
     const topic = this.book.topics.find((item) => item.guid === guid);
-    const author = topic ? this.requireAuthor() : '';
     if (!topic || !author) return;
     try {
       this.commit(change(topic, author, new Date()), quiet);
@@ -209,12 +254,15 @@ export class ObservationsPanel {
 
   // ------------------------------------------------------------- création
 
+  /** Du bouton de la sélection : le panneau s'ouvre, l'observation se note sur les éléments choisis. */
+  noteSelection(): void {
+    if (this.el.hidden) this.toggle(true);
+    void this.fromSelection();
+  }
+
   private async fromSelection(): Promise<void> {
     if (!this.app.model) return;
-    if (this.app.selection.size === 0) {
-      this.app.toast('Sélectionnez d’abord un ou plusieurs éléments, ou utilisez « Pointer sur la maquette ».');
-      return;
-    }
+    if (this.app.selection.size === 0) return;
     await this.create([...this.app.selection]);
   }
 
@@ -260,8 +308,8 @@ export class ObservationsPanel {
   private async create(elements: number[], at?: { point: number[]; x: number; y: number }): Promise<void> {
     const { app } = this;
     const model = app.model;
-    const author = model ? this.requireAuthor() : '';
-    if (!model || !author) return;
+    const author = model ? await this.requireAuthor() : '';
+    if (!model || !author || model !== app.model) return;
     const point = at ? mm(yUpToZUp(toModelPoint(at.point, model.offset.toArray()))) : elementsPoint(app, elements);
     const plan = app.activeView?.kind === 'plan' ? app.activeView : null;
     const { width, height } = app.viewer.size;
@@ -422,7 +470,7 @@ export class ObservationsPanel {
       if (this.layer && app.transient === this.layer) app.setTransient(null);
       this.layer = null;
     }
-    this.colour.setAttribute('aria-pressed', String(this.layer !== null));
+    this.colour.control.checked = this.layer !== null;
   }
 
   private syncFilters(): void {
@@ -433,11 +481,13 @@ export class ObservationsPanel {
       select.append(h('option', { text: all, attrs: { value: '' } }), ...extra.map(([v, text]) => h('option', { text, attrs: { value: v } })), ...[...new Set(values)].map((v) => h('option', { text: v, attrs: { value: v } })));
       select.value = [...select.options].some((option) => option.value === value) ? value : '';
     };
-    fill(this.filters.status, 'Tous les statuts', lists.statuses, [[TODO, 'Non terminées']]);
-    fill(this.filters.company, 'Toutes les entreprises', [...lists.companies, ...topics.flatMap((t) => (t.assignedTo ? [t.assignedTo] : []))]);
-    fill(this.filters.trade, 'Tous les lots', lists.trades);
-    fill(this.filters.level, 'Tous les niveaux', sortedStoreys(topics.flatMap((t) => (t.location.level ? [t.location.level] : [])), this.app.levels));
+    fill(this.filters.status, 'Tous', lists.statuses, [[TODO, 'Non terminées']]);
+    fill(this.filters.company, 'Toutes', [...lists.companies, ...topics.flatMap((t) => (t.assignedTo ? [t.assignedTo] : []))]);
+    fill(this.filters.trade, 'Tous', lists.trades);
+    fill(this.filters.level, 'Tous', sortedStoreys(topics.flatMap((t) => (t.location.level ? [t.location.level] : [])), this.app.levels));
     this.filters.before.hidden = this.filters.due.value !== 'before';
+    const active = [this.filters.status, this.filters.company, this.filters.trade, this.filters.level, this.filters.due].filter((control) => control.value !== '').length;
+    this.filterCount.textContent = active > 0 ? plural(active, 'filtre') : '';
     clear(this.companies);
     for (const company of lists.companies) this.companies.append(h('option', { attrs: { value: company } }));
   }
@@ -463,9 +513,11 @@ export class ObservationsPanel {
     if (this.layer) this.setColouring(true);
     if (this.el.hidden) return;
     this.syncFilters();
-    this.note.textContent = !app.model ? 'Ouvrez d’abord une maquette.'
-      : app.mapOpen ? 'Carte ouverte : les repères sont masqués et la pose par clic attend sa fermeture ; la liste reste utilisable.'
-        : 'Chaque observation garde la vue, la coupe et une image. Enregistrez avec « Exporter .bcf » (photos comprises) et « Enregistrer mes modifications » ou « Toutes les propriétés » (groupe Exporter) (repères sur plan, réglages).';
+    this.syncAdd();
+    this.note.textContent = app.mapOpen ? 'La carte est ouverte : fermez-la pour voir les repères et noter au clic.' : '';
+    this.note.hidden = !this.note.textContent;
+    const none = this.book.topics.length === 0;
+    this.listTools.hidden = this.colour.hidden = this.exportMenu.hidden = none;
     this.renderCounts(list);
     this.renderList(list);
     if (editor) this.renderEditor();
@@ -479,15 +531,21 @@ export class ObservationsPanel {
     const resolve = this.app.model ? (ref: ElementRef) => this.resolve(ref) : null;
     const lost = resolve ? orphans(topics, (ref) => resolve(ref) !== undefined).length : 0;
     this.counts.textContent = [
-      `${plural(topics.length, 'observation')}${list.length !== topics.length ? ` (${integer.format(list.length)} affichée${list.length > 1 ? 's' : ''})` : ''}`,
-      `${integer.format(open.length)} non terminée${open.length > 1 ? 's' : ''}`, `${integer.format(late)} en retard`,
+      `${list.length !== topics.length ? `${integer.format(list.length)} sur ${plural(topics.length, 'observation')}` : plural(topics.length, 'observation')}`,
+      `${integer.format(open.length)} non terminée${open.length > 1 ? 's' : ''}`, late > 0 ? `${integer.format(late)} en retard` : '',
       lost > 0 ? `${plural(lost, 'élément introuvable', 'éléments introuvables')}` : '',
-    ].filter(Boolean).join(' · ') + (byCompany.length > 0 ? `. Non terminées par entreprise : ${byCompany.join(' · ')}.` : '');
+    ].filter(Boolean).join(', ');
+    this.counts.title = byCompany.length > 0 ? `Non terminées par entreprise : ${byCompany.join(', ')}` : '';
   }
 
   private renderList(list: readonly Observation[]): void {
     clear(this.list);
     const { lists } = this.book;
+    if (this.book.topics.length === 0) {
+      this.list.append(emptyState({ icon: 'pin', title: 'Rien à reprendre pour l’instant', text: 'Une observation garde la vue, la coupe et une image. Choisissez un élément ou cliquez sur la maquette.' }));
+      return;
+    }
+    if (list.length === 0) this.list.append(h('p', { class: 'hint', text: 'Aucune observation ne répond à ces filtres.' }));
     const key = this.filters.group.value as GroupKey;
     const order: Partial<Record<GroupKey, readonly string[]>> = { status: lists.statuses, company: lists.companies, phase: lists.phases, kind: lists.kinds, trade: lists.trades };
     const groups = groupObservations(list, key, order[key]);
@@ -496,15 +554,16 @@ export class ObservationsPanel {
       const rows = h('div');
       for (const topic of group.topics.slice(0, MAX_ROWS)) {
         const lost = resolve !== null && topic.elements.some((ref) => resolve(ref) === undefined);
-        const details = [topic.status, topic.assignedTo, topic.dueDate ? `échéance ${frenchDate(topic.dueDate)}` : '', isOverdue(topic, lists, localDay()) ? 'en retard' : '', lost ? 'élément introuvable' : '', !topic.point && !topic.pin ? 'sans position' : ''].filter(Boolean).join(' · ');
+        const late = isOverdue(topic, lists, localDay());
+        const details = [`N° ${topic.number}`, topic.status, topic.assignedTo, topic.dueDate && !late ? `pour le ${frenchDate(topic.dueDate)}` : '', lost ? 'élément introuvable' : '', !topic.point && !topic.pin ? 'sans position' : ''].filter(Boolean).join(', ');
         const row = h('button', { class: 'dimensions-row', attrs: { type: 'button', ...(topic.guid === this.current ? { 'aria-current': 'true' } : {}) } },
-          h('span', { class: 'dimensions-name' }, h('span', { class: 'compare-swatch', attrs: { style: `background:${statusColor(topic.status, lists)}` } }), `N° ${topic.number} · ${topic.title || '(sans titre)'}`),
-          h('span', { class: 'dimensions-values', text: details }));
+          h('span', { class: 'dimensions-name' }, h('span', { class: 'compare-swatch', attrs: { style: `background:${statusColor(topic.status, lists)}` } }), topic.title || 'Sans titre'),
+          h('span', { class: 'dimensions-values' }, details, late ? h('strong', { class: 'late', text: `, en retard depuis le ${frenchDate(topic.dueDate!)}` }) : null));
         row.addEventListener('click', () => this.open(topic));
         rows.append(row);
       }
-      this.list.append(key === 'none' ? rows : h('details', { attrs: groups.length <= 3 ? { open: '' } : {} }, h('summary', { text: `${group.label} (${integer.format(group.topics.length)})` }), rows));
-      if (group.topics.length > MAX_ROWS) this.list.append(h('p', { class: 'hint', text: `… et ${integer.format(group.topics.length - MAX_ROWS)} autres : filtrez, ou voyez le CSV.` }));
+      this.list.append(key === 'none' ? rows : h('details', { attrs: groups.length <= 3 ? { open: '' } : {} }, h('summary', {}, h('span', { text: group.label }), h('span', { class: 'count', text: integer.format(group.topics.length) })), rows));
+      if (group.topics.length > MAX_ROWS) this.list.append(h('p', { class: 'hint', text: `… et ${integer.format(group.topics.length - MAX_ROWS)} autres : filtrez, ou exportez la liste.` }));
     }
   }
 
@@ -514,38 +573,39 @@ export class ObservationsPanel {
     clear(this.editor);
     const topic = this.book.topics.find((item) => item.guid === this.current);
     this.editor.hidden = !topic;
+    this.home.hidden = !!topic;
     if (!topic) return;
     const { lists } = this.book;
     const guid = topic.guid;
     const edit = (control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, change: (value: string) => Partial<Observation>) =>
-      control.addEventListener('change', () => this.update(guid, (t, author, now) => touched(t, change(control.value.trim()), author, now), true));
-    const title = h('input', { attrs: { type: 'text', 'aria-label': 'Titre', placeholder: 'Titre' } });
+      control.addEventListener('change', () => void this.update(guid, (t, author, now) => touched(t, change(control.value.trim()), author, now), true));
+    const title = h('input', { attrs: { type: 'text', placeholder: 'Ce qui est à reprendre' } });
     title.value = topic.title;
     edit(title, (value) => ({ title: value }));
-    const kind = choice(lists.kinds, topic.type, 'Type');
+    const kind = choice(lists.kinds, topic.type);
     edit(kind, (value) => ({ type: value }));
-    const status = choice([topic.status, ...allowedStatuses(lists, topic.status)], topic.status, 'Statut');
-    status.addEventListener('change', () => this.update(guid, (t, author, now) => changeStatus(t, status.value, lists, author, now)));
-    const company = h('input', { attrs: { type: 'text', list: 'observation-companies', 'aria-label': 'Entreprise' } });
+    const status = choice([topic.status, ...allowedStatuses(lists, topic.status)], topic.status);
+    status.addEventListener('change', () => void this.update(guid, (t, author, now) => changeStatus(t, status.value, lists, author, now)));
+    const company = h('input', { attrs: { type: 'text', list: 'observation-companies' } });
     company.value = topic.assignedTo ?? '';
     edit(company, (value) => ({ assignedTo: value || undefined }));
-    const trade = choice(lists.trades, topic.labels[0] ?? '', 'Lot', '—');
+    const trade = choice(lists.trades, topic.labels[0] ?? '', 'Aucun');
     edit(trade, (value) => ({ labels: value ? [value] : [] }));
-    const phase = choice(lists.phases, topic.stage ?? '', 'Phase', '—');
+    const phase = choice(lists.phases, topic.stage ?? '', 'Aucune');
     phase.addEventListener('change', () => { this.lastPhase = phase.value; });
     edit(phase, (value) => ({ stage: value || undefined }));
-    const priority = choice(lists.priorities, topic.priority ?? '', 'Priorité', '—');
+    const priority = choice(lists.priorities, topic.priority ?? '', 'Aucune');
     edit(priority, (value) => ({ priority: value || undefined }));
-    const due = h('input', { attrs: { type: 'date', 'aria-label': 'Échéance' } });
+    const due = h('input', { attrs: { type: 'date' } });
     due.value = topic.dueDate?.slice(0, 10) ?? '';
     edit(due, (value) => ({ dueDate: value ? `${value}T00:00:00Z` : undefined }));
-    const description = h('textarea', { class: 'tool-text observation-description', attrs: { rows: '3', 'aria-label': 'Description', placeholder: 'Description' } });
+    const description = h('textarea', { class: 'tool-text observation-description', attrs: { rows: '3' } });
     description.value = topic.description ?? '';
     edit(description, (value) => ({ description: value || undefined }));
 
     const resolve = (ref: ElementRef) => this.resolve(ref);
     const lost = topic.elements.filter((ref) => resolve(ref) === undefined).length;
-    const where = [topic.location.level && `Niveau ${topic.location.level}`, topic.location.room && `Local ${topic.location.room}`, topic.location.zone && `Zone ${topic.location.zone}`, topic.pin && `plan « ${topic.pin.plan} »`].filter(Boolean).join(' · ');
+    const where = [topic.location.level && `Niveau ${topic.location.level}`, topic.location.room && `Local ${topic.location.room}`, topic.location.zone && `Zone ${topic.location.zone}`, topic.pin && `plan « ${topic.pin.plan} »`].filter(Boolean).join(', ');
 
     const photoInput = h('input', { attrs: { type: 'file', accept: 'image/*', capture: 'environment', multiple: '', hidden: '' } });
     photoInput.addEventListener('change', () => {
@@ -564,46 +624,50 @@ export class ObservationsPanel {
     const snapshot = topic.viewpoints.find((viewpoint) => viewpoint.snapshot)?.snapshot;
     if (snapshot) photos.append(image(snapshot, 'Vue de l’observation'));
     for (const document of topic.documents) {
-      const remove = button('×', () => {
-        if (window.confirm(`Retirer « ${document.filename} » de l’observation ?`)) this.update(guid, (t, author, now) => touched(t, { documents: t.documents.filter((d) => d.guid !== document.guid) }, author, now));
-      }, { class: 'view-action', title: 'Retirer cette photo' });
+      const remove = iconButton('close', `Retirer ${document.filename}`, async () => {
+        if (await confirm({ title: 'Retirer cette photo ?', text: document.filename, action: 'Retirer', danger: true })) void this.update(guid, (t, author, now) => touched(t, { documents: t.documents.filter((d) => d.guid !== document.guid) }, author, now));
+      });
       photos.append(h('span', { class: 'observation-photo' }, document.data && document.data.type.startsWith('image/') ? image(document.data, document.filename) : h('span', { class: 'hint', text: `${document.filename}${document.data || document.url ? '' : ' (dans le .bcf)'}` }), remove));
     }
-    const comment = h('textarea', { class: 'tool-text', attrs: { rows: '2', 'aria-label': 'Commentaire', placeholder: 'Commentaire' } });
+    const comment = h('textarea', { class: 'tool-text', attrs: { rows: '2' } });
     const comments = h('ol', { class: 'observation-comments' }, ...topic.comments.map((item) => h('li', {},
-      h('span', { class: 'dimensions-values', text: `${new Date(item.date).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} · ${item.author}` }), h('span', { text: item.text }))));
+      h('span', { class: 'dimensions-values', text: `${new Date(item.date).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}, ${item.author}` }), h('span', { text: item.text }))));
 
+    const back = () => { this.current = null; this.refresh(); };
     this.editor.append(
-      h('h3', { class: 'dimensions-title', text: `Observation N° ${topic.number}` }),
-      ...(topic.files?.length ? [h('p', { class: 'dimensions-values', text: `Vue sur ${seenOn(topic)}` })] : []),
-      title,
-      h('div', { class: 'tool-row' }, kind, status),
-      field('Entreprise', company), field('Lot', trade), field('Phase', phase), field('Priorité', priority), field('Échéance', due),
-      description,
-      h('p', { class: lost > 0 ? 'hint warning' : 'hint', text: [where || 'Emplacement : désignez les propriétés dans « Réglages ».', lost > 0 ? `${plural(lost, 'élément introuvable')} dans la maquette ouverte (fichier réexporté ?) : le point et le niveau restent.` : ''].filter(Boolean).join(' ') }),
-      photos,
-      h('div', { class: 'tool-row' }, button('Ajouter des photos', () => photoInput.click(), { title: 'Depuis le disque ou l’appareil photo ; réduites à 1 500 px' }), photoInput),
-      comments,
-      comment,
-      h('div', { class: 'tool-row' },
-        button('Commenter', () => {
-          const text = comment.value.trim();
-          if (text) this.update(guid, (t, author, now) => addComment(t, text, author, now));
-        }),
-        button('Voir', () => this.open(topic), { title: 'Ouvrir la vue de l’observation et sélectionner ses éléments' }),
-        button('Supprimer', () => {
-          if (!window.confirm(`Supprimer l’observation N° ${topic.number} ?`)) return;
+      h('div', { class: 'observation-head' }, labelButton('back', 'Toutes les observations', back, { class: 'quiet' }),
+        menu({ label: 'Actions sur cette observation', title: 'Actions', look: 'icon', items: [{ label: 'Supprimer l’observation…', danger: true, run: async () => {
+          if (!await confirm({ title: `Supprimer l’observation n° ${topic.number} ?`, text: 'Ses photos et ses commentaires partent avec elle.', action: 'Supprimer', danger: true })) return;
           this.current = null;
           this.app.setObservations({ ...this.book, topics: this.book.topics.filter((t) => t.guid !== guid) });
-        }),
-        button('Fermer', () => { this.current = null; this.refresh(); })),
+        } }] })),
+      h('h3', { class: 'block-title', text: `Observation n° ${topic.number}` }),
+      field({ label: 'Titre', control: title }),
+      h('div', { class: 'field-grid' },
+        field({ label: 'Statut', control: status }), field({ label: 'Échéance', control: due }),
+        field({ label: 'Entreprise', control: company }), field({ label: 'Lot', control: trade }),
+        field({ label: 'Type', control: kind }), field({ label: 'Priorité', control: priority }),
+        field({ label: 'Phase', control: phase })),
+      field({ label: 'Description', control: description }),
+      h('div', { class: 'tool-block' },
+        h('div', { class: 'observation-where' }, h('p', { class: lost > 0 ? 'hint warning' : 'hint', text: [where || 'Emplacement inconnu : les réglages disent quelles propriétés le donnent.', topic.files?.length ? `Notée sur ${seenOn(topic)}.` : '', lost > 0 ? `${plural(lost, 'élément introuvable')} dans la maquette ouverte.` : ''].filter(Boolean).join(' ') }),
+          labelButton('eye', 'Voir sur la maquette', () => this.open(topic))),
+        photos,
+        labelButton('camera', 'Ajouter des photos', () => photoInput.click(), { title: 'Depuis le disque ou l’appareil photo' }), photoInput),
+      h('div', { class: 'tool-block' },
+        comments,
+        field({ label: 'Commentaire', control: comment }),
+        button('Ajouter le commentaire', () => {
+          const text = comment.value.trim();
+          if (text) void this.update(guid, (t, author, now) => addComment(t, text, author, now));
+        })),
     );
   }
 
   /** Les photos, réduites une à une (une seule pleine taille en mémoire), puis ajoutées d'un coup. */
   private async addPhotos(guid: string, files: readonly File[]): Promise<void> {
     const { app } = this;
-    if (!this.requireAuthor()) return;
+    if (!await this.requireAuthor()) return;
     const documents: BcfDocument[] = [];
     try {
       for (const [i, file] of files.entries()) {
@@ -615,6 +679,6 @@ export class ObservationsPanel {
     } finally {
       app.busy(null);
     }
-    if (documents.length > 0) this.update(guid, (t, author, now) => touched(t, { documents: [...t.documents, ...documents] }, author, now));
+    if (documents.length > 0) void this.update(guid, (t, author, now) => touched(t, { documents: [...t.documents, ...documents] }, author, now));
   }
 }

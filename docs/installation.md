@@ -108,6 +108,14 @@ l'adresse d'un autre n'ouvre donc rien. L'envoi d'e-mails est facultatif (`SMTP_
 Valider une demande revient à garantir que l'adresse appartient bien à cette personne et qu'elle a demandé ce compte : elle reçoit les
 accès déjà ouverts pour cette adresse. L'écran les affiche avant de valider. En cas de doute, appelez-la.
 
+## Profils
+
+Dans « Entreprise », onglet « Profils », un administrateur de l'entreprise décide des outils de chaque personne : dans la barre, dans
+« Plus d'outils », ou fermés. Il donne le profil dans « Personnes », ou en invitant quelqu'un ; la personne ne peut pas le changer.
+Sept profils sont prêts au départ, aussi pour les entreprises créées avant cette version ; ils ne ferment rien. Sans profil, une personne
+a tous les outils de l'entreprise. Un outil ajouté par une mise à jour reste fermé dans les profils existants jusqu'à ce qu'un
+administrateur l'ouvre.
+
 ## Assistant IA
 
 Il est facultatif. Donnez l'adresse d'une API au format OpenAI (`AI_URL`, `AI_KEY`, `AI_MODEL`), en ligne ou locale. L'administrateur

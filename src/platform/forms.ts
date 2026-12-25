@@ -43,13 +43,16 @@ export interface FormOptions {
   /** Une exception du serveur s'affiche au-dessus du bouton ; `Refused` est déjà montrée sous son champ. */
   run(): Promise<void>;
   secondary?: readonly HTMLElement[];
-  danger?: boolean;
+  /** Des valeurs déjà enregistrées : le bouton n'arrive qu'une fois l'une d'elles changée. */
+  saved?: boolean;
 }
 
-export function form({ fields, action, run, secondary = [], danger = false }: FormOptions): HTMLFormElement {
+export function form({ fields, action, run, secondary = [], saved = false }: FormOptions): HTMLFormElement {
   const problem = h('div', { attrs: { role: 'alert' } });
-  const submit = h('button', { class: danger ? 'danger' : 'primary', text: action, attrs: { type: 'submit' } });
+  const submit = h('button', { class: 'primary', text: action, attrs: { type: 'submit' } });
   const element = h('form', { class: 'cp-form', attrs: { novalidate: '' } }, ...fields, problem, h('div', { class: 'cp-actions' }, submit, ...secondary));
+  submit.hidden = saved;
+  element.addEventListener('input', () => { submit.hidden = false; });
   element.addEventListener('submit', (event) => {
     event.preventDefault();
     if (submit.disabled || submit.getAttribute('aria-busy') === 'true') return;

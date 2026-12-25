@@ -2,12 +2,7 @@
 // ses états. Le bouton de thème de l'en-tête la montre en clair et en sombre ; la réduire montre les formes du téléphone. Le
 // survol et le focus se voient à la souris et au clavier. Exemples inventés : aucune donnée réelle.
 
-import '@fontsource/barlow/400.css';
-import '@fontsource/barlow/500.css';
-import '@fontsource/barlow/600.css';
-import '@fontsource/barlow-semi-condensed/400.css';
-import '@fontsource/barlow-semi-condensed/500.css';
-import '@fontsource/barlow-semi-condensed/600.css';
+import '@fontsource-variable/public-sans/wght.css';
 import '../styles.css';
 import './gallery.css';
 import { button, h } from './dom.ts';

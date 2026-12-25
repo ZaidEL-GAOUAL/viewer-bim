@@ -10,7 +10,7 @@
 import { normalizeUsage } from '../../src/assistant/usage.ts';
 import { failureMessage } from '../../worker/src/diagnostics.ts';
 import { ask, customProvider, MAX_TOKENS, openAiCompatible, readChat, type Chat, type Provider, type Reply } from '../../worker/src/providers.ts';
-import { companyFor, moduleOpen, projectFor } from './access.ts';
+import { companyFor, moduleOpen, profileCloses, projectFor } from './access.ts';
 import type { AiConfig } from './config.ts';
 import type { Db } from './db.ts';
 import { forbidden, invalid, Refusal } from './errors.ts';
@@ -43,8 +43,10 @@ async function payerOf(db: Db, body: Body): Promise<Payer> {
   }
   const company = await companyFor(db, companyId, 'member');
   if (company.kind === 'personal') throw forbidden('L’assistant IA n’est pas disponible dans l’espace personnel : ouvrez le projet d’une entreprise.');
-  const { open } = (await db.first<{ open: boolean }>(`select ai_enabled and not 'assistant' = any (modules_off) as open from public.organisations where id = $1`, [companyId]))!;
+  const { open, mine } = (await db.first<{ open: boolean; mine: boolean }>(
+    `select ai_enabled and not 'assistant' = any (modules_off) as open, private.profile_off(id, 'assistant') as mine from public.organisations where id = $1`, [companyId]))!;
   if (!open) throw new Refusal('module-off', `L’assistant IA est désactivé pour « ${company.name} ». Un administrateur de l’entreprise peut l’activer.`);
+  if (mine) throw profileCloses('assistant');
   if (projectId) await moduleOpen(db, projectId, 'assistant');
   return { companyId, projectId };
 }

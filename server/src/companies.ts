@@ -3,7 +3,7 @@
 import type { CompanyDetail, Member } from '../../src/platform/contract.ts';
 import { isModuleId, MODULE_IDS, type ModuleId } from '../../src/platform/modules.ts';
 import { change, companyFor, isCompanyRole, myCompany } from './access.ts';
-import { companyType, createCompany, profile } from './accounts.ts';
+import { companyType, createCompany } from './accounts.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { conflict, forbidden, invalid, notFound } from './errors.ts';
@@ -11,6 +11,7 @@ import { asMe, ok, readBody, type App, type Services } from './http.ts';
 import { limitsOf, type LimitColumns } from './limits.ts';
 import { COMPANY_REF, confirmPassword } from './me.ts';
 import { typedPassword } from './passwords.ts';
+import { profileIdOf, profileIn } from './profiles.ts';
 import { boolean, given, idOf, isRecord, limit, list, oneOf, text, type Body } from './validate.ts';
 
 const LIMIT_COLUMNS = 'o.tokens_limit, o.storage_limit, o.tokens_max, o.storage_max';
@@ -84,24 +85,26 @@ export function companyRoutes(app: App, services: Services): void {
   app.get('/companies/:id/members', async (c) => c.json(await asMe(c, services, async (db) => {
     const { id } = await companyFor(db, idOf(c.req.param('id')), 'member');
     return db.rows<Member>(
-      `select user_id as "userId", email, display_name as "displayName", role, profile, teams, joined_at as "joinedAt", last_seen_at as "lastSeenAt" from private.company_people($1)`, [id]);
+      `select user_id as "userId", email, display_name as "displayName", role, profile_id as "profileId", profile_name as "profileName", teams, joined_at as "joinedAt", last_seen_at as "lastSeenAt" from private.company_people($1)`, [id]);
   })));
 
   app.patch('/companies/:id/members/:userId', async (c) => {
     const id = idOf(c.req.param('id')), userId = idOf(c.req.param('userId'));
     const body = await readBody(c);
     const role = given(body, 'role') ? oneOf(body, 'role', 'Rôle', isCompanyRole) : null;
+    const profileId = profileIdOf(body);
     await asMe(c, services, async (db) => {
       const mine = await companyFor(db, id, 'admin');
       const target = await db.first<{ role: string }>('select role from public.organisation_members where organisation_id = $1 and user_id = $2', [id, userId]);
       if (!target) throw notFound();
       if (mine.role !== 'owner' && (target.role === 'owner' || role === 'owner')) throw forbidden('Seul un propriétaire change un propriétaire, ou en nomme un.');
+      if (profileId) await profileIn(db, id, profileId);
       await change(db,
         `update public.organisation_members set
-           role = coalesce($3, role), profile = case when $4 then $5 else profile end,
+           role = coalesce($3, role), profile_id = case when $4 then $5 else profile_id end,
            token_limit = case when $6 then $7 else token_limit end, storage_limit = case when $8 then $9 else storage_limit end
          where organisation_id = $1 and user_id = $2`,
-        [id, userId, role, given(body, 'profile'), given(body, 'profile') && body.profile !== null ? profile(body) : null,
+        [id, userId, role, given(body, 'profileId'), profileId,
           given(body, 'tokenLimit'), given(body, 'tokenLimit') ? limit(body, 'tokenLimit', 'Jetons par mois') : null,
           given(body, 'storageLimit'), given(body, 'storageLimit') ? limit(body, 'storageLimit', 'Espace') : null]);
     });

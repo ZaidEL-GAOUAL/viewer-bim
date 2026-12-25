@@ -85,8 +85,7 @@ test('les personnes d’une entreprise', async () => {
   assert.ok((await adam.ok<Member[]>('GET', `/companies/${dupont}/members`)).every((member) => member.lastSeenAt !== null));
   await sameAsUnknown(bob, 'GET', (id) => `/companies/${id}/members`, dupont);
 
-  await adam.ok('PATCH', `/companies/${dupont}/members/${marie.id}`, { role: 'admin', profile: 'economiste', tokenLimit: 10, storageLimit: 20 });
-  assert.equal((await marie.ok<Me>('GET', '/me')).profile, 'economiste');
+  await adam.ok('PATCH', `/companies/${dupont}/members/${marie.id}`, { role: 'admin', tokenLimit: 10, storageLimit: 20 });
   await adam.ok('PATCH', `/companies/${dupont}/members/${marie.id}`, { role: 'member' });
   await marie.refused('forbidden', 'PATCH', `/companies/${dupont}/members/${adam.id}`, { role: 'member' });
   await marie.refused('forbidden', 'PATCH', `/companies/${dupont}/members/${marie.id}`, { role: 'owner' });
@@ -178,7 +177,7 @@ test('inviter : qui le peut, ce qu’on voit, ce qui est refusé', async () => {
   const { alice, adam, marie, bob, dupont, martin } = await twoCompanies(server);
   const project = await newProject(alice, dupont, 'Tour A'), theirs = await newProject(bob, martin, 'Pont');
   server.mails.length = 0;
-  const made = await adam.ok<CreatedInvitation>('POST', `/companies/${dupont}/invitations`, { email: ' Nouveau@Exemple.fr ', role: 'member', projectId: project.id, projectRole: 'editor', profile: 'travaux' });
+  const made = await adam.ok<CreatedInvitation>('POST', `/companies/${dupont}/invitations`, { email: ' Nouveau@Exemple.fr ', role: 'member', projectId: project.id, projectRole: 'editor' });
   assert.deepEqual([made.emailed, made.link], [true, null]);
   assert.deepEqual([made.invitation.email, made.invitation.role, made.invitation.projectName, made.invitation.projectRole, made.invitation.createdBy], ['nouveau@exemple.fr', 'member', 'Tour A', 'editor', 'Adam']);
   assert.ok(/« Adam » vous invite à rejoindre « Dupont »/.test(server.mails[0]!.text));
@@ -214,13 +213,13 @@ test('accepter avec un compte neuf, puis avec un compte existant', async () => {
     return tokenOf(server.mails.at(-1)!.text);
   };
 
-  const token = await invite({ email: 'neuf@exemple.fr', role: 'member', teamId: team.id, projectId: project.id, projectRole: 'guest', profile: 'travaux' });
+  const token = await invite({ email: 'neuf@exemple.fr', role: 'member', teamId: team.id, projectId: project.id, projectRole: 'guest' });
   const fresh = server.browser();
   assert.deepEqual(await fresh.ok('POST', '/invitations/preview', { token }), { email: 'neuf@exemple.fr', companyName: 'Dupont', projectName: 'Tour A', invitedBy: 'Alice', hasAccount: false });
   await fresh.refused('invalid', 'POST', '/invitations/accept', { token, password: PASSWORD });
   await fresh.refused('invalid', 'POST', '/invitations/accept', { token, displayName: 'Neuf', password: 'court' });
   const me = await fresh.ok<Me>('POST', '/invitations/accept', { token, displayName: 'Neuf', password: PASSWORD });
-  assert.deepEqual([me.displayName, me.profile, me.companies.map((company) => [company.name, company.role])], ['Neuf', 'travaux', [['Dupont', 'member'], ['Personnel', 'owner']]]);
+  assert.deepEqual([me.displayName, me.companies.map((company) => [company.name, company.role])], ['Neuf', [['Dupont', 'member'], ['Personnel', 'owner']]]);
   assert.equal((await fresh.ok<ProjectSummary[]>('GET', '/projects'))[0]!.role, 'guest');
   assert.deepEqual((await alice.ok<Team[]>('GET', `/companies/${dupont}/teams`))[0]!.members, [me.id]);
   // Le lien a servi : il n'existe plus.

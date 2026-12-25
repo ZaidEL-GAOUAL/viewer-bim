@@ -7,7 +7,7 @@ import { openDatabase } from '../src/db.ts';
 import { checkSpace } from '../src/space.ts';
 import { attachment, openStorage, partsOf } from '../src/storage.ts';
 import { emptyStorage, STORAGE_LOCK, sweep } from '../src/sweeper.ts';
-import { atEnd, companyOf, newProject, overlap, PASSWORD, personalOf, putParts, sameAsUnknown, startUpload, storageEnv, testConfig, testServer, upload, withClient, type Person, type TestServer } from './helpers.ts';
+import { atEnd, companyOf, newProject, overlap, PASSWORD, personalOf, putParts, restrict, sameAsUnknown, startUpload, storageEnv, testConfig, testServer, upload, withClient, type Person, type TestServer } from './helpers.ts';
 import { storageGate } from './storage.ts';
 
 const bytesOf = (text: string) => new TextEncoder().encode(text);
@@ -186,8 +186,8 @@ test('sans les routes, la base refuse d’elle-même', async () => {
   await assert.rejects(database.asUser(ingrid.id, (db) => db.run(`insert into public.files (id, project_id, name, extension) values (gen_random_uuid(), $1, 'a.pdf', 'pdf')`, [tower])), /row-level security/);
 });
 
-test('le module Fichiers désactivé, l’entreprise suspendue : tout est fermé', async () => {
-  const { server, alice, marie, dupont, tower } = await site();
+test('le module Fichiers désactivé, fermé par le profil, l’entreprise suspendue : tout est fermé', async () => {
+  const { server, alice, marie, ingrid, dupont, tower } = await site();
   const file = await upload(marie, tower, 'plan.pdf', 'plan'), version = file.latest.id;
   await alice.ok('PATCH', `/projects/${tower}`, { modulesOff: ['fichiers'] });
   const all: [string, string, object?][] = [
@@ -196,6 +196,14 @@ test('le module Fichiers désactivé, l’entreprise suspendue : tout est fermé
   ];
   for (const [method, path, body] of all) await marie.refused('module-off', method, path, body);
   await alice.ok('PATCH', `/projects/${tower}`, { modulesOff: [] });
+  await marie.ok('GET', `/files/${file.id}`);
+  // Par son profil : à cette personne seulement, y compris un envoi commencé avant.
+  const ticket = await startUpload(marie, tower, 'avant.pdf', bytesOf('avant'));
+  await restrict(alice, dupont, marie, 'fichiers');
+  for (const [method, path, body] of [...all, ['POST', `/versions/${ticket.versionId}/complete`, {}] as const]) assert.match((await marie.refused('module-off', method, path, body)).error, /Votre profil/);
+  await alice.ok('GET', `/files/${file.id}`);
+  await ingrid.ok('GET', `/files/${file.id}`);
+  await alice.ok('PATCH', `/companies/${dupont}/members/${marie.id}`, { profileId: null });
   await marie.ok('GET', `/files/${file.id}`);
   await (await server.admin()).ok('PATCH', `/instance/companies/${dupont}`, { suspended: true });
   for (const [method, path, body] of all) await marie.refused('not-found', method, path, body);

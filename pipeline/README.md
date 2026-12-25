@@ -73,7 +73,7 @@ officielle OpenUSD (`usd-core`).
 | `Matériaux` | matériaux associés |
 | une catégorie par jeu | jeux de propriétés (`Pset_…`) et de quantités (`Qto_…`), ceux du type compris |
 
-La structure spatiale devient de simples propriétés : dans le viewer, « Grouper par » `Niveau`
+La structure spatiale devient de simples propriétés : dans le viewer, « Rangé par » `Niveau`
 puis `Classe IFC` reconstruit l'arborescence voulue.
 
 Le JSON porte aussi `readOnly`, la liste de ce que le viewer ne doit pas laisser modifier

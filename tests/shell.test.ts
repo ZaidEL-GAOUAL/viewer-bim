@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { resolveModules } from '../src/platform/modules.ts';
+import { MODULE_IDS, resolveModules, STARTER_PROFILES, type ModuleChoice, type ModuleId, type ProfileTools } from '../src/platform/modules.ts';
 
-// Un DOM réduit à ce que l'ossature emploie : assez pour lire ce que le rail montre, sans navigateur.
+// Un DOM réduit à ce que l'ossature emploie : assez pour lire ce que la barre montre, sans navigateur.
 class FakeElement {
   attributes: Record<string, string> = {};
   children: FakeElement[] = [];
@@ -11,6 +11,7 @@ class FakeElement {
   className = '';
   title = '';
   dataset: Record<string, string> = {};
+  readonly style = { setProperty: () => {} };
   private text = '';
   private readonly listeners: [string, (event: unknown) => void][] = [];
   get textContent(): string { return this.text + this.children.map((child) => child.textContent).join(''); }
@@ -44,85 +45,183 @@ class FakeElement {
 const fake = { activeElement: null as FakeElement | null, body: new FakeElement(), documentElement: new FakeElement(), createElement: () => new FakeElement(), createElementNS: () => new FakeElement() };
 Object.assign(globalThis, { document: fake, MutationObserver: class { observe(): void {} } });
 const { Shell } = await import('../src/ui/Shell.ts');
-const { planGroup } = await import('../src/ui/modules.ts');
+const { clampSize, PANEL_MIN, readSizes } = await import('../src/ui/panelSize.ts');
 
 const element = (hidden = false) => Object.assign(new FakeElement(), { hidden }) as unknown as HTMLElement;
-const conflicts = element(true);
-const action = (label: string) => ({ label, summary: '', open: () => {} });
-const build = () => new Shell([
-  { id: 'explorer', module: 'consulter', label: 'Explorer', icon: 'tree', content: [element()] },
-  { id: 'couleurs', module: 'couleurs', label: 'Couleurs', icon: 'palette', content: [element()] },
-  { id: 'controler', label: 'Contrôler', icon: 'check', tools: [{ ...action('Conflits'), module: 'conflits', el: conflicts, open: () => { conflicts.hidden = false; } }, { ...action('Propriétés requises'), module: 'exigences' }] },
-  { id: 'exporter', module: 'export3d', label: 'Exporter', icon: 'export', content: [element()], tools: [{ ...action('PDF'), module: 'impression' }] },
-]);
+/** Une carte qui s'ouvre et se ferme. */
+const card = (label: string, el: HTMLElement) => ({ label, summary: '', el, open: () => { el.hidden = false; }, close: () => { el.hidden = true; } });
+const conflicts = element(true), pdf = element(true), globe = element(true);
+const build = () => {
+  for (const el of [conflicts, pdf, globe]) el.hidden = true;
+  return new Shell([
+    { id: 'explorer', modules: ['consulter'], label: 'Explorer', short: 'Explorer', icon: 'tree', summary: '', content: [element()] },
+    { id: 'couleurs', modules: ['couleurs'], label: 'Couleurs et filtres', short: 'Couleurs', icon: 'palette', summary: '', content: [element()] },
+    { id: 'exporter', modules: ['export3d', 'impression'], label: 'Exporter', short: 'Exporter', icon: 'export', summary: '', tools: [{ ...card('Imprimer en PDF', pdf), module: 'impression' }] },
+    { id: 'conflits', modules: ['conflits'], label: 'Conflits', short: 'Conflits', icon: 'clash', summary: '', main: card('Conflits', conflicts) },
+    { id: 'exigences', modules: ['exigences'], label: 'Propriétés requises', short: 'Exigences', icon: 'list', summary: '', content: [element()] },
+    { id: 'carte', modules: ['carte'], label: 'Carte', short: 'Carte', icon: 'map', summary: '', main: { ...card('Carte', globe), stays: true } },
+    { id: 'coupes', modules: ['consulter'], label: 'Coupes', short: 'Coupes', icon: 'cut', summary: '', content: [element()], aside: true },
+  ]);
+};
 type Built = ReturnType<typeof build>;
 const dom = (el: HTMLElement) => el as unknown as FakeElement;
-const rail = (shell: Built) => dom(shell.rail).children.filter((item) => !item.hidden).map((item) => item.textContent);
-const press = (shell: Built, label: string) => dom(shell.rail).children.find((item) => item.textContent === label)!.click();
+/** Un profil qui montre ces modules et laisse les autres disponibles. */
+const profile = (...shown: ModuleId[]): ProfileTools => ({ shown, available: MODULE_IDS.filter((id) => !shown.includes(id)) });
+const works = profile('consulter', 'chantier', 'planning', 'impression', 'fichiers');
+const MORE = 'Plus d’outils';
+const rail = (shell: Built) => dom(shell.rail).querySelectorAll('.rail-button').map((item) => item.textContent);
+const press = (shell: Built, label: string) => dom(shell.rail).querySelectorAll('.rail-button').find((item) => item.textContent === label)!.click();
 const pressed = (shell: Built) => dom(shell.rail).querySelectorAll('[aria-pressed="true"]').map((item) => item.textContent);
-const more = (shell: Built) => dom(shell.dock).querySelectorAll('.more-line').map((line) => line.querySelector('.dock-row-name')!.textContent);
+const lines = (shell: Built) => dom(shell.dock).querySelectorAll('.more-line');
+const nameOf = (line: FakeElement) => line.querySelector('.dock-row-name')!.textContent;
+const more = (shell: Built) => lines(shell).map(nameOf);
+const line = (shell: Built, label: string) => lines(shell).find((item) => nameOf(item) === label)!;
 const title = (shell: Built) => dom(shell.dock).querySelector('.dock-title')!.textContent;
+const cuts = (shell: Built) => dom(shell.rail).querySelectorAll('.rail-cut').map((item) => item.getAttribute('aria-label'));
 
-test('sans métier ni entreprise, le rail montre tout et « Plus d’outils » n’existe pas', () => {
+/** Une barre dont l'épingle et les croix sont branchées comme dans l'application. */
+function live(choice: ModuleChoice = {}) {
   const shell = build();
-  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Contrôler', 'Exporter']);
-  shell.setModules(resolveModules({}));
-  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Contrôler', 'Exporter']);
+  let added: ModuleId[] = [], removed: ModuleId[] = [];
+  const sync = () => shell.setModules(resolveModules({ ...choice, added, removed }));
+  shell.onKeep = (modules, keep) => {
+    const start = resolveModules(choice).bar;
+    added = [...added.filter((id) => !modules.includes(id)), ...(keep ? modules.filter((id) => !start.includes(id)) : [])];
+    removed = [...removed.filter((id) => !modules.includes(id)), ...(keep ? [] : modules)];
+    sync();
+  };
+  sync();
+  return shell;
+}
+
+test('sans profil, la barre commence par l’essentiel et la liste ne montre que le reste', () => {
+  const shell = live();
+  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Exporter', MORE]);
+  press(shell, MORE);
+  assert.deepEqual(more(shell), ['Conflits', 'Propriétés requises', 'Carte'], 'rien de ce qui est déjà dans la barre, ni les coupes, qui ont leur bouton dans la vue');
 });
 
-test('un métier range le reste derrière « Plus d’outils », au bout du rail', () => {
-  const shell = build();
-  shell.setModules(resolveModules({ profile: 'travaux' }));
-  assert.deepEqual(rail(shell), ['Explorer', 'Exporter', 'Plus d’outils'], 'Exporter reste pour le PDF');
-  assert.deepEqual(more(shell), ['Couleurs et filtres', 'Conflits', 'Propriétés requises', 'Exports de la maquette']);
+test('le profil donné par l’entreprise fait la barre de départ', () => {
+  const shell = live({ profile: works });
+  assert.deepEqual(rail(shell), ['Explorer', 'Exporter', MORE], 'Exporter est là pour le PDF');
 });
 
-test('un module fermé par l’entreprise ou le projet disparaît partout', () => {
-  const shell = build();
-  shell.setModules(resolveModules({ companyOff: ['conflits'], projectOff: ['couleurs'], profile: 'travaux' }));
-  assert.deepEqual(more(shell), ['Propriétés requises', 'Exports de la maquette']);
-  shell.setModules(resolveModules({ companyOff: ['conflits', 'exigences'] }));
-  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Exporter'], 'un groupe vide n’a plus de bouton');
+test('ajouter un outil le met dans la barre et l’enlève de la liste ; plusieurs se suivent dans l’ordre d’ajout', () => {
+  const shell = live();
+  press(shell, MORE);
+  line(shell, 'Carte').querySelector('.icon-button')!.click();
+  line(shell, 'Conflits').querySelector('.icon-button')!.click();
+  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Exporter', 'Carte', 'Conflits', MORE]);
+  assert.deepEqual(more(shell), ['Propriétés requises']);
+  assert.equal(title(shell), MORE, 'la liste reste ouverte');
 });
 
-test('un outil rangé s’ouvre depuis « Plus d’outils », et le retour y ramène', () => {
-  const shell = build();
-  shell.setModules(resolveModules({ profile: 'travaux' }));
-  press(shell, 'Plus d’outils');
-  dom(shell.dock).querySelectorAll('.more-line')[1].querySelector('.dock-row')!.click();
+test('liste ouverte, chaque outil de la barre a sa croix, sauf l’explorateur', () => {
+  const shell = live();
+  press(shell, MORE);
+  assert.ok(dom(shell.rail).classList.contains('editing'));
+  assert.deepEqual(cuts(shell), ['Retirer « Couleurs et filtres » de la barre', 'Retirer « Exporter » de la barre']);
+  dom(shell.rail).querySelectorAll('.rail-cut')[0].click();
+  assert.deepEqual(rail(shell), ['Explorer', 'Exporter', MORE]);
+  assert.deepEqual(more(shell), ['Couleurs et filtres', 'Conflits', 'Propriétés requises', 'Carte']);
+  press(shell, 'Explorer');
+  assert.equal(dom(shell.rail).classList.contains('editing'), false);
+});
+
+test('l’épingle du panneau ajoute ou retire l’outil ouvert, sans le fermer', () => {
+  const shell = live();
+  shell.open('conflits');
+  const pin = dom(shell.dock).querySelector('.dock-pin')!;
+  assert.equal(pin.getAttribute('aria-label'), 'Ajouter à la barre');
+  pin.click();
+  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Exporter', 'Conflits', MORE]);
+  assert.deepEqual(pressed(shell), ['Conflits']);
+  pin.click();
+  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Exporter', MORE]);
   assert.equal(title(shell), 'Conflits');
-  assert.deepEqual(pressed(shell), ['Plus d’outils']);
+  assert.equal(conflicts.hidden, false);
+});
+
+test('un outil de la liste s’ouvre, et le retour y ramène le clavier', () => {
+  const shell = live();
+  press(shell, MORE);
+  line(shell, 'Conflits').querySelector('.dock-row')!.click();
+  assert.equal(title(shell), 'Conflits');
+  assert.deepEqual(pressed(shell), [MORE]);
   dom(shell.dock).querySelector('.dock-back')!.click();
   assert.equal(conflicts.hidden, true);
-  assert.equal(title(shell), 'Plus d’outils');
-  assert.equal(fake.activeElement?.firstElementChild?.textContent, 'Conflits', 'le clavier revient sur sa ligne');
+  assert.equal(title(shell), MORE);
+  assert.equal(fake.activeElement?.querySelector('.dock-row-name')?.textContent, 'Conflits');
 });
 
-test('fermer un module referme son outil ouvert et ramène à un groupe visible', () => {
+test('fermer le panneau ferme l’outil ; recliquer son bouton ne fait que le replier', () => {
+  const shell = live({ profile: profile('conflits') });
+  const seen: boolean[] = [];
+  shell.onDockVisible = (visible) => { seen.push(visible); };
+  press(shell, 'Conflits');
+  assert.equal(shell.shown, 'conflits');
+  press(shell, 'Conflits');
+  assert.deepEqual([shell.shown, conflicts.hidden], [null, false], 'replié : ses couleurs restent sur la maquette');
+  shell.open('conflits');
+  shell.close();
+  assert.deepEqual([shell.shown, conflicts.hidden], [null, true]);
+  assert.deepEqual(seen, [true, false, true, false]);
+});
+
+test('le retour quitte un outil, pas un mode de la vue comme la carte', () => {
+  const shell = live();
+  shell.open('carte');
+  dom(shell.dock).querySelector('.dock-back')!.click();
+  assert.equal(title(shell), MORE);
+  assert.equal(globe.hidden, false);
+});
+
+test('un module fermé par l’entreprise ou le projet disparaît partout, et son outil ouvert se ferme', () => {
   const shell = build();
-  press(shell, 'Contrôler');
-  conflicts.hidden = false;
-  shell.setModules(resolveModules({ companyOff: ['conflits', 'exigences'] }));
+  shell.setModules(resolveModules({}));
+  shell.open('conflits');
+  shell.setModules(resolveModules({ companyOff: ['conflits'], projectOff: ['couleurs'] }));
   assert.equal(conflicts.hidden, true);
   assert.equal(title(shell), 'Explorer');
+  assert.deepEqual(rail(shell), ['Explorer', 'Exporter', MORE]);
+  press(shell, MORE);
+  assert.deepEqual(more(shell), ['Propriétés requises', 'Carte']);
 });
 
-test('l’épingle demande à garder le module de l’outil', () => {
+test('un module que le profil ferme n’existe pas, même ajouté ; l’entreprise l’emporte sur le profil', () => {
+  const narrow: ProfileTools = { shown: ['couleurs', 'impression'], available: ['exigences'] };
   const shell = build();
-  const kept: string[] = [];
-  shell.onKeep = (module) => {
-    kept.push(module);
-    shell.setModules(resolveModules({ profile: 'travaux', revealed: kept }));
-  };
-  shell.setModules(resolveModules({ profile: 'travaux' }));
-  dom(shell.dock).querySelectorAll('.more-line')[0].querySelector('.icon-button')!.click();
-  assert.deepEqual(kept, ['couleurs']);
-  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Exporter', 'Plus d’outils']);
+  shell.setModules(resolveModules({ profile: narrow, added: ['conflits', 'carte'] }));
+  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Exporter', MORE]);
+  shell.setModules(resolveModules({ profile: narrow, companyOff: ['couleurs'], projectOff: ['exigences'] }));
+  assert.deepEqual(rail(shell), ['Explorer', 'Exporter', MORE]);
+  // « Consulter » reste, même si le profil ne le nomme pas et même retiré.
+  const sets = resolveModules({ profile: { shown: [], available: ['carte'] }, added: ['carte', 'conflits', 'consulter'], removed: ['consulter'] });
+  assert.deepEqual([[...sets.available], sets.bar], [['consulter', 'vues', 'carte'], ['consulter', 'vues', 'carte']]);
 });
 
-test('planGroup : un outil sans module suit son groupe ; sans module du tout, il est montré', () => {
-  const sets = resolveModules({ profile: 'moa', companyOff: ['planning'] });
-  assert.deepEqual(planGroup({ module: 'conflits', tools: [{}, { module: 'planning' }, { module: 'exigences' }] }, sets), { tools: ['folded', 'off', 'shown'], onRail: true });
-  assert.deepEqual(planGroup({ tools: [{}] }, sets), { tools: ['shown'], onRail: true });
-  assert.deepEqual(planGroup({ module: 'couleurs', content: [1] }, sets), { content: 'folded', tools: [], onRail: false });
+test('les profils de départ ne ferment rien et restent courts', () => {
+  for (const starter of STARTER_PROFILES) {
+    const { available, bar } = resolveModules({ profile: starter });
+    assert.equal(available.size, MODULE_IDS.length, starter.name);
+    assert.ok(bar.length <= 10, `${starter.name} : ${bar.length} modules`);
+  }
+});
+
+test('sur un téléphone, l’outil ouvert reste visible même s’il est loin dans la barre', () => {
+  const shell = live({ profile: profile('couleurs', 'export3d', 'conflits', 'exigences', 'carte') });
+  const far = () => dom(shell.rail).querySelectorAll('.far').map((item) => item.querySelector('.rail-button')!.textContent);
+  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Carte', 'Exigences', 'Conflits', 'Exporter', MORE]);
+  assert.deepEqual(far(), ['Conflits', 'Exporter']);
+  shell.open('exporter');
+  assert.deepEqual(far(), ['Exigences', 'Conflits'], 'il prend la dernière place');
+});
+
+test('la largeur des panneaux : gardée, bornée, jamais plus de 45 % de la fenêtre', () => {
+  assert.deepEqual(readSizes(null), { left: 352, right: 340 });
+  assert.deepEqual(readSizes('410 300'), { left: 410, right: 300 });
+  assert.deepEqual(readSizes('12 abc'), { left: 352, right: 340 });
+  assert.equal(clampSize(100, 1440), PANEL_MIN);
+  assert.equal(clampSize(900, 1440), 620);
+  assert.equal(clampSize(600, 1000), 450);
 });

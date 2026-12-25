@@ -66,6 +66,8 @@ export class ChantierStore {
   private readonly listeners = new Set<() => void>();
   private chain: Promise<unknown> = Promise.resolve();
   private running: Promise<void> | null = null;
+  /** Le rang de la dernière photo ajoutée : deux photos de la même milliseconde gardent leur ordre. */
+  private lastPhoto = 0;
 
   constructor(kv: Kv, backend: BackendPort | null) {
     this.kv = kv;
@@ -269,7 +271,7 @@ export class ChantierStore {
     const hash = await sha256(blob);
     const mime = ['image/png', 'image/webp'].includes(blob.type) ? blob.type : 'image/jpeg';
     const path = filePath(projectId, topicId, hash, mime);
-    const row: PhotoRow = { id, project_id: projectId, topic_id: topicId, viewpoint_id: viewpointId, filename, path, mime, size: blob.size, sha256: hash, deleted_at: null };
+    const row: PhotoRow = { id, project_id: projectId, topic_id: topicId, viewpoint_id: viewpointId, filename, path, mime, size: blob.size, sha256: hash, deleted_at: null, _added: this.lastPhoto = Math.max(Date.now(), this.lastPhoto + 1) };
     return [{ path, blob }, { table: 'photos', row, op: 'insert' }];
   }
 

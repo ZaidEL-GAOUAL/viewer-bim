@@ -33,8 +33,9 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const SNAP_PIXELS = 12;
 const large = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 const small = new Intl.NumberFormat('fr-FR', { maximumSignificantDigits: 4 });
-// Les petites valeurs gardent quatre chiffres significatifs : 0,005048 plutôt que 0,005.
-const number = { format: (value: number): string => (Math.abs(value) < 1 && value !== 0 ? small : large).format(value) };
+// Les petites valeurs gardent quatre chiffres significatifs (0,005048 plutôt que 0,005), sauf un compte rond : 0,30 comme 2,50.
+const round = (value: number): boolean => Math.abs(value) >= 0.01 && Math.abs(value * 100 - Math.round(value * 100)) < 1e-4;
+const number = { format: (value: number): string => (Math.abs(value) < 1 && value !== 0 && !round(value) ? small : large).format(value) };
 
 // Le format glTF impose le mètre comme unité.
 export const formatLength = (value: number): string => `${number.format(value)} m`;
@@ -61,7 +62,7 @@ export class Measure {
   private readonly pendingDot: SVGCircleElement;
   private readonly liveLabel: HTMLElement;
   private readonly areaMaterial = new MeshBasicMaterial({
-    color: 0x1d8bff,
+    color: 0xd13d00,
     transparent: true,
     opacity: 0.45,
     side: DoubleSide,

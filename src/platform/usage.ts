@@ -1,19 +1,19 @@
 // La consommation d'une entreprise : jetons du mois et espace, par personne et par projet, et leurs limites.
 
-import { h } from '../ui/dom.ts';
-import { button } from '../ui/dom.ts';
+import { button, h } from '../ui/dom.ts';
 import { dialog, emptyState, field, meter, notice, select, table } from '../ui/kit.ts';
 import { api, seg } from './api.ts';
 import { WARN_SHARE, type CompanyRef, type UsageReport } from './contract.ts';
 import { keepOpen, messageOf, Refused } from './forms.ts';
 import { bytes, bytesToGib, count, gibToBytes, lastMonths, nextReset, wholeNumber } from './format.ts';
-import { section, type Screen } from './screen.ts';
+import type { Panel, Screen } from './screen.ts';
 
+const block = (title: string, list: HTMLElement) => h('section', { class: 'cp-stack' }, h('h2', { text: title }), list);
 type Line = { id: string | null; name: string; tokens: number; calls: number; storage: number; tokenLimit: number | null; storageLimit: number | null };
 
-export async function usagePanel(screen: Screen, company: CompanyRef): Promise<HTMLElement[]> {
+export async function usagePanel(screen: Screen, company: CompanyRef): Promise<Panel> {
   const months = lastMonths(12);
-  const box = h('div', { class: 'cp-stack' });
+  const box = h('div', { class: 'cp-stack cp-report' });
   let asked = '';
   const show = async (month: string) => {
     asked = month;
@@ -27,12 +27,12 @@ export async function usagePanel(screen: Screen, company: CompanyRef): Promise<H
     // Un autre mois a été choisi entre-temps : cette réponse arrive trop tard.
     if (asked !== month) return;
     const now = month === months[0].value;
-    const estimated = report.tokens.estimated > 0 ? ` Dont ${count(report.tokens.estimated)} estimés : le fournisseur n’a pas donné leur nombre.` : '';
+    const estimated = report.tokens.estimated > 0 ? ` Dont ${count(report.tokens.estimated)} estimés.` : '';
     const refresh = () => void show(month);
-    const lines = (kind: 'members' | 'projects', rows: Line[]) => table<Line>({
+    const shares = (kind: 'members' | 'projects', rows: Line[]) => table<Line>({
       label: kind === 'members' ? 'Consommation par personne' : 'Consommation par projet', rows,
       columns: [
-        { label: kind === 'members' ? 'Personne' : 'Projet', cell: (row) => row.name },
+        { label: kind === 'members' ? 'Personne' : 'Projet', width: '34%', cell: (row) => row.name },
         { label: 'Jetons', align: 'end', cell: (row) => (row.tokenLimit === null ? count(row.tokens) : `${count(row.tokens)} sur ${count(row.tokenLimit)}`) },
         { label: 'Questions', align: 'end', cell: (row) => count(row.calls) },
         { label: 'Fichiers', align: 'end', cell: (row) => (row.storageLimit === null ? bytes(row.storage) : `${bytes(row.storage)} sur ${bytes(row.storageLimit)}`) },
@@ -42,12 +42,12 @@ export async function usagePanel(screen: Screen, company: CompanyRef): Promise<H
     });
     const peak = Math.max(1, ...report.byDay.map((item) => item.tokens));
     box.replaceChildren(
-      h('div', { class: 'cp-meters' },
+      h('section', { class: 'cp-card cp-meters' },
         meter({ label: 'Jetons de l’assistant', value: report.tokens.used, max: report.tokens.limit, warnAt: WARN_SHARE, hint: `${now ? `Remis à zéro le ${nextReset()}.` : ''} ${count(report.tokens.input)} lus, ${count(report.tokens.output)} écrits, ${count(report.tokens.calls)} question${report.tokens.calls > 1 ? 's' : ''}.${estimated}`.trim() }),
         meter({ label: 'Espace de stockage', value: report.storage.used, max: report.storage.limit, format: bytes, warnAt: WARN_SHARE, hint: report.storage.trash > 0 ? `Dont ${bytes(report.storage.trash)} dans la corbeille des projets.` : now ? 'Toutes les versions comptent.' : 'L’espace est celui d’aujourd’hui.' })),
-      section('Par personne', null, lines('members', report.byUser.map((row) => ({ ...row, id: row.userId })))),
-      section('Par projet', null, lines('projects', report.byProject.map((row) => ({ ...row, id: row.projectId })))),
-      ...(report.byDay.length > 0 ? [section('Par jour', null, table({
+      block('Par personne', shares('members', report.byUser.map((row) => ({ ...row, id: row.userId })))),
+      block('Par projet', shares('projects', report.byProject.map((row) => ({ ...row, id: row.projectId })))),
+      ...(report.byDay.length > 0 ? [block('Par jour', table({
         label: 'Jetons par jour', rows: report.byDay,
         columns: [
           { label: 'Jour', width: '30%', cell: (row) => new Date(`${row.day}T00:00:00Z`).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'UTC' }) },
@@ -59,7 +59,7 @@ export async function usagePanel(screen: Screen, company: CompanyRef): Promise<H
     );
   };
   await show(months[0].value);
-  return [h('div', { class: 'cp-actions' }, select({ label: 'Mois', options: months, value: months[0].value, onChange: (value) => void show(value) })), box];
+  return { actions: [select({ label: 'Mois', options: months, value: months[0].value, onChange: (value) => void show(value) })], content: [box] };
 }
 
 function limits(screen: Screen, company: CompanyRef, kind: 'members' | 'projects', row: Line, done: () => void): void {

@@ -1,13 +1,13 @@
 // « Serveur » : ce que voit la personne qui administre l'installation. Les comptes à valider, les entreprises et leurs maximums.
 // Aucun fichier ni contenu de projet n'est accessible d'ici.
 
-import { h } from '../ui/dom.ts';
-import { badge, confirm, dialog, emptyState, field, notice, table, tabs, type MenuEntry } from '../ui/kit.ts';
+import { button, h } from '../ui/dom.ts';
+import { badge, confirm, dialog, emptyState, field, table, tabs, type MenuEntry } from '../ui/kit.ts';
 import { api, seg } from './api.ts';
 import type { ApprovedUser, InstanceCompany, InstanceUser } from './contract.ts';
 import { keepOpen, messageOf, Refused } from './forms.ts';
-import { bytes, bytesToGib, count, day, gibToBytes, wholeNumber } from './format.ts';
-import { copyBox, heading, section, type Screen } from './screen.ts';
+import { bytes, bytesToGib, count, gibToBytes, wholeNumber } from './format.ts';
+import { copyBox, folded, heading, lines, when, type Screen } from './screen.ts';
 
 const REGISTRATION = {
   open: 'Chacun peut créer un compte, en confirmant son adresse par e-mail.',
@@ -19,10 +19,15 @@ export async function instanceScreen(screen: Screen, tab: string): Promise<HTMLE
   if (!screen.me.instanceAdmin) return null;
   const current = tab === 'entreprises' ? 'entreprises' : 'comptes';
   const { instance } = screen;
+  const facts: [string, string][] = [
+    ['Inscription', REGISTRATION[instance.registration]], ['E-mails', instance.email ? 'Envoyés par le serveur.' : 'Aucun ne part : les liens se transmettent à la main.'],
+    ['Assistant IA', instance.ai.available ? `${instance.ai.provider}, ${instance.ai.model}` : 'Aucun fournisseur configuré.'], ['Version', instance.version],
+  ];
   return [
-    heading('Serveur', `Version ${instance.version}. ${REGISTRATION[instance.registration]} ${instance.email ? 'Les e-mails partent.' : 'Aucun e-mail ne part : les liens se transmettent à la main.'} ${instance.ai.available ? `Assistant : ${instance.ai.provider}, ${instance.ai.model}.` : 'Assistant : aucun fournisseur configuré.'}`),
+    heading('Serveur'),
     tabs({ label: 'Serveur', current, tabs: [{ id: 'comptes', label: 'Comptes', href: '#/serveur/comptes' }, { id: 'entreprises', label: 'Entreprises', href: '#/serveur/entreprises' }] }),
     ...(current === 'comptes' ? await users(screen) : await companies(screen)),
+    folded('Installation', `Version ${instance.version}`, h('dl', { class: 'cp-facts' }, ...facts.flatMap(([label, value]) => [h('dt', { text: label }), h('dd', { text: value })]))),
   ];
 }
 
@@ -74,29 +79,27 @@ async function users(screen: Screen): Promise<HTMLElement[]> {
     }
   };
   return [
-    pending.length > 0 ? section(`À valider (${pending.length})`, null, table<InstanceUser>({
+    pending.length > 0 ? h('section', { class: 'cp-stack' }, h('h2', { text: `Comptes à valider (${pending.length})` }), table<InstanceUser>({
       label: 'Comptes à valider', rows: pending,
       columns: [
-        { label: 'Personne', cell: (user) => user.displayName },
-        { label: 'Adresse', cell: (user) => user.email },
-        { label: 'Entreprise demandée', cell: (user) => user.companyName ?? '—' },
-        { label: 'Ce qui l’attend', cell: (user) => user.waiting.join(', ') || '—' },
-        { label: 'Demandé le', cell: (user) => day(user.createdAt) },
+        { label: 'Personne', width: '30%', cell: (user) => lines(user.displayName, user.email) },
+        { label: 'Demande', cell: (user) => [user.companyName ? `Créer l’entreprise « ${user.companyName} »` : null, ...user.waiting].filter(Boolean).join(', ') || 'Un compte seul' },
+        { label: 'Demandé', cell: (user) => when(user.createdAt) },
+        { label: 'Réponse', cell: (user) => button('Valider…', () => void approve(user), { attrs: { 'aria-label': `Valider le compte de ${user.displayName}…` } }) },
       ],
-      actions: (user) => [{ label: 'Valider…', run: () => void approve(user) }, { label: 'Refuser…', danger: true, run: () => void reject(user) }],
+      actions: (user) => [{ label: 'Refuser la demande…', danger: true, run: () => void reject(user) }],
     })) : null,
-    section('Comptes', null, table<InstanceUser>({
-      label: 'Comptes', rows: all.filter((user) => user.status !== 'pending'),
+    h('section', { class: 'cp-stack' }, pending.length > 0 ? h('h2', { text: 'Comptes ouverts' }) : null, table<InstanceUser>({
+      label: 'Comptes ouverts', rows: all.filter((user) => user.status !== 'pending'),
       columns: [
-        { label: 'Personne', cell: (user) => user.displayName },
-        { label: 'Adresse', cell: (user) => user.email },
-        { label: 'Entreprise', cell: (user) => user.companyName ?? '—' },
-        { label: 'État', cell: (user) => (user.status === 'suspended' ? badge({ label: 'Suspendu', tone: 'danger' }) : user.instanceAdmin ? badge({ label: 'Administre le serveur', tone: 'info' }) : badge({ label: 'Actif', tone: 'success' })) },
-        { label: 'Vu le', cell: (user) => (user.lastSeenAt ? day(user.lastSeenAt) : 'Jamais') },
+        { label: 'Personne', width: '34%', cell: (user) => lines(user.displayName, user.email) },
+        { label: 'Entreprise', cell: (user) => user.companyName ?? '' },
+        { label: 'État', cell: (user) => (user.status === 'suspended' ? badge({ label: 'Suspendu', tone: 'danger' }) : user.instanceAdmin ? 'Administre le serveur' : 'Actif') },
+        { label: 'Dernière visite', cell: (user) => (user.lastSeenAt ? when(user.lastSeenAt) : 'Jamais') },
       ],
       actions: (user): MenuEntry[] => (user.id === screen.me.id ? [] : user.status === 'suspended'
         ? [{ label: 'Rouvrir le compte', run: () => void act(user, 'resume', 'Compte rouvert.') }]
-        : [{ label: 'Lien pour un nouveau mot de passe…', run: () => void resetLink(user) }, { label: 'Suspendre…', danger: true, run: () => void suspend(user) }]),
+        : [{ label: 'Lien pour un nouveau mot de passe…', run: () => void resetLink(user) }, { label: 'Suspendre le compte…', danger: true, run: () => void suspend(user) }]),
     })),
   ].filter((element) => element !== null);
 }
@@ -131,18 +134,16 @@ async function companies(screen: Screen): Promise<HTMLElement[]> {
   };
   const share = (used: number, limit: number | null, write: (value: number) => string) => (limit === null ? write(used) : `${write(used)} sur ${write(limit)}`);
   return [
-    notice({ tone: 'neutral', text: 'Vous voyez ce que chaque entreprise consomme, pas ce que contiennent ses projets.' }),
-    h('div', {}, table<InstanceCompany>({
+    h('p', { class: 'cp-note', text: 'Vous voyez ce que chaque entreprise consomme, pas ce que contiennent ses projets.' }),
+    table<InstanceCompany>({
       label: 'Entreprises', rows: list,
       columns: [
-        { label: 'Entreprise', cell: (company) => h('span', {}, company.name, company.suspended ? badge({ label: 'Suspendue', tone: 'danger' }) : null) },
-        { label: 'Personnes', align: 'end', cell: (company) => count(company.members) },
-        { label: 'Projets', align: 'end', cell: (company) => count(company.projects) },
-        { label: 'Espace', align: 'end', cell: (company) => share(company.storage.used, company.storage.limit, bytes) },
-        { label: 'Jetons du mois', align: 'end', cell: (company) => share(company.tokens.used, company.tokens.limit, count) },
+        { label: 'Entreprise', width: '34%', cell: (company) => lines(company.name, company.suspended ? badge({ label: 'Suspendue', tone: 'danger' }) : `${count(company.members)} personne${company.members > 1 ? 's' : ''}, ${count(company.projects)} projet${company.projects > 1 ? 's' : ''}`) },
+        { label: 'Espace', cell: (company) => share(company.storage.used, company.storage.limit, bytes) },
+        { label: 'Jetons du mois', cell: (company) => share(company.tokens.used, company.tokens.limit, count) },
       ],
-      actions: (company) => [{ label: 'Changer les maximums…', run: () => limits(company) }, { label: company.suspended ? 'Rouvrir' : 'Suspendre…', danger: !company.suspended, run: () => void suspend(company) }],
-      empty: emptyState({ icon: 'trade', title: 'Aucune entreprise' }),
-    })),
+      actions: (company) => [{ label: 'Changer les maximums…', run: () => limits(company) }, { label: company.suspended ? 'Rouvrir l’entreprise' : 'Suspendre l’entreprise…', danger: !company.suspended, run: () => void suspend(company) }],
+      empty: emptyState({ icon: 'team', title: 'Aucune entreprise', text: 'Créez la première dans « Mon compte ».' }),
+    }),
   ];
 }

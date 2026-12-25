@@ -1,102 +1,71 @@
-// Ce que l'interface montre : les modules que l'entreprise et le projet permettent, le métier choisi (« Mon métier », gardé dans ce
-// navigateur) et les outils que la personne a gardés dans sa barre. Les données sont dans platform/modules.ts. Un bouton qui
-// ouvre un outil fermé par l'entreprise porte `data-module` : la feuille de style le cache (components.css). Confort
+// Ce que l'interface montre : les modules que l'entreprise et le projet permettent, le profil que l'entreprise a donné à la personne, et
+// ce qu'elle a changé à sa barre (gardé dans ce navigateur, et avec son compte s'il y en a un). Les données sont dans
+// platform/modules.ts. Un bouton qui ouvre un outil fermé porte `data-module` : la feuille de style le cache (components.css). Confort
 // seulement : c'est le serveur qui refuse.
 
-import { isModuleId, isProfileId, resolveModules, type ModuleId, type ProfileId } from '../platform/modules.ts';
+import { FIXED, isModuleId, MODULE_IDS, resolveModules, type ModuleChoice, type ModuleId } from '../platform/modules.ts';
 import { stored } from './dom.ts';
 
-const PROFILE_KEY = 'viewer-bim.metier';
-const KEPT_KEY = 'viewer-bim.metier.outils';
+/** « conflits -couleurs » : ajouté, retiré. Avant les retraits, seulement les épingles : elles se relisent telles quelles. */
+const BAR_KEY = 'viewer-bim.metier.outils';
+// Le métier que chacun choisissait lui-même, avant les profils d'entreprise : il ne compte plus.
+stored.set('viewer-bim.metier', null);
 
-export interface ModuleSets { available: ReadonlySet<ModuleId>; shown: ReadonlySet<ModuleId> }
+export interface ModuleSets { available: ReadonlySet<ModuleId>; bar: readonly ModuleId[] }
+/** Ce que la personne a changé à la barre de son profil. */
+export interface BarChoice { added: readonly ModuleId[]; removed: readonly ModuleId[] }
 
-let companyOff: readonly string[] = [];
-let projectOff: readonly string[] = [];
-let profile: ProfileId | null = null;
-let kept: readonly ModuleId[] = [];
+type Limits = Omit<ModuleChoice, 'added' | 'removed'>;
+let limits: Limits = {};
+let own: BarChoice = { added: [], removed: [] };
 const listeners = new Set<() => void>();
 
-function read(): void {
-  const value = stored.get(PROFILE_KEY);
-  // « Tout afficher » est l'absence de choix : la barre entière, comme sans métier.
-  profile = isProfileId(value) && value !== 'tout' ? value : null;
-  kept = (stored.get(KEPT_KEY) ?? '').split(' ').filter(isModuleId);
-}
+const read = () => {
+  const words = (stored.get(BAR_KEY) ?? '').split(' ');
+  own = { added: words.filter(isModuleId), removed: words.filter((word) => word.startsWith('-')).map((word) => word.slice(1)).filter(isModuleId) };
+};
 read();
 
 function changed(): void {
-  document.documentElement.dataset.off = [...new Set([...companyOff, ...projectOff])].filter((id) => !currentModules().available.has(id as ModuleId)).join(' ');
+  const { available } = currentModules();
+  document.documentElement.dataset.off = MODULE_IDS.filter((id) => !available.has(id)).join(' ');
   for (const listener of listeners) listener();
 }
 
-/** Les modules qui existent (`available`) et ceux que la barre montre d'emblée (`shown`). */
-export const currentModules = (): ModuleSets => resolveModules({ companyOff, projectOff, profile, revealed: kept });
-/** Le métier choisi, ou `null` : tout est montré. */
-export const currentProfile = (): ProfileId | null => profile;
+/** Les modules qui existent (`available`) et ceux de la barre, dans l'ordre (`bar`). */
+export const currentModules = (): ModuleSets => resolveModules({ ...limits, ...own });
 
-/** Choisit un métier : la barre reprend ses outils, ceux qu'on avait gardés en plus sont oubliés. */
-export function setProfile(id: ProfileId | null): void {
-  profile = id === 'tout' ? null : id;
-  kept = [];
-  stored.set(PROFILE_KEY, profile);
-  stored.set(KEPT_KEY, null);
+export const barChoice = (): BarChoice => own;
+/** Remplace les choix de la personne : ceux du compte, à la connexion. */
+export function restoreBar({ added, removed }: BarChoice): void {
+  own = { added: [...new Set(added)], removed: [...new Set(removed)] };
+  stored.set(BAR_KEY, [...own.added, ...own.removed.map((id) => `-${id}`)].join(' '));
+  changed();
+}
+/** Met ces modules dans la barre, ou les en retire. Revenir à ce que donne le profil n'est pas un choix : rien n'en est gardé. */
+export function setInBar(modules: readonly ModuleId[], inBar: boolean): void {
+  const start = resolveModules(limits).bar;
+  const others = (list: readonly ModuleId[]) => list.filter((id) => !modules.includes(id));
+  restoreBar({
+    added: [...others(own.added), ...(inBar ? modules.filter((id) => !start.includes(id)) : [])],
+    removed: [...others(own.removed), ...(inBar ? [] : modules.filter((id) => start.includes(id) && id !== FIXED))],
+  });
+}
+
+/** Ce que l'entreprise, le projet ouvert et le profil de la personne ferment (appelé par le code des comptes). */
+export function setModuleLimits(next: Limits): void {
+  limits = next;
   changed();
 }
 
-/** Les modules gardés en plus dans la barre. */
-export const keptModules = (): readonly ModuleId[] => kept;
-/** Reprend le métier et la barre d'un compte (appelé par le code des comptes, à la connexion). */
-export function restoreTrade(id: ProfileId | null, modules: readonly ModuleId[]): void {
-  setProfile(id);
-  if (modules.length === 0) return;
-  kept = [...new Set(modules)];
-  stored.set(KEPT_KEY, kept.join(' '));
-  changed();
-}
-
-/** « Garder dans la barre » : ce module est montré d'emblée, quel que soit le métier. */
-export function keepModule(id: ModuleId): void {
-  kept = [...new Set([...kept, id])];
-  stored.set(KEPT_KEY, kept.join(' '));
-  changed();
-}
-
-/** Ce que l'entreprise, puis le projet ouvert, ferment (appelé par le code des comptes). */
-export function setModuleLimits(limits: { companyOff?: readonly string[]; projectOff?: readonly string[] }): void {
-  companyOff = limits.companyOff ?? companyOff;
-  projectOff = limits.projectOff ?? projectOff;
-  changed();
-}
-
-/** Prévient quand le métier ou les modules changent, y compris depuis un autre onglet du navigateur. */
+/** Prévient quand les modules ou la barre changent, y compris depuis un autre onglet du navigateur. */
 export function onModulesChange(listener: () => void): void {
   if (listeners.size === 0) {
     window.addEventListener('storage', (event) => {
-      if (event.key !== null && event.key !== PROFILE_KEY && event.key !== KEPT_KEY) return;
+      if (event.key !== null && event.key !== BAR_KEY) return;
       read();
       changed();
     });
   }
   listeners.add(listener);
-}
-
-// ------------------------------------------------------------------ la barre
-
-/** Ce qu'il advient d'une entrée : dans la barre, derrière « Plus d'outils », ou absente. */
-export type Place = 'shown' | 'folded' | 'off';
-export interface GroupPlan {
-  /** Le contenu propre du groupe (l'arborescence, la liste des exports) ; absent s'il n'en a pas. */
-  content?: Place;
-  tools: Place[];
-  /** Le groupe garde son bouton dans la barre : au moins une entrée est montrée. */
-  onRail: boolean;
-}
-
-/** Place le contenu et les outils d'un groupe. Un outil sans module suit son groupe ; sans module du tout, il est toujours montré. */
-export function planGroup(group: { module?: ModuleId; content?: readonly unknown[]; tools?: readonly { module?: ModuleId }[] }, { available, shown }: ModuleSets): GroupPlan {
-  const place = (module: ModuleId | undefined): Place => (!module || shown.has(module) ? 'shown' : available.has(module) ? 'folded' : 'off');
-  const tools = (group.tools ?? []).map((tool) => place(tool.module ?? group.module));
-  const content = group.content?.length ? place(group.module) : undefined;
-  return { ...(content ? { content } : {}), tools, onRail: content === 'shown' || tools.includes('shown') };
 }

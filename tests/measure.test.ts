@@ -59,6 +59,7 @@ test('les formats de mesure : unité, virgule décimale, quatre chiffres signifi
   assert.equal(formatArea(6), `${(6).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} m²`);
   assert.equal(formatVolume(30), `${(30).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} m³`);
   assert.equal(formatLength(0.005048), '0,005048 m', 'une petite valeur garde ses chiffres significatifs');
+  assert.equal(formatLength(0.3), '0,30 m', 'deux décimales pour un compte rond');
   assert.equal(formatLength(0), `${(0).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} m`);
   assert.equal(formatLength(1234.5678), `${(1234.568).toLocaleString('fr-FR')} m`, 'trois décimales au plus');
 });

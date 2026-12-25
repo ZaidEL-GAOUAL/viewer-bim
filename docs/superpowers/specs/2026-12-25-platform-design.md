@@ -116,7 +116,7 @@ administrator's one-time link.
 | | Owner | Administrator | Member |
 | --- | --- | --- | --- |
 | Company settings, modules, limits within the instance's maximum | ✓ | ✓ | |
-| Invite and remove people, manage teams | ✓ | ✓ | |
+| Invite and remove people, manage teams, create profiles and give one to each person | ✓ | ✓ | |
 | Administrator of every project of the company | ✓ | ✓ | |
 | Create a project | ✓ | ✓ | ✓ (can be turned off) |
 | See the usage of the whole company | ✓ | ✓ | own only |
@@ -164,8 +164,17 @@ Every tool of the rail belongs to a module. Three levels, from widest to narrowe
 
 1. The **company** decides which modules exist for its people.
 2. The **project** can hide more.
-3. The **profile** decides what is shown at first. A person can reveal, under "Plus d'outils", anything their
-   company allows; a profile is never a wall.
+3. The **profile** the company gives to a person puts each module in one of three states: "Dans la barre" (shown at
+   once), "Disponible" (under "Plus d'outils", where the person can pin it) or "Fermé" (does not exist for them).
+
+A company's owner or administrator creates the profiles and gives at most one to each person, also on an invitation.
+The person sees theirs in "Mon compte" and cannot change it. A profile only narrows: what the company or the project
+closes stays closed. No profile means everything the company allows, the normal case for owners and administrators.
+It never affects the company screens, so nobody can lock a company out. A guest of a project, and a personal space,
+have none. A module added by an update is closed in existing profiles until an administrator opens it. A profile that
+someone holds cannot be deleted. Without an account, everything is shown.
+
+A new company starts with these profiles, and changes them as it likes. Everything they do not show is "Disponible".
 
 | Profile | Shown at first, beyond opening, selecting, measuring and cutting |
 | --- | --- |
@@ -181,11 +190,12 @@ Company type (architecture firm, engineering firm, contractor, trade, owner, ind
 when the company is created. These presets are a choice: they are data in
 one file and easy to correct. Which tools a person opens is not recorded.
 
-Modules that involve the server (AI, storage, Chantier) are also refused by the server when off.
+Modules that involve the server (AI, storage, Chantier) are also refused by the server when off, whether the company,
+the project or the person's profile closes them.
 
 ## Design system
 
-The current direction is kept: Barlow, blueprint blue, the title-block status line, light and dark.
+The direction written here first (Barlow, blueprint blue, title-block status line) was replaced after the owner's review: see `docs/design.md`.
 
 - Tokens for colour, type (6 sizes instead of 16), spacing (4 px grid), radius (3 instead of 13), heights.
 - One set of components used by the three pages, the account screens and the landing page: button, field,

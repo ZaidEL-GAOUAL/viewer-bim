@@ -2,11 +2,12 @@ import { capturePng } from '../engine/capture.ts';
 import { withoutExtension } from '../engine/fileKinds.ts';
 import type { App } from './App.ts';
 import { button, download } from './dom.ts';
+import { toolRow } from './Shell.ts';
 import { DxfDialog } from './DxfDialog.ts';
 import { PrintDialog } from './PrintDialog.ts';
 
 /** Pourquoi les trois exports image sont grisés en mode carte : le globe dessine la maquette, pas le viewer. */
-export const MAP_MODE_REASON = 'Indisponible en mode carte : la maquette y est dessinée par le globe. Fermez la carte pour imprimer, exporter ou copier la vue.';
+export const MAP_MODE_REASON = 'Fermez la carte pour imprimer, exporter ou copier la vue.';
 
 /** Largeur de l'image copiée : celle de l'écran, à la densité de l'écran (2 au plus). */
 async function copyImage(app: App): Promise<void> {
@@ -26,8 +27,8 @@ async function copyImage(app: App): Promise<void> {
 }
 
 /**
- * Les trois exports de la vue affichée : « Imprimer / PDF… » et « DXF… » ouvrent leur carte, « Copier l'image » copie la vue
- * (PNG). `buttons` va dans la zone des exports de la barre d'outils, `cards` avec les autres cartes.
+ * Les trois exports de la vue affichée : les deux premiers boutons ouvrent la carte du PDF et du DXF, le troisième copie la vue
+ * (PNG). La liste « Exporter » les présente (voir App.ts).
  */
 export class ExportActions {
   readonly buttons: HTMLButtonElement[];
@@ -38,7 +39,7 @@ export class ExportActions {
     this.buttons = [
       button('Imprimer en PDF…', () => print.toggle(), { title: 'Imprimer la vue, à l’échelle pour un plan ou une coupe, en PDF' }),
       button('DXF…', () => dxf.toggle(), { title: 'DXF (AutoCAD, BricsCAD, Revit) : les lignes de coupe du plan ou de la coupe affichée' }),
-      button('Copier l’image', () => void copyImage(app).catch((error) => app.toast(error instanceof Error ? error.message : String(error), true)), { title: 'Copier la vue (PNG) dans le presse-papiers' }),
+      toolRow('Copier l’image', 'La vue affichée, à coller dans un document', 'image', () => void copyImage(app).catch((error) => app.toast(error instanceof Error ? error.message : String(error), true))),
     ];
     this.cards = [print.el, dxf.el];
     const titles = this.buttons.map((item) => item.title);

@@ -1,48 +1,56 @@
 /* Les jetons du design : couleurs, tailles de texte, espacements, rayons, hauteurs. Une seule source pour le viewer, l'étude de
-   site, le chantier, les écrans de compte et la page d'accueil. Rien d'autre que des variables ici : cette feuille se charge seule.
-   Direction : docs/superpowers/plans/2026-11-15-corrections/18-design.md. Le vocabulaire vient du plan de construction (papier,
-   calque, trait, encre) ; un seul accent, le bleu de traçage ; l'orange « signal » ne sert qu'à ce qui demande attention.
+   site, le chantier et les écrans de compte. Rien d'autre que des variables ici : cette feuille se charge seule.
+   Direction : docs/design.md. Des gris neutres, l'encre noire pour agir, et l'orange pour ce qui est choisi, nulle part ailleurs.
    La galerie composants.html (en développement) montre tout cela en clair et en sombre. */
 
 :root {
   /* Surfaces, de la page au panneau. */
-  --bg: #f4f5f3;
+  --bg: #eff0ed;
   --panel: #ffffff;
-  --panel-alt: #f6f7f6;
-  --viewport: #e8ebed;
-  /* Traits : `--border` sépare des zones (discret) ; `--control-border` dessine ce qui se remplit ou se clique, 3:1 au moins
-     sur toutes les surfaces (WCAG 1.4.11). */
-  --border: #d6dadd;
-  --control-border: #7a8591;
+  --panel-alt: #f4f5f2;
+  --viewport: #d9dfdf;
+  /* Le fond d'un bouton ordinaire, et le même survolé : visibles sur un panneau comme sur la page. */
+  --fill: #e8eae4;
+  --fill-strong: #dadcd4;
+  --raised: #ffffff;
+  /* Traits : `--border` sépare des zones (discret) ; `--control-border` dessine un champ à remplir, 3:1 au moins sur toutes les
+     surfaces (WCAG 1.4.11). */
+  --border: #dcdfd8;
+  --control-border: #747970;
   /* Encres : 4,5:1 au moins sur toutes les surfaces. */
-  --text: #17212b;
-  --muted: #5e6b78;
-  --accent: #2647c8;
-  --accent-soft: #e6ebfb;
+  --text: #1b1d1a;
+  --muted: #5a5e57;
+  /* L'encre pleine : l'action principale, l'outil ouvert. */
+  --primary: #1b1d1a;
+  --primary-text: #ffffff;
+  /* L'orange, et lui seul, dit « ce que vous avez choisi », dans la 3D comme dans les listes. */
+  --accent: #c03e09;
+  --accent-soft: #fdebe1;
   --accent-text: #ffffff;
-  --signal: #b93d0b;
-  --signal-soft: #fdeee4;
+  --info: #1d5b94;
+  --info-soft: #e4eef8;
+  --signal: #855800;
+  --signal-soft: #fbf0d6;
   --danger: #b3261e;
   --danger-soft: #fbe9e7;
-  --success: #1d7044;
-  --success-soft: #e3f3ea;
-  /* La face coupée d'une maquette (lue par la vue 3D). */
-  --cap: #39424f;
-  --shadow: 0 8px 28px rgb(23 33 43 / 0.14);
-  --scrim: rgb(23 33 43 / 0.45);
+  --success: #256b42;
+  --success-soft: #e3f1e7;
+  /* Lues par la vue 3D : la face coupée d'une maquette, et l'élément choisi (l'accent, en plus vif : la lumière l'assombrit). */
+  --cap: #3d413a;
+  --selected: #d13d00;
+  --shadow: 0 6px 24px rgb(0 0 0 / 0.13);
+  --scrim: rgb(20 22 19 / 0.45);
 
-  --font: 'Barlow', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  /* Données denses (tableaux, arbre, cartouche) : la coupe étroite. */
-  --font-data: 'Barlow Semi Condensed', 'Barlow', ui-sans-serif, system-ui, sans-serif;
+  --font: 'Public Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 
-  /* Six tailles de texte. m est celle du corps ; xl et xxl sont des titres. */
-  --size-xs: 11px;
-  --size-s: 12px;
-  --size-m: 13px;
-  --size-l: 15px;
-  --size-xl: 18px;
-  --size-xxl: 24px;
-  /* La taille d'un champ : sur un téléphone, 16 px, sinon iOS agrandit la page à la saisie. */
+  /* Six tailles de texte. m est celle du corps ; xl et xxl sont des titres. Rien en dessous de 13 px. */
+  --size-xs: 13px;
+  --size-s: 14px;
+  --size-m: 15px;
+  --size-l: 16px;
+  --size-xl: 20px;
+  --size-xxl: 28px;
+  /* La taille d'un champ : sur un téléphone, 16 px au moins, sinon iOS agrandit la page à la saisie. */
   --size-field: var(--size-m);
 
   /* Espacements : une grille de 4 px, et sa demie pour ce qui se touche. */
@@ -51,25 +59,30 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
 
   /* Trois rayons (petit repère, contrôle, carte), et le rond des pastilles. */
-  --radius-s: 3px;
-  --radius: 5px;
-  --radius-l: 8px;
+  --radius-s: 5px;
+  --radius: 8px;
+  --radius-l: 12px;
   --round: 999px;
 
   /* Trois hauteurs de contrôle, et celle d'une ligne de liste. */
-  --control-s: 24px;
-  --control: 28px;
-  --control-l: 36px;
-  --row: 26px;
+  --control-s: 32px;
+  --control: 40px;
+  --control-l: 44px;
+  --row: 36px;
   /* La place des repères répétés à chaque ligne (déplier, œil, croix). */
-  --mark: 20px;
+  --mark: 28px;
 
-  --header: 46px;
-  --rail: 68px;
+  --header: 60px;
+  --rail: 96px;
+
+  /* Le mouvement : une arrivée, un départ. Jamais plus d'un cinquième de seconde. */
+  --in: 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  --out: 0.15s ease-in;
 
   color-scheme: light;
 }
@@ -77,68 +90,80 @@
 /* Au doigt : chaque cible fait 44 px, et le texte se lit à bout de bras. */
 @media (pointer: coarse) {
   :root {
-    --size-xs: 12px;
-    --size-s: 13px;
-    --size-m: 14px;
-    --size-l: 16px;
-    --size-xl: 19px;
-    --size-field: var(--size-l);
+    --size-m: 16px;
+    --size-l: 17px;
+    --size-xl: 21px;
     --control-s: 44px;
     --control: 44px;
     --control-l: 48px;
     --row: 44px;
     --mark: 44px;
-    --header: 52px;
   }
 }
 
 /* Sombre : celui du système, ou forcé par le bouton de thème (data-theme). Les deux listes sont les mêmes. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: #141a21;
-    --panel: #1b232c;
-    --panel-alt: #212a34;
-    --viewport: #222a33;
-    --border: #2f3b48;
-    --control-border: #71808e;
-    --text: #e6eaee;
-    --muted: #93a0ad;
-    --accent: #86a4ff;
-    --accent-soft: #23305a;
-    --accent-text: #0e1626;
-    --signal: #ff8a4c;
-    --signal-soft: #3a2415;
-    --danger: #ff8a80;
-    --danger-soft: #3d1f1f;
-    --success: #5ccb92;
-    --success-soft: #17342a;
-    --cap: #aab4c0;
-    --shadow: 0 8px 28px rgb(0 0 0 / 0.5);
+    --bg: #151614;
+    --panel: #1e201d;
+    --panel-alt: #252824;
+    --viewport: #23282a;
+    --fill: #30342e;
+    --fill-strong: #3d423a;
+    --raised: #575e52;
+    --border: #353933;
+    --control-border: #7f847a;
+    --text: #f2f3ee;
+    --muted: #abb0a6;
+    --primary: #f2f3ee;
+    --primary-text: #1b1d1a;
+    --accent: #ff8d57;
+    --accent-soft: #43271a;
+    --accent-text: #1b1d1a;
+    --info: #8fc3f4;
+    --info-soft: #1c3145;
+    --signal: #ecbb5c;
+    --signal-soft: #3a2e14;
+    --danger: #ff9a90;
+    --danger-soft: #45221f;
+    --success: #7fd3a0;
+    --success-soft: #1d3527;
+    --cap: #abb0a6;
+    --selected: #ff7a3d;
+    --shadow: 0 6px 24px rgb(0 0 0 / 0.5);
     --scrim: rgb(0 0 0 / 0.6);
     color-scheme: dark;
   }
 }
 
 :root[data-theme='dark'] {
-  --bg: #141a21;
-  --panel: #1b232c;
-  --panel-alt: #212a34;
-  --viewport: #222a33;
-  --border: #2f3b48;
-  --control-border: #71808e;
-  --text: #e6eaee;
-  --muted: #93a0ad;
-  --accent: #86a4ff;
-  --accent-soft: #23305a;
-  --accent-text: #0e1626;
-  --signal: #ff8a4c;
-  --signal-soft: #3a2415;
-  --danger: #ff8a80;
-  --danger-soft: #3d1f1f;
-  --success: #5ccb92;
-  --success-soft: #17342a;
-  --cap: #aab4c0;
-  --shadow: 0 8px 28px rgb(0 0 0 / 0.5);
+  --bg: #151614;
+  --panel: #1e201d;
+  --panel-alt: #252824;
+  --viewport: #23282a;
+  --fill: #30342e;
+  --fill-strong: #3d423a;
+  --raised: #575e52;
+  --border: #353933;
+  --control-border: #7f847a;
+  --text: #f2f3ee;
+  --muted: #abb0a6;
+  --primary: #f2f3ee;
+  --primary-text: #1b1d1a;
+  --accent: #ff8d57;
+  --accent-soft: #43271a;
+  --accent-text: #1b1d1a;
+  --info: #8fc3f4;
+  --info-soft: #1c3145;
+  --signal: #ecbb5c;
+  --signal-soft: #3a2e14;
+  --danger: #ff9a90;
+  --danger-soft: #45221f;
+  --success: #7fd3a0;
+  --success-soft: #1d3527;
+  --cap: #abb0a6;
+  --selected: #ff7a3d;
+  --shadow: 0 6px 24px rgb(0 0 0 / 0.5);
   --scrim: rgb(0 0 0 / 0.6);
   color-scheme: dark;
 }

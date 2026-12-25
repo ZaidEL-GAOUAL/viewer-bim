@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { ApiError, UsageReport } from '../../src/platform/contract.ts';
 import { openDatabase } from '../src/db.ts';
 import { emptyStorage, sweep } from '../src/sweeper.ts';
-import { companyOf, newProject, testConfig, testServer, unknownId, type Person, type TestServer } from './helpers.ts';
+import { companyOf, newProject, restrict, testConfig, testServer, unknownId, type Person, type TestServer } from './helpers.ts';
 import { storageGate } from './storage.ts';
 
 const quiet = () => {};
@@ -111,13 +111,21 @@ test('rien d’autre que des images : contenu, nom, taille', async () => {
   assert.equal(gate.seen.filter((line) => line.startsWith('PUT')).length, 1);
 });
 
-test('module désactivé, place pleine, stockage en panne : refusé sans rien laisser', async () => {
+test('module désactivé ou fermé par le profil, place pleine, stockage en panne : refusé sans rien laisser', async () => {
   const { gate, server, alice, marie, dupont, tower, shared } = await site();
   const photo = pathOf(tower, shared, JPEG);
   await alice.ok('PATCH', `/projects/${tower}`, { modulesOff: ['chantier'] });
   assert.equal((await put(marie, photo, JPEG)).body.code, 'module-off');
   assert.equal((await get(marie, photo)).status, 403);
   assert.equal((await remove(marie, [photo])).body.code, 'module-off');
+  await alice.ok('PATCH', `/projects/${tower}`, { modulesOff: [] });
+  // Par son profil : la même chose, pour cette personne seulement.
+  await restrict(alice, dupont, marie, 'chantier');
+  assert.equal((await put(marie, photo, JPEG)).body.code, 'module-off');
+  assert.equal((await get(marie, photo)).status, 403);
+  assert.equal((await remove(marie, [photo])).body.code, 'module-off');
+  assert.equal((await get(alice, photo)).status, 404);
+  await alice.ok('PATCH', `/companies/${dupont}/members/${marie.id}`, { profileId: null });
   await alice.ok('PATCH', `/projects/${tower}`, { modulesOff: ['fichiers'] });
   await alice.ok('PATCH', `/companies/${dupont}`, { limits: { storage: JPEG.length - 1 } });
   assert.equal((await put(marie, photo, JPEG)).body.code, 'limit');

@@ -46,17 +46,22 @@ export function needRole(role: ProjectRole, need: ProjectRole): void {
 }
 
 /** Les modules que le serveur ferme lui-même, et ce qu'il en dit. */
-export const MODULE_CLOSED = {
+const MODULE_CLOSED = {
   chantier: 'Le suivi de chantier est désactivé pour ce projet.',
   fichiers: 'Les fichiers de projet sont désactivés pour ce projet.',
   assistant: 'L’assistant IA est désactivé pour ce projet.',
 } as const satisfies Partial<Record<ModuleId, string>>;
+const PROFILE_CLOSED: Readonly<Record<keyof typeof MODULE_CLOSED, string>> = { chantier: 'le suivi de chantier', fichiers: 'les fichiers de projet', assistant: 'l’assistant IA' };
 
-/** Le projet est-il visible, et ce module ouvert par l'entreprise et par le projet ? */
+/** Le refus d'un module que le profil de la personne lui ferme. */
+export const profileCloses = (module: keyof typeof MODULE_CLOSED) => new Refusal('module-off', `Votre profil ne comprend pas ${PROFILE_CLOSED[module]}. Demandez-le à un administrateur de votre entreprise.`);
+
+/** Le projet est-il visible, et ce module ouvert par l'entreprise, par le projet et par le profil de la personne dans cette entreprise ? */
 export async function moduleOpen(db: Db, projectId: unknown, module: keyof typeof MODULE_CLOSED): Promise<void> {
-  const row = isUuid(projectId) ? await db.first<{ off: boolean | null }>('select private.module_off($1, $2) as off', [projectId, module]) : undefined;
+  const row = isUuid(projectId) ? await db.first<{ off: boolean | null; mine: boolean | null }>(
+    'select private.module_off($1, $2) as off, (select private.profile_off(p.organisation_id, $2) from public.projects p where p.id = $1) as mine', [projectId, module]) : undefined;
   if (row?.off === null || row === undefined) throw notFound();
-  if (row.off) throw new Refusal('module-off', MODULE_CLOSED[module]);
+  if (row.off) throw row.mine ? profileCloses(module) : new Refusal('module-off', MODULE_CLOSED[module]);
 }
 
 /**

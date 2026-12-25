@@ -1,31 +1,36 @@
 // Les écrans de compte (compte.html), sur une installation avec serveur. L'adresse choisit l'écran : `#connexion`, `#/projet/<id>`…
 // Un lien reçu (`#invitation=<jeton>`) est retiré de la barre d'adresse et de l'historique dès qu'il est lu.
 
-import '@fontsource/barlow/400.css';
-import '@fontsource/barlow/500.css';
-import '@fontsource/barlow/600.css';
-import '@fontsource/barlow-semi-condensed/400.css';
-import '@fontsource/barlow-semi-condensed/500.css';
-import '@fontsource/barlow-semi-condensed/600.css';
+import '@fontsource-variable/public-sans/wght.css';
 import '../styles.css';
 import './compte.css';
 import { button, h } from '../ui/dom.ts';
 import { applyTheme, pageHeader } from '../ui/header.ts';
-import { notice, tabs } from '../ui/kit.ts';
+import { icon, type IconName } from '../ui/icons.ts';
+import { confirm, notice, tabs } from '../ui/kit.ts';
 import { accountScreen } from './account.ts';
 import { PlatformError, api } from './api.ts';
 import { companyScreen } from './company.ts';
 import type { Instance, Me } from './contract.ts';
 import { link, messageOf } from './forms.ts';
+import { accountCase } from './header.ts';
 import { instanceScreen } from './instance.ts';
 import { projectScreen, projectsScreen } from './projects.ts';
-import { confirmAddress, done, forgot, invitation, register, registered, resetPassword, setup, signIn, type SignedOut } from './register.ts';
+import { confirmAddress, forgot, invitation, register, registered, removed, resetPassword, setup, signIn, type SignedOut } from './register.ts';
 import type { Screen } from './screen.ts';
-import { accountMenu, applyContext, followTrade, isOwnPage, loadMe, signOut } from './session.ts';
+import { applyContext, followBar, isOwnPage, loadMe, signOut } from './session.ts';
 
 applyTheme();
 
-const header = pageHeader({ current: 'compte' });
+/** Les écrans du compte : à la suite des pages dans l'en-tête, en onglets dessous sur un téléphone. « Mon compte » est aussi dans la case du compte. */
+const PARTS: readonly { id: string; label: string; icon: IconName; href: string; phone?: true; server?: true }[] = [
+  { id: 'projets', label: 'Projets', icon: 'folder', href: '#/' },
+  { id: 'entreprise', label: 'Entreprise', icon: 'team', href: '#/entreprise' },
+  { id: 'compte', label: 'Mon compte', icon: 'user', href: '#/compte', phone: true },
+  { id: 'serveur', label: 'Serveur', icon: 'settings', href: '#/serveur', server: true },
+];
+const places = h('nav', { class: 'page-tabs', attrs: { 'aria-label': 'Projets et entreprise' } });
+const header = pageHeader({ current: 'compte', title: [places] });
 const nav = h('div', { class: 'cp-nav' });
 const main = h('main', { class: 'cp-main', attrs: { id: 'contenu' } });
 const toast = h('div', { class: 'cp-toast', attrs: { role: 'status' } });
@@ -36,6 +41,8 @@ let me: Me | null = null;
 /** Le lien reçu : `invitation`, `installation`… et son jeton. */
 let received: { kind: string; token: string } | null = null;
 let asked = 0;
+/** L'écran montré a-t-il du travail non enregistré ? */
+let unsaved: () => boolean = () => false;
 
 let toastTimer = 0, saidAt = 0;
 const say = (message: string) => {
@@ -53,7 +60,7 @@ const go = (hash: string) => {
 function open(next: Me): void {
   me = next;
   history.replaceState(null, '');
-  followTrade(next);
+  followBar(next);
   const back = new URLSearchParams(location.search).get('retour');
   if (back && isOwnPage(back)) location.replace(back);
   else go('#/');
@@ -67,6 +74,7 @@ async function leave(): Promise<void> {
     return say(messageOf(error));
   }
   me = null;
+  unsaved = () => false;
   go('#connexion');
 }
 
@@ -77,6 +85,11 @@ const screen = (): Screen => ({
     if (account) me = await loadMe();
     await show(false);
   },
+  follow: async () => {
+    me = await loadMe();
+    showAccount();
+  },
+  guard: (check) => { unsaved = check; },
 });
 
 /** Les écrans sans session ; `undefined` : ce n'en est pas un. */
@@ -94,19 +107,31 @@ function publicScreen(hash: string): HTMLElement[] | Promise<HTMLElement[]> | un
     case '#oubli': return forgot(signedOut());
     case '#a-confirmer': return registered(instance, 'email');
     case '#a-valider': return registered(instance, 'approval');
-    case '#mot-de-passe-change': return [...done('Mot de passe enregistré. Connectez-vous avec le nouveau.'), ...signIn(signedOut())];
-    case '#compte-supprime': return done('Votre compte est supprimé.');
+    case '#mot-de-passe-change': return signIn(signedOut(), 'Mot de passe enregistré. Connectez-vous avec le nouveau.');
+    case '#compte-supprime': return removed();
     default: return undefined;
   }
 }
 
 const lost = (): HTMLElement[] => [notice({ tone: 'warning', title: 'Introuvable', text: 'Cette page n’existe pas, ou vous n’y avez pas accès.', actions: [link('Voir mes projets', '#/', 'button-link')] })];
 
+/** La case du compte et ce que l'entreprise permet, d'après le compte relu. */
+function showAccount(): void {
+  applyContext(me, null);
+  header.setAccount(me ? accountCase(me, () => void leave()) : null);
+}
+function showParts(current: string | null): void {
+  const parts = me && current ? PARTS.filter((part) => !part.server || me!.instanceAdmin) : [];
+  places.replaceChildren(...parts.filter((part) => !part.phone).map((part) =>
+    h('a', { class: `page-tab${part.id === current ? ' current' : ''}`, attrs: { href: part.href, ...(part.id === current ? { 'aria-current': 'page' } : {}) } }, icon(part.icon), part.label)));
+  nav.replaceChildren(...(parts.length > 0 ? [tabs({ label: 'Projets et entreprise', current: current!, tabs: parts })] : []));
+}
+
 async function privateScreen(hash: string): Promise<{ part: string; content: HTMLElement[] }> {
-  const [part = '', first = '', second = ''] = hash.replace(/^#\/?/, '').split('/');
+  const [part = '', first = '', second = '', third = ''] = hash.replace(/^#\/?/, '').split('/');
   const at = screen();
   if (part === 'projet') return { part: 'projets', content: await projectScreen(at, first, second) ?? lost() };
-  if (part === 'entreprise') return { part, content: await companyScreen(at, first || undefined, second) ?? lost() };
+  if (part === 'entreprise') return { part, content: await companyScreen(at, first || undefined, second, third) ?? lost() };
   if (part === 'compte') return { part, content: await accountScreen(at) };
   if (part === 'serveur') return { part, content: await instanceScreen(at, first) ?? lost() };
   return { part: 'projets', content: await projectsScreen(at) };
@@ -129,7 +154,7 @@ async function show(moved = true): Promise<void> {
     if (open) content = await open;
     else if (!me) {
       // L'adresse reste : l'écran demandé s'ouvre dès la connexion faite.
-      content = signIn({ ...signedOut(), onSession: (next) => { me = next; followTrade(next); void show(); } });
+      content = signIn({ ...signedOut(), onSession: (next) => { me = next; followBar(next); void show(); } });
     } else ({ part, content } = await privateScreen(hash));
   } catch (error) {
     if (ticket !== asked) return;
@@ -142,20 +167,26 @@ async function show(moved = true): Promise<void> {
   }
   // Une autre adresse demandée entre-temps : cet écran arrive trop tard.
   if (ticket !== asked) return;
-  applyContext(me, null);
-  header.setAccount(me ? accountMenu(me, () => void leave()) : null);
-  nav.replaceChildren(...(me && part ? [tabs({ label: 'Compte', current: part, tabs: [
-    { id: 'projets', label: 'Projets', href: '#/' }, { id: 'entreprise', label: 'Entreprise', href: '#/entreprise' }, { id: 'compte', label: 'Mon compte', href: '#/compte' },
-    ...(me.instanceAdmin ? [{ id: 'serveur', label: 'Serveur', href: '#/serveur' }] : []),
-  ] })] : []));
+  showAccount();
+  showParts(part);
   main.removeAttribute('aria-busy');
+  // Le clavier reste sur l'onglet ou la ligne qu'on vient de choisir ; sinon il va au titre du nouvel écran.
+  const focused = document.activeElement, inside = main.contains(focused);
+  const chosen = inside && focused instanceof HTMLAnchorElement ? focused.getAttribute('href') : null;
+  unsaved = () => false;
   main.replaceChildren(...content);
   const title = main.querySelector('h1');
   document.title = `${title?.textContent ?? 'Compte'} · Viewer BIM`;
-  if (!moved) return;
-  window.scrollTo(0, 0);
-  title?.focus({ preventScroll: true });
+  // Sur un téléphone, la rangée d'onglets défile : celui où l'on est reste visible.
+  for (const tab of document.querySelectorAll('.tab[aria-current]')) tab.scrollIntoView({ inline: 'center', block: 'nearest' });
+  if (moved) window.scrollTo(0, 0);
+  if (!moved && !inside) return;
+  const again = chosen ? main.querySelector<HTMLElement>(`a[href="${chosen}"][aria-current]`) : null;
+  again?.focus({ preventScroll: true });
+  if (!again || document.activeElement !== again) title?.focus({ preventScroll: true });
 }
+
+const askLeave = () => confirm({ title: 'Quitter sans enregistrer ?', text: 'Les changements que vous venez de faire seront perdus.', action: 'Quitter sans enregistrer', cancel: 'Rester', danger: true });
 
 async function start(): Promise<void> {
   try {
@@ -164,8 +195,10 @@ async function start(): Promise<void> {
     main.replaceChildren(notice({ tone: 'danger', text: messageOf(error), actions: [button('Réessayer', () => void start())] }));
     return;
   }
-  if (me) followTrade(me);
-  window.addEventListener('hashchange', () => {
+  if (me) followBar(me);
+  window.addEventListener('beforeunload', (event) => { if (unsaved()) event.preventDefault(); });
+  window.addEventListener('hashchange', async (event) => {
+    if (unsaved() && !await askLeave()) return history.replaceState(null, '', event.oldURL);
     // Un message de l'écran d'avant n'a plus rien à dire ici ; celui de l'action qui vient d'y mener est gardé.
     if (performance.now() - saidAt > 1000) toast.classList.remove('shown');
     void show();

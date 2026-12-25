@@ -41,11 +41,14 @@ import { addPrism, toScene, volumeMesh } from './massing.ts';
 import type { ModelSnapshot, Placement } from './placedModel.ts';
 import { safeColor, type Proposal, type Study, type XY } from './study.ts';
 
-const NEIGHBOUR_COLOR = new Color('#d9d4cb');
-/** Voisins dont la hauteur est supposée (ni mesurée ni renseignée) : teintés pour qu'on les vérifie. */
-export const ASSUMED_CSS = '#eba36a';
+export const NEIGHBOUR_CSS = '#e4e1d3';
+const NEIGHBOUR_COLOR = new Color(NEIGHBOUR_CSS);
+/** Voisins dont la hauteur est supposée (ni mesurée ni renseignée) : teintés pour qu'on les vérifie, jamais en orange (ce qui est choisi). */
+export const ASSUMED_CSS = '#8fb0c9';
 const ASSUMED_COLOR = new Color(ASSUMED_CSS);
-const SELECTED_COLOR = new Color('#1d8bff');
+const BLACK = new Color(0x000000);
+/** Part de la couleur du choix sur un volume : ses usages se devinent encore, étage par étage. */
+const SELECTED_SHARE = 0.75;
 /** Couche des lots transparents d'une maquette (voir engine/buildModel.ts, TRANSPARENT_LAYER). */
 const TRANSPARENT_LAYER = 1;
 const SUN_INTENSITY = 2.6;
@@ -95,6 +98,9 @@ function trimTextures(keep: ReadonlySet<string>): void {
   }
 }
 
+/** Une couleur du thème affiché (styles/tokens.css). */
+export const themeColor = (token: string, fallback: string): string => getComputedStyle(document.documentElement).getPropertyValue(token).trim() || fallback;
+
 export class SiteScene {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
@@ -120,6 +126,8 @@ export class SiteScene {
   private analysis: Points | null = null;
   private readonly raycaster = new Raycaster();
   private readonly scratch = new Vector3();
+  private readonly selected = new Color();
+  private readonly soil = new Color();
   private dirty = true;
   private width = 1;
   private height = 1;
@@ -131,7 +139,7 @@ export class SiteScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
     container.append(this.renderer.domElement);
-    this.scene.background = new Color(window.matchMedia('(prefers-color-scheme: dark)').matches ? 0x23282e : 0xe7eaee);
+    this.applyTheme();
     this.camera.position.set(-160, 200, 260);
     this.controls = new MapControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -150,6 +158,15 @@ export class SiteScene {
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
     this.renderer.setAnimationLoop(this.tick);
+  }
+
+  /** Les couleurs du thème : le fond, l'élément choisi, le sol sans fond de carte. À relire quand le thème change, avant de redessiner. */
+  applyTheme(): void {
+    const background = new Color(themeColor('--viewport', '#d9dfdf'));
+    this.scene.background = background;
+    this.selected.set(themeColor('--selected', '#d13d00'));
+    this.soil.set(background.getHSL({ h: 0, s: 0, l: 0 }).l < 0.5 ? '#59605e' : '#eceeea');
+    this.invalidate();
   }
 
   readonly invalidate = (): void => {
@@ -251,7 +268,7 @@ export class SiteScene {
       geometry.setIndex([0, 1, 2, 0, 2, 3]);
     }
     geometry.computeVertexNormals();
-    const mesh = new Mesh(geometry, new MeshLambertMaterial({ color: 0xc9cfc2, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+    const mesh = new Mesh(geometry, new MeshLambertMaterial({ color: this.soil, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
     mesh.receiveShadow = true;
     // Sous l'imagerie, le sol uni descend d'un demi-mètre : il ne la traverse pas là où les deux maillages diffèrent.
     mesh.position.y = this.imagery.children.length > 0 ? -0.5 : 0;
@@ -313,7 +330,7 @@ export class SiteScene {
         geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
         geometry.setIndex(index);
         geometry.computeVertexNormals();
-        const material = new MeshLambertMaterial({ color: 0xc9cfc2 });
+        const material = new MeshLambertMaterial({ color: this.soil });
         const mesh = new Mesh(geometry, material);
         mesh.receiveShadow = true;
         this.imagery.add(mesh);
@@ -334,8 +351,8 @@ export class SiteScene {
     trimTextures(used);
   }
 
-  /** Les voisins, en un seul maillage ; `selected` (indice) en couleur d'accent, les hauteurs supposées teintées. */
-  setNeighbours(study: Study, selected: number | null): void {
+  /** Les voisins, en un seul maillage ; `selected` (indice) dans la couleur du choix ; `check` : les hauteurs supposées teintées. */
+  setNeighbours(study: Study, selected: number | null, check: boolean): void {
     const positions: number[] = [], normals: number[] = [];
     this.neighbourStarts = study.context.buildings.map((b) => {
       const start = positions.length / 3;
@@ -351,7 +368,7 @@ export class SiteScene {
     const count = positions.length / 3;
     for (let b = 0; b < this.neighbourStarts.length; b++) {
       const building = study.context.buildings[b];
-      const color = b === selected ? SELECTED_COLOR : building.heightSource === 'assumed' && !building.edited ? ASSUMED_COLOR : NEIGHBOUR_COLOR;
+      const color = b === selected ? this.selected : check && building.heightSource === 'assumed' && !building.edited ? ASSUMED_COLOR : NEIGHBOUR_COLOR;
       const end = b + 1 < this.neighbourStarts.length ? this.neighbourStarts[b + 1] : count;
       for (let v = this.neighbourStarts[b]; v < end; v++) color.toArray(colors, v * 3);
     }
@@ -364,7 +381,7 @@ export class SiteScene {
     this.neighbours = this.replace(this.neighbours, mesh);
   }
 
-  /** Les volumes d'une proposition, couleur de leur usage par niveau ; le volume `selected` souligné. */
+  /** Les volumes d'une proposition, couleur de leur usage par niveau ; le volume `selected` dans la couleur du choix. */
   setVolumes(study: Study, proposal: Proposal, selected: string | null): void {
     for (const child of [...this.volumes.children]) {
       this.volumes.remove(child);
@@ -377,19 +394,20 @@ export class SiteScene {
     for (const volume of proposal.volumes) {
       const { positions, normals, segments } = volumeMesh(volume);
       const colors = new Float32Array(positions.length);
+      const isSelected = volume.id === selected;
       for (const segment of segments) {
-        const color = colorOf.get(segment.use) ?? NEIGHBOUR_COLOR;
+        const color = (colorOf.get(segment.use) ?? NEIGHBOUR_COLOR).clone();
+        if (isSelected) color.lerp(this.selected, SELECTED_SHARE);
         for (let v = segment.start; v < segment.start + segment.count; v++) color.toArray(colors, v * 3);
       }
       const geometry = new BufferGeometry();
       geometry.setAttribute('position', new BufferAttribute(positions, 3));
       geometry.setAttribute('normal', new BufferAttribute(normals, 3));
       geometry.setAttribute('color', new BufferAttribute(colors, 3));
-      const isSelected = volume.id === selected;
-      const mesh = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true, emissive: isSelected ? 0x1d5fd0 : 0x000000, emissiveIntensity: 0.45 }));
+      const mesh = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true, emissive: isSelected ? this.selected : 0x000000, emissiveIntensity: 0.25 }));
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.userData.volume = volume.id;
-      const edges = new LineSegments(new EdgesGeometry(geometry, 20), new LineBasicMaterial({ color: isSelected ? 0x1d8bff : 0x39424f }));
+      const edges = new LineSegments(new EdgesGeometry(geometry, 20), new LineBasicMaterial({ color: 0x3d413a }));
       mesh.add(edges);
       this.volumes.add(mesh);
     }
@@ -434,7 +452,7 @@ export class SiteScene {
     this.invalidate();
   }
 
-  /** Place les maquettes : position, rotation, visibilité, et celle qui est sélectionnée soulignée. */
+  /** Place les maquettes : position, rotation, visibilité, et celle qui est choisie dans sa couleur. */
   placeModels(entries: readonly { id: string; placement: Placement; visible: boolean }[], selected: string | null): void {
     for (const { id, placement, visible } of entries) {
       const group = this.modelGroups.get(id);
@@ -445,8 +463,11 @@ export class SiteScene {
       group.updateMatrixWorld(true);
       for (const child of group.children) {
         const material = (child as Mesh).material as MeshLambertMaterial;
-        material.emissive.set(id === selected ? 0x1d5fd0 : 0x000000);
-        material.emissiveIntensity = 0.35;
+        // La teinte multiplie les couleurs de la maquette : une façade blanche devient vraiment orange, pas rose.
+        if (id === selected) material.color.copy(this.selected);
+        else material.color.set(0xffffff);
+        material.emissive.copy(id === selected ? this.selected : BLACK);
+        material.emissiveIntensity = 0.25;
       }
     }
     this.invalidate();
@@ -478,8 +499,8 @@ export class SiteScene {
     return out;
   }
 
-  /** La limite du terrain, toujours visible, posée sur le sol. */
-  setLimit(study: Study): void {
+  /** La limite du terrain, toujours visible, posée sur le sol ; `onPhoto` : en clair, une photo est sombre. */
+  setLimit(study: Study, onPhoto: boolean): void {
     const limit = study.site.limit;
     if (limit.length < 3) {
       this.limit = this.replace(this.limit, null);
@@ -488,7 +509,7 @@ export class SiteScene {
     const positions = limit.flatMap(([e, n]) => toScene(e, n, groundAt(study, e, n) + 0.2));
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-    const line = new LineLoop(geometry, new LineBasicMaterial({ color: 0xf08c00, depthTest: false }));
+    const line = new LineLoop(geometry, new LineBasicMaterial({ color: onPhoto ? 0xffffff : 0x1b1d1a, depthTest: false }));
     line.renderOrder = 10;
     this.limit = this.replace(this.limit, line);
   }
