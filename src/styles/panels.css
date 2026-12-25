@@ -167,7 +167,7 @@ button.appearance-rule-name:hover { background: none; color: var(--accent); }
 .props dd.mixed, .props dd.editable input.mixed::placeholder { color: var(--muted); font-style: italic; }
 .props dd.element-key { font-size: var(--size-s); user-select: all; }
 .props dd.editable { padding: 1px 0; }
-.props dd.editable input:not([type='checkbox']) { width: calc(100% + 10px); height: 34px; margin-left: -10px; padding: 0 9px; border-color: transparent; background: transparent; }
+.props dd.editable input:not([type='checkbox']) { width: calc(100% + 10px); height: 34px; margin-left: -10px; padding: 0 9px; border-color: transparent; background: transparent; text-overflow: ellipsis; }
 .props dd.editable input:not([type='checkbox']):hover { border-color: var(--control-border); }
 .props dd.editable input:not([type='checkbox']):focus { border-color: var(--control-border); background: var(--panel); }
 .props dd.editable .check { align-items: center; }

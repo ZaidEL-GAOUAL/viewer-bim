@@ -81,7 +81,8 @@ test('par pages de 1000, depuis une date à la microseconde', async () => {
   const id = unknownId();
   await pushed(alice, 'topics', 'insert', id, { project_id: project, title: 'nouveau' });
   const last = (await pull(alice, 'topics', `?projectId=${project}&offset=1205`))[0]!;
-  assert.match(last.updated_at as string, /\.\d{4,6}\+00:00$/);
+  // La date rendue est celle de la base, sans arrondi à la milliseconde (les zéros de la fin ne sont pas écrits).
+  assert.deepEqual(await server.sql('select 1 as same from public.topics where id = $1 and updated_at = $2::timestamptz', [id, last.updated_at]), [{ same: 1 }]);
   assert.deepEqual((await pull(alice, 'topics', `?projectId=${project}&since=${encodeURIComponent(last.updated_at as string)}`)).map((row) => row.id), [id]);
   await alice.refused('invalid', 'GET', '/chantier/topics?since=hier');
   await alice.refused('invalid', 'GET', '/chantier/topics?offset=-1');
