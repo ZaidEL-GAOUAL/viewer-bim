@@ -6,7 +6,7 @@
 import { pageTabs } from '../ui/Shell.ts';
 import { writeBcf } from '../data/bcf.ts';
 import {
-  addComment, allowedStatuses, changeStatus, extensionsOf, filterObservations, frenchDate, isOverdue, newObservation, nextNumber, statusColor, toBcfTopic, touched,
+  addComment, allowedStatuses, changeStatus, extensionsOf, filterObservations, frenchDate, isOverdue, newObservation, nextNumber, seenOn, statusColor, toBcfTopic, touched,
   type Observation, type ObservationBook, type ObservationLists,
 } from '../data/observations.ts';
 import { integer, oneDecimal, plural } from '../data/text.ts';
@@ -451,6 +451,7 @@ export class ChantierPage {
     return [
       back,
       h('h1', { text: `Observation ${topic.number > 0 ? `N° ${topic.number}` : '(numéro à la synchronisation)'}` }),
+      topic.files?.length ? h('p', { class: 'ch-hint', text: `Vue sur ${seenOn(topic)}` }) : null,
       unsent ? h('p', { class: 'ch-note', text: store.account ? 'Des modifications de cette observation ne sont pas encore envoyées.' : 'Non synchronisée — connectez-vous pour la retrouver ailleurs.' }) : null,
       !team ? h('p', { class: 'ch-note', text: 'Invité : vous changez le statut, commentez et ajoutez des photos.' }) : null,
       field('Titre', title),

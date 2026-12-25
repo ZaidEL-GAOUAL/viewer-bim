@@ -10,7 +10,7 @@ import { boxAround } from '../engine/Sections.ts';
 import { runSliced } from '../engine/sliced.ts';
 import type { App } from './App.ts';
 import { button, clear, download, h } from './dom.ts';
-import { aimedCamera, bcfContext, elementRef, refResolver } from './elementRefs.ts';
+import { aimedCamera, bcfContext, elementRef, openFiles, refResolver } from './elementRefs.ts';
 import { snapshotFrom } from './observationSnapshot.ts';
 import { authorName } from './ObservationsPanel.ts';
 
@@ -185,7 +185,8 @@ export class ClashPanel {
     const author = authorName() || 'Viewer BIM', now = new Date();
     if (kind === 'observations') {
       const records = app.clashes.records.filter((record) => record.status === 'new' || record.status === 'active');
-      const { book, added } = addObservations(app.observations, records.map((record) => observationFromClash(record, label, author, now, app.observations.lists)));
+      const files = openFiles(app);
+      const { book, added } = addObservations(app.observations, records.map((record) => ({ ...observationFromClash(record, label, author, now, app.observations.lists), files })));
       app.setObservations(book);
       app.toast(added > 0 ? `${plural(added, 'observation créée', 'observations créées')} : groupe « Chantier », outil « Observations ».` : 'Ces conflits ont déjà leurs observations.');
       return;

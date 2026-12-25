@@ -3,7 +3,7 @@ import { levelPlans } from '../data/levels.ts';
 import { toModelPoint, toViewerPoint, yUpToZUp, zUpToYUp, type Vec3 } from '../data/modelFrame.ts';
 import {
   GROUP_LABELS, SORT_LABELS, addComment, allowedStatuses, changeStatus, extendLists, extensionsOf, filterObservations, frenchDate, fromBcfTopic, groupObservations,
-  isAimed, isOverdue, locate, mergeBooks, newObservation, nextNumber, observationsCsv, orphans, sortObservations, statusColor, statusLayer, toBcfTopic, touched, viewOfViewpoint,
+  isAimed, isOverdue, locate, mergeBooks, newObservation, nextNumber, observationsCsv, orphans, sortObservations, seenOn, statusColor, statusLayer, toBcfTopic, touched, viewOfViewpoint,
   viewpointOfView, type GroupKey, type Observation, type ObservationBook, type ObservationFilter, type ObservationLists, type SortKey,
 } from '../data/observations.ts';
 import type { ElementRef } from '../data/clashes.ts';
@@ -14,7 +14,7 @@ import { withoutExtension } from '../engine/fileKinds.ts';
 import { Pins } from '../engine/pins.ts';
 import type { App } from './App.ts';
 import { button, clear, download, h, stored } from './dom.ts';
-import { aimedCamera, bcfContext, elementRef, elementsPoint, isRevitSession, lookPoint, refResolver } from './elementRefs.ts';
+import { aimedCamera, bcfContext, elementRef, elementsPoint, isRevitSession, lookPoint, openFiles, refResolver } from './elementRefs.ts';
 import { observationsPdf } from './observationReport.ts';
 import { markerOf, snapshotFrom } from './observationSnapshot.ts';
 import { reducePhoto, withPin } from './photo.ts';
@@ -281,7 +281,7 @@ export class ObservationsPanel {
     const observation = newObservation(defined({
       elements: elements.map((element) => elementRef(app, element)), point,
       pin: plan && point ? { plan: plan.id ?? plan.name, x: point[0], y: point[1] } : undefined,
-      location: locate(app.store.propsOf(elements[0]), book.settings), stage: this.lastPhase || undefined,
+      location: locate(app.store.propsOf(elements[0]), book.settings), stage: this.lastPhase || undefined, files: openFiles(app),
       viewpoints,
     }), author, new Date(), book.lists, nextNumber(book.topics));
     this.current = observation.guid;
@@ -574,6 +574,7 @@ export class ObservationsPanel {
 
     this.editor.append(
       h('h3', { class: 'dimensions-title', text: `Observation N° ${topic.number}` }),
+      ...(topic.files?.length ? [h('p', { class: 'dimensions-values', text: `Vue sur ${seenOn(topic)}` })] : []),
       title,
       h('div', { class: 'tool-row' }, kind, status),
       field('Entreprise', company), field('Lot', trade), field('Phase', phase), field('Priorité', priority), field('Échéance', due),

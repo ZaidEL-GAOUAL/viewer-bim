@@ -6,7 +6,7 @@ import { addObservations, locate, observationFromFailures } from '../data/observ
 import { runSliced } from '../engine/sliced.ts';
 import type { App } from './App.ts';
 import { button, clear, download, h } from './dom.ts';
-import { elementRef, elementsPoint } from './elementRefs.ts';
+import { elementRef, elementsPoint, openFiles } from './elementRefs.ts';
 import { authorName } from './ObservationsPanel.ts';
 
 /** Lignes montrées par règle ; le CSV les contient toutes. */
@@ -151,7 +151,9 @@ export class RequirementsPanel {
     if (byElement.size > 200 && !window.confirm(`Créer ${integer.format(byElement.size)} observations ?`)) return;
     const author = authorName() || 'Viewer BIM', now = new Date();
     const { lists, settings } = app.observations;
+    const files = openFiles(app);
     const list = [...byElement].map(([element, lines]) => ({
+      files,
       ...observationFromFailures(elementRef(app, element), app.elementLabel(element) || app.model!.keys[element], lines, elementsPoint(app, [element]), author, now, lists),
       location: locate(app.store.propsOf(element), settings),
     }));

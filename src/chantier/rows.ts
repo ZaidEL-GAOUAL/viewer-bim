@@ -118,7 +118,7 @@ export function topicRow(observation: Observation, projectId: string): TopicRow 
     type: o.type, status: o.status, title: o.title, priority: o.priority ?? null, labels: [...o.labels], stage: o.stage ?? null,
     assigned_to: o.assignedTo ?? null, due_date: o.dueDate ? o.dueDate.slice(0, 10) : null, description: o.description ?? null,
     creation_date: o.creationDate, creation_author: o.creationAuthor, modified_author: o.modifiedAuthor ?? null,
-    extra: defined({ elements: o.elements, pin: o.pin, drawingPin: o.drawingPin, point: o.point, location: o.location, origin: o.origin, referenceLinks: o.referenceLinks, relatedTopics: o.relatedTopics }),
+    extra: defined({ elements: o.elements, pin: o.pin, drawingPin: o.drawingPin, point: o.point, location: o.location, origin: o.origin, files: o.files, referenceLinks: o.referenceLinks, relatedTopics: o.relatedTopics }),
     deleted_at: null,
   };
 }

@@ -90,8 +90,19 @@ export interface BcfDocument {
   data?: Blob;
 }
 
+/** Une maquette sur laquelle le sujet a été vu (« Header / Files » du BCF) : son nom, sa date, et où la retrouver. */
+export interface BcfFile {
+  filename: string;
+  /** Date du fichier, ISO 8601. */
+  date?: string;
+  /** Une adresse, par exemple celle de sa version dans un projet. */
+  reference?: string;
+}
+
 export interface BcfTopic {
   guid: string;
+  /** Les maquettes ouvertes quand le sujet a été créé ; absent si on ne le sait pas. */
+  files?: BcfFile[];
   type: string;
   status: string;
   title: string;
@@ -190,7 +201,10 @@ function visualizationInfo(viewpoint: BcfViewpoint): string {
 function markup(topic: BcfTopic, files: { viewpoint: string; snapshot?: string }[]): string {
   const documents = topic.documents.filter((document) => document.data || document.url !== undefined);
   const list = (name: string, item: string, values: readonly string[]) => (values.length > 0 ? xmlElement(name, {}, values.map((value) => xmlText(item, value))) : '');
-  return XML_HEADER + xmlElement('Markup', {}, [xmlElement('Topic', { Guid: topic.guid.toLowerCase(), TopicType: topic.type, TopicStatus: topic.status }, [
+  const header = topic.files?.length
+    ? xmlElement('Header', {}, [xmlElement('Files', {}, topic.files.map((file) => xmlElement('File', { IsExternal: 'true' }, [xmlText('Filename', file.filename), xmlText('Date', file.date), xmlText('Reference', file.reference)])))])
+    : '';
+  return XML_HEADER + xmlElement('Markup', {}, [header, xmlElement('Topic', { Guid: topic.guid.toLowerCase(), TopicType: topic.type, TopicStatus: topic.status }, [
     list('ReferenceLinks', 'ReferenceLink', topic.referenceLinks),
     xmlText('Title', topic.title),
     xmlText('Priority', topic.priority),
@@ -223,7 +237,7 @@ async function check(topic: BcfTopic): Promise<void> {
   const guids = [topic.guid, ...topic.relatedTopics, ...topic.comments.flatMap((c) => [c.guid, ...(c.viewpoint ? [c.viewpoint] : [])]), ...topic.viewpoints.map((v) => v.guid), ...topic.documents.flatMap((d) => [d.guid, ...(d.documentGuid ? [d.documentGuid] : [])])];
   const bad = guids.find((guid) => !GUID.test(guid));
   if (bad !== undefined) throw new Error(`${where} : « ${bad} » n’est pas un GUID.`);
-  const dates = [topic.creationDate, topic.modifiedDate, topic.dueDate, ...topic.comments.flatMap((c) => [c.date, c.modifiedDate])].filter((date): date is string => date !== undefined);
+  const dates = [...(topic.files ?? []).map((file) => file.date), topic.creationDate, topic.modifiedDate, topic.dueDate, ...topic.comments.flatMap((c) => [c.date, c.modifiedDate])].filter((date): date is string => date !== undefined);
   const wrong = dates.find((date) => !DATE.test(date));
   if (wrong !== undefined) throw new Error(`${where} : « ${wrong} » n’est pas une date ISO 8601.`);
   for (const viewpoint of topic.viewpoints) {
@@ -427,8 +441,15 @@ export async function readBcf(file: Blob, inflate?: Inflate): Promise<BcfRead> {
       else if (viewerEntry) {
         try { viewerBim = JSON.parse(await read(`${folder}/${VIEWER_FILE}`)); } catch { notes.push(`${folder}/${VIEWER_FILE} illisible, ignoré.`); }
       }
+      // 3.0 : `Header / Files / File` ; 2.1 : `Header / File`.
+      const header = child(root, 'Header');
+      const files = [...children(child(header, 'Files'), 'File'), ...children(header, 'File')].flatMap((file) => {
+        const filename = textOf(file, 'Filename')?.trim();
+        return filename ? [defined({ filename, date: textOf(file, 'Date')?.trim() || undefined, reference: textOf(file, 'Reference')?.trim() || undefined })] : [];
+      });
       topics.push(defined({
         guid: node.attributes.Guid ?? folder,
+        files: files.length > 0 ? files : undefined,
         type: node.attributes.TopicType ?? '',
         status: node.attributes.TopicStatus ?? '',
         title: textOf(node, 'Title') ?? '',

@@ -33,6 +33,7 @@ async function plain(topics: readonly BcfTopic[]): Promise<unknown> {
 
 const TOPIC: BcfTopic = {
   guid: '3f0e6a9c-1b2d-4e5f-8a7b-9c0d1e2f3a4b',
+  files: [{ filename: 'Bâtiment A.rvt', date: '2026-11-12T16:20:00Z', reference: 'https://exemple.fr/app/?version=7' }, { filename: 'CVC.ifc' }],
   type: 'Réserve', status: 'Ouverte', title: 'Joint <silicone> & "reprise"', priority: 'Haute', labels: ['Plomberie'],
   creationDate: '2026-11-14T08:30:00Z', creationAuthor: 'Zaid', modifiedDate: '2026-11-14T09:00:00Z', modifiedAuthor: 'Zaid',
   dueDate: '2026-11-30T00:00:00Z', assignedTo: 'Entreprise Durand', stage: 'OPR', description: 'Ligne 1\nLigne 2',
@@ -80,7 +81,7 @@ test('BCF 3.0 files are laid out and ordered as the schema says', async () => {
   assert.match(await text('bcf.version'), /<Version VersionId="3.0"\/>/);
   const markup = await text(`${folder}/markup.bcf`);
   const order = [...markup.matchAll(/<(\w+)[ >/]/g)].map((match) => match[1]).filter((name, i, all) => all.indexOf(name) === i);
-  assert.deepEqual(order, ['Markup', 'Topic', 'ReferenceLinks', 'ReferenceLink', 'Title', 'Priority', 'Labels', 'Label', 'CreationDate', 'CreationAuthor', 'ModifiedDate', 'ModifiedAuthor', 'DueDate', 'AssignedTo', 'Stage', 'Description', 'DocumentReferences', 'DocumentReference', 'DocumentGuid', 'Url', 'RelatedTopics', 'RelatedTopic', 'Comments', 'Comment', 'Date', 'Author', 'Viewpoint', 'Viewpoints', 'ViewPoint', 'Snapshot']);
+  assert.deepEqual(order, ['Markup', 'Header', 'Files', 'File', 'Filename', 'Date', 'Reference', 'Topic', 'ReferenceLinks', 'ReferenceLink', 'Title', 'Priority', 'Labels', 'Label', 'CreationDate', 'CreationAuthor', 'ModifiedDate', 'ModifiedAuthor', 'DueDate', 'AssignedTo', 'Stage', 'Description', 'DocumentReferences', 'DocumentReference', 'DocumentGuid', 'Url', 'RelatedTopics', 'RelatedTopic', 'Comments', 'Comment', 'Author', 'Viewpoint', 'Viewpoints', 'ViewPoint', 'Snapshot']);
   assert.match(markup, /<Title>Joint &lt;silicone&gt; &amp; &quot;reprise&quot;<\/Title>/);
   const visinfo = await text(`${folder}/viewpoint.bcfv`);
   assert.match(visinfo, /<Components><Selection><Component IfcGuid="2O2Fr\$t4X7Zf8NOew3FLOH"\/><Component><AuthoringToolId>318216<\/AuthoringToolId><\/Component><\/Selection><Visibility DefaultVisibility="true"\/><\/Components><PerspectiveCamera>/);
@@ -122,6 +123,7 @@ test('a hand-written BCF 2.1 file (deflated) reads: topic, labels, comments, vie
   assert.equal(topics.length, 1);
   const [topic] = topics;
   assert.deepEqual({ ...topic, documents: [], viewpoints: [] }, {
+    files: [{ filename: 'structure.ifc', date: '2026-10-01T08:00:00Z' }],
     guid: folder, type: 'Error', status: 'Open', title: 'Fissure sur voile & reprise', priority: 'High', labels: ['Gros œuvre', 'Structure'],
     creationDate: '2026-10-02T09:15:00+02:00', creationAuthor: 'marie@exemple.fr', modifiedDate: '2026-10-03T10:00:00Z', modifiedAuthor: 'paul@exemple.fr',
     dueDate: '2026-11-30T00:00:00Z', assignedTo: 'Entreprise Martin', stage: 'OPR', description: 'Fissure de 2 mm au droit de l\'ouverture.',

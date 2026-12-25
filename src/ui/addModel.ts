@@ -61,6 +61,7 @@ export async function addModelFiles(app: App, inputs: InputFile[], role: ModelSo
   };
   const blocked = federationBlocked(app);
   if (blocked) return fail(blocked);
+  app.noteFiles(inputs);
   const model = app.model!;
   const maxTriangles = options.maxTriangles ?? deviceTriangleBudget();
   const depth = (input: InputFile) => input.path.split('/').length;

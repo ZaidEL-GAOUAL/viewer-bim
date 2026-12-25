@@ -1049,7 +1049,18 @@ export class App {
 
   // ------------------------------------------------------------- chargement
 
+  /** Ce qu'on sait des fichiers ouverts, par nom : date de modification, et adresse de leur version quand ils viennent d'un projet. */
+  readonly fileFacts = new Map<string, { modified?: number; reference?: string }>();
+  /** À appeler avec chaque fichier ouvert ; une adresse déjà connue pour ce fichier (projet) est gardée si la date est la même. */
+  noteFiles(inputs: readonly InputFile[], reference?: string): void {
+    for (const { file } of inputs) {
+      const known = this.fileFacts.get(file.name);
+      this.fileFacts.set(file.name, { modified: file.lastModified || undefined, reference: reference ?? (known?.modified === file.lastModified ? known.reference : undefined) });
+    }
+  }
+
   async loadFiles(dropped: InputFile[]): Promise<void> {
+    this.noteFiles(dropped);
     // Plusieurs maquettes déposées ensemble : la première s'ouvre, les autres s'y ajoutent par le chemin d'« Ajouter… » (`planDrop`).
     const plan = planDrop(dropped);
     const inputs = plan.models[0]?.inputs ?? dropped;
