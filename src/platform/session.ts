@@ -64,11 +64,11 @@ export async function signOut(): Promise<void> {
 
 /** L'adresse de l'écran de connexion, qui ramène ensuite à la page d'où l'on vient. */
 export function signInHref(): string {
-  const here = `${location.pathname.split('/').pop() || 'index.html'}${location.search}`;
+  const here = `${location.pathname.split('/').pop() || 'index.html'}${location.search}${location.hash}`;
   return isOwnPage(here) ? `compte.html?retour=${encodeURIComponent(here)}#connexion` : 'compte.html#connexion';
 }
 /** Seulement une page de l'application, jamais une adresse extérieure glissée dans un lien. */
-export const isOwnPage = (value: string): boolean => /^(index|site|chantier)\.html(\?[\w=&-]*)?$/.test(value);
+export const isOwnPage = (value: string): boolean => /^(index|site|chantier)\.html(\?[\w=&-]*)?(#\/[\w/-]*)?$/.test(value);
 
 /** La case du compte dans l'en-tête des autres pages : le menu de la personne, ou « Se connecter ». */
 export function accountMenu(me: Me | null, onSignOut: () => void, extra: readonly MenuEntry[] = []): HTMLElement {

@@ -3,7 +3,8 @@
 // membres, compte. Tout se lit et s'écrit dans le magasin de l'appareil (store.ts) ; la ligne d'état dit ce qui n'est pas encore
 // envoyé. Navigation par l'adresse (#/p/<projet>/o/<observation>…) : le bouton « retour » du téléphone marche.
 
-import { pageHeader } from '../ui/header.ts';
+import { pageHeader, type PageHeader } from '../ui/header.ts';
+import { hasPlatform } from '../platform/api.ts';
 import { icon } from '../ui/icons.ts';
 import { avatar, emptyState, tabs } from '../ui/kit.ts';
 import { writeBcf } from '../data/bcf.ts';
@@ -65,6 +66,8 @@ export class ChantierPage {
   private readonly options: PageOptions;
   private readonly main = h('main', { class: 'ch-main' });
   private readonly status = h('div', { class: 'ch-status', attrs: { role: 'status' } });
+  /** Avec un serveur, le compte est celui de toute l'application : sa case est posée par platform/header.ts. */
+  readonly header: PageHeader;
   private readonly account = h('a', { class: 'avatar', attrs: { href: '#/compte' } });
   private readonly toastEl = h('div', { class: 'toast ch-toast', attrs: { role: 'status', hidden: '' } });
   private urls: string[] = [];
@@ -77,8 +80,9 @@ export class ChantierPage {
     this.store = store;
     this.options = options;
     root.className = 'ch-app';
+    this.header = pageHeader({ current: 'chantier', home: '#/', account: hasPlatform() ? null : this.account });
     root.append(
-      pageHeader({ current: 'chantier', home: '#/', account: this.account }),
+      this.header,
       h('div', { class: 'ch-column' }, this.status, this.main), this.toastEl,
     );
     window.addEventListener('hashchange', () => void this.render());
@@ -96,7 +100,7 @@ export class ChantierPage {
 
   // ------------------------------------------------------------------ outils
 
-  private toast(text: string, error = false): void {
+  toast(text: string, error = false): void {
     this.toastEl.textContent = text;
     this.toastEl.classList.toggle('error', error);
     this.toastEl.hidden = false;
@@ -146,7 +150,10 @@ export class ChantierPage {
     let text: string;
     let warning = false;
     if (!store.backend) text = 'Ce site n’est relié à aucun serveur : vos données restent sur cet appareil.';
-    else if (!store.account) {
+    else if (store.held) {
+      text = store.held;
+      warning = true;
+    } else if (!store.account) {
       text = 'Non synchronisé — connectez-vous pour retrouver ces données ailleurs.';
       warning = true;
     } else if (state.phase === 'syncing') text = 'Synchronisation…';
@@ -170,6 +177,7 @@ export class ChantierPage {
       warning = true;
     }
     if (store.backend && store.account && state.phase !== 'syncing') parts.push(button('Synchroniser', () => void store.sync()));
+    else if (store.held) parts.push(link('Cet appareil', '#/compte'));
     else if (store.backend && !store.account) parts.push(link('Se connecter', '#/compte'));
     const demo = this.options.demo;
     if (demo) {
@@ -202,7 +210,8 @@ export class ChantierPage {
       else if (a === 'mentions') nodes = this.legalScreen();
       else if (a === 'p' && b) {
         const project = await this.store.project(b);
-        if (!project) nodes = [h('p', { text: 'Projet introuvable sur cet appareil.' }), link('Retour aux projets', '#/')];
+        if (!project && this.store.state.phase === 'syncing') nodes = [h('p', { text: 'Recherche du projet…' })];
+        else if (!project) nodes = [h('p', { text: 'Projet introuvable sur cet appareil.' }), link('Retour aux projets', '#/')];
         else if (c === 'o' && d) nodes = await this.observationScreen(project, d);
         else if (c === 'plans' && d) nodes = await this.planScreen(project, d, e === 'placer' ? f : undefined);
         else if (c === 'plans') nodes = await this.plansScreen(project);
@@ -677,6 +686,17 @@ export class ChantierPage {
     };
     if (!store.backend) return [h('h1', { text: 'Compte' }), h('p', { class: 'ch-note', text: 'Ce site n’est relié à aucun serveur : vos données restent sur cet appareil, sans compte.' }), profileForm(), legal];
 
+    if (hasPlatform()) {
+      return [
+        h('h1', { text: 'Cet appareil' }),
+        h('p', { class: 'ch-hint', text: store.held ? 'Pour envoyer ces modifications, déconnectez-vous puis connectez-vous avec cet autre compte. Pour travailler ici avec le vôtre, effacez les données de cet appareil : elles seront perdues.' : (store.account ? `Connecté avec ${store.account.email}. Vos observations sont gardées sur cet appareil et envoyées au serveur.` : 'Sans compte, vos observations restent sur cet appareil. Connecté, vous les retrouvez ailleurs et les partagez avec votre équipe.') }),
+        h('div', { class: 'ch-row' },
+          store.account || store.held ? h('a', { class: 'button-link', text: 'Mon compte', attrs: { href: 'compte.html#/compte' } }) : h('a', { class: 'button-link primary', text: 'Se connecter', attrs: { href: 'compte.html?retour=chantier.html#connexion' } }),
+          button('Effacer les données de cet appareil', () => void this.clearDevice())),
+        legal,
+      ];
+    }
+
     if (store.account) {
       return [
         h('h1', { text: 'Compte' }),
@@ -729,7 +749,7 @@ export class ChantierPage {
     ];
   }
 
-  private async signOut(): Promise<void> {
+  async signOut(): Promise<void> {
     const { waiting } = await this.store.pending();
     if (waiting > 0 && !window.confirm(`${plural(waiting, 'modification n’est', 'modifications ne sont')} pas encore envoyée${waiting > 1 ? 's' : ''}. Elle${waiting > 1 ? 's restent' : ' reste'} sur cet appareil et partira${waiting > 1 ? 'ont' : ''} à votre prochaine connexion. Se déconnecter ?`)) return;
     await this.run(() => this.store.signOut(), 'Déconnecté. Vos données restent sur cet appareil.');

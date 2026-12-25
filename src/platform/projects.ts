@@ -6,7 +6,7 @@ import { badge, checkbox, confirm, dialog, emptyState, field, notice, select, ta
 import { api, seg } from './api.ts';
 import type { CompanyRef, CreatedInvitation, ProjectMember, ProjectRole, ProjectSummary } from './contract.ts';
 import { filesPanel } from './files.ts';
-import { emailField, form, keepOpen, link, messageOf, need, needEmail } from './forms.ts';
+import { emailField, form, inTurn, keepOpen, link, messageOf, need, needEmail } from './forms.ts';
 import { bytes, day } from './format.ts';
 import { MODULES } from './modules.ts';
 import { PROJECT_ROLE_HINT, PROJECT_ROLE_LABEL, canManage, copyBox, heading, section, type Screen } from './screen.ts';
@@ -157,6 +157,7 @@ function settings(screen: Screen, project: ProjectSummary, company: CompanyRef |
   const name = field({ label: 'Nom du projet', value: project.name, attrs: { maxlength: '200' } });
   const closed: readonly string[] = company?.modulesOff ?? [];
   let off = [...project.modulesOff];
+  const turn = inTurn();
   return [
     section('Nom', null, form({ fields: [name], action: 'Enregistrer', run: async () => {
       await api('PATCH', `/projects/${seg(project.id)}`, { name: need(name, 'Écrivez le nom du projet.') });
@@ -168,15 +169,15 @@ function settings(screen: Screen, project: ProjectSummary, company: CompanyRef |
         const byCompany = closed.includes(module.id);
         const item = checkbox({
           label: module.label, hint: byCompany ? 'Désactivé par l’entreprise' : module.summary, look: 'switch', checked: !byCompany && !off.includes(module.id), disabled: byCompany,
-          onChange: (checked) => {
-            const before = off;
-            off = checked ? off.filter((id) => id !== module.id) : [...off, module.id];
-            void api('PATCH', `/projects/${seg(project.id)}`, { modulesOff: off }).then(() => screen.say(`${module.label} : ${checked ? 'activé' : 'désactivé'}.`), (error: unknown) => {
-              off = before;
-              item.control.checked = !checked;
-              screen.say(messageOf(error));
-            });
-          },
+          onChange: (checked) => turn(async () => {
+            const modulesOff = checked ? off.filter((id) => id !== module.id) : [...off, module.id];
+            await api('PATCH', `/projects/${seg(project.id)}`, { modulesOff });
+            off = modulesOff;
+            screen.say(`${module.label} : ${checked ? 'activé' : 'désactivé'}.`);
+          }, (error) => {
+            item.control.checked = !checked;
+            screen.say(messageOf(error));
+          }),
         });
         return item;
       }))),

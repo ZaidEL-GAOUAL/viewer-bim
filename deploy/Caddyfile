@@ -2,6 +2,10 @@
 {
 	admin off
 	persist_config off
+	# Une adresse IP dans DOMAIN : le navigateur ne dit pas alors quel site il demande.
+	default_sni {$SITE_ADDRESS}
+	# Le renvoi de http vers https est écrit plus bas : celui de Caddy ignore un port choisi (HTTPS_PORT) et votre propre certificat.
+	auto_https disable_redirects
 	servers {
 		# Un envoi de plusieurs gigaoctets ne doit pas être coupé ; une requête qui n'arrive jamais, si.
 		timeouts {
@@ -27,6 +31,8 @@
 }
 
 (https_auto) {
+	# Seulement avec un certificat public : sur un réseau de bureau, le même nom de machine sert souvent d'autres programmes en http.
+	header Strict-Transport-Security "max-age=31536000"
 }
 (https_interne) {
 	tls internal
@@ -47,6 +53,11 @@
 
 (routes) {
 	import entetes
+
+	# INDEXATION=non : toutes les pages demandent à ne pas être référencées. robots.txt ne les interdit pas : un moteur qui n'a pas le
+	# droit de les lire ne verrait jamais cette demande.
+	@discret expression `"{$INDEXATION}" == "non"`
+	header @discret X-Robots-Tag noindex
 
 	handle /api/* {
 		request_body {
@@ -84,9 +95,12 @@
 	handle_path /app/* {
 		root * /site/app
 		encode zstd gzip
-		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' blob: https://cdn.jsdelivr.net; worker-src 'self' blob:; connect-src 'self' https: data: blob:; img-src 'self' https: data: blob:; media-src 'self' blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' blob: https://cdn.jsdelivr.net/pyodide/; worker-src 'self' blob:; connect-src 'self' https: data: blob:; img-src 'self' https: data: blob:; media-src 'self' blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
 		header X-Robots-Tag noindex
-		@nommes path /assets/*
+		@nommes {
+			path /assets/*
+			file
+		}
 		header @nommes Cache-Control "public, max-age=31536000, immutable"
 		@pages not path /assets/*
 		header @pages Cache-Control "no-cache"
@@ -132,14 +146,17 @@ http://127.0.0.1:2020 {
 http://localhost, http://127.0.0.1 {
 	import routes
 }
-# Avec un nom de domaine (DOMAIN) : le même site en HTTPS ; Caddy y renvoie de lui-même les visites en http.
+# Avec un nom de domaine (DOMAIN) : le même site en HTTPS.
 {$SITE_ADDRESS} {
 	import https_{$HTTPS}
 	import routes
-	header Strict-Transport-Security "max-age=31536000"
 }
 http:// {
 	import entetes
+	@site host {$SITE_ADDRESS}
+	redir @site {$SITE_URL}{uri} 308
 	header Content-Type "text/plain; charset=utf-8"
+	@ailleurs expression `"{$DOMAIN}" != ""`
+	respond @ailleurs "Viewer BIM s'ouvre à l'adresse {$SITE_URL}" 421
 	respond "Viewer BIM fonctionne, mais ce serveur n'a pas encore d'adresse. Mettez DOMAIN=votre-domaine.fr dans le fichier .env, puis relancez « docker compose up -d ». Voir docs/installation.md." 421
 }

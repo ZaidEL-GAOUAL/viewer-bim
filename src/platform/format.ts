@@ -40,8 +40,9 @@ export function nextReset(now = new Date()): string {
 
 /** Une limite saisie en Gio, en octets ; `null` si le texte n'est pas un nombre positif. */
 export function gibToBytes(text: string): number | null {
-  const value = Number(text.trim().replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'));
-  return text.trim() !== '' && Number.isFinite(value) && value >= 0 ? Math.round(value * GIB) : null;
+  const compact = text.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.');
+  // Pas de « 1e9 » ni de signe : une faute de frappe ne doit pas devenir une limite énorme.
+  return /^\d+(\.\d+)?$/.test(compact) ? Math.round(Number(compact) * GIB) : null;
 }
 export const bytesToGib = (value: number): string => String(Math.round((value / GIB) * 100) / 100).replace('.', ',');
 

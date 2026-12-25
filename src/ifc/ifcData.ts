@@ -9,18 +9,23 @@
 import type { Level } from '../data/levels.ts';
 import { PATH_SEP, type FlatProps, type PropValue } from '../data/metadata.ts';
 import { IFC_CLASSES, type IfcClass } from './classes.ts';
+import { measureKind, unitKind } from './measures.ts';
 import { StepEnum, StepRef, StepScanner, StepTyped, firstText, parseArguments, type StepSink, type StepValue } from './step.ts';
 
 /** Au-delà, le fichier est refusé : ses propriétés ne tiendraient pas à coup sûr dans la mémoire d'un navigateur. */
 export const MAX_IFC_DATA_BYTES = 1e9;
 
-export type MeasureKind = 'length' | 'area' | 'volume' | 'angle';
-
-/** Une valeur telle qu'écrite dans l'IFC et, pour une mesure dont l'unité est connue, la même en mètres, m², m³ ou radians. */
+/**
+ * Une valeur telle qu'écrite dans l'IFC. `type` : son type (« IFCLABEL »), si le fichier ou la norme le donne ;
+ * `kind` : ce qu'elle mesure (voir measures.ts) ; `si` : la même dans l'unité du système
+ * international, si le fichier dit son unité ; `items` : chacune de ses valeurs, quand elle en a plusieurs (une liste, des matériaux).
+ */
 export interface IfcValue {
   value: PropValue;
-  kind?: MeasureKind;
+  type?: string;
+  kind?: string;
   si?: number;
+  items?: IfcValue[];
 }
 
 /** Les valeurs d'une propriété pour tous les éléments : `codes[i]` est 0 (absente) ou le rang + 1 dans `values`. */
@@ -90,6 +95,7 @@ export interface IfcData {
   counts: IfcCounts;
   /** Les propriétés présentes et leur nombre d'éléments. */
   paths(): { path: string; count: number }[];
+  /** Les valeurs des propriétés demandées. « Pset_WallCommon / », sans nom de propriété : l'élément porte-t-il ce jeu ? */
   columns(paths: readonly string[]): IfcColumn[];
 }
 
@@ -243,15 +249,19 @@ const number = (value: StepValue | undefined): number | null => {
 };
 const list = (value: StepValue | undefined): StepValue[] => (Array.isArray(value) ? value : value instanceof StepTyped && Array.isArray(value.value) ? value.value : []);
 
-const MEASURES: Readonly<Record<string, MeasureKind>> = {
-  IFCLENGTHMEASURE: 'length', IFCPOSITIVELENGTHMEASURE: 'length', IFCNONNEGATIVELENGTHMEASURE: 'length',
-  IFCAREAMEASURE: 'area', IFCVOLUMEMEASURE: 'volume', IFCPLANEANGLEMEASURE: 'angle', IFCPOSITIVEPLANEANGLEMEASURE: 'angle',
-};
-const UNIT_KINDS: Readonly<Record<string, MeasureKind>> = { LENGTHUNIT: 'length', AREAUNIT: 'area', VOLUMEUNIT: 'volume', PLANEANGLEUNIT: 'angle' };
-const POWER: Readonly<Record<MeasureKind, number>> = { length: 1, area: 2, volume: 3, angle: 1 };
+/** Une unité : ce qu'elle mesure, son facteur vers le système international et, pour les degrés Celsius, son décalage. */
+interface Unit { kind: string; scale: number; offset: number }
+/** L'exposant du préfixe : un millimètre carré vaut un millième au carré. */
+const POWER: Readonly<Record<string, number>> = { area: 2, volume: 3 };
 const PREFIXES: Readonly<Record<string, number>> = {
   EXA: 1e18, PETA: 1e15, TERA: 1e12, GIGA: 1e9, MEGA: 1e6, KILO: 1e3, HECTO: 1e2, DECA: 10, DECI: 0.1, CENTI: 1e-2, MILLI: 1e-3, MICRO: 1e-6,
   NANO: 1e-9, PICO: 1e-12, FEMTO: 1e-15, ATTO: 1e-18,
+};
+
+/** Le fichier n'écrit pas le type d'une quantité : la norme le fixe d'après sa classe. */
+const QUANTITIES: Readonly<Record<string, string>> = {
+  IfcQuantityLength: 'IFCLENGTHMEASURE', IfcQuantityArea: 'IFCAREAMEASURE', IfcQuantityVolume: 'IFCVOLUMEMEASURE', IfcQuantityWeight: 'IFCMASSMEASURE', IfcQuantityTime: 'IFCTIMEMEASURE',
+  IfcQuantityCount: 'IFCCOUNTMEASURE', IfcQuantityNumber: 'IFCNUMERICMEASURE',
 };
 
 /** Une valeur STEP en valeur de propriété : les listes deviennent un texte, comme dans les métadonnées. */
@@ -261,6 +271,17 @@ function plain(value: StepValue): PropValue {
   if (value instanceof StepEnum) return value.name === 'U' ? 'UNKNOWN' : value.name;
   if (value instanceof StepRef) return `#${value.id}`;
   return value.map((item) => String(plain(item))).join(', ');
+}
+
+/** Un seul texte par nom de type, quel que soit le nombre de valeurs. */
+const typeNames = new Map<string, string>();
+function typeOf(written: string): string {
+  let name = typeNames.get(written);
+  if (name === undefined) {
+    if (typeNames.size > 1000) typeNames.clear();
+    typeNames.set(written, (name = written.toUpperCase()));
+  }
+  return name;
 }
 
 /** Latitude ou longitude : degrés, minutes, secondes, millionièmes de seconde. */
@@ -285,12 +306,18 @@ const FIXED_SETS: Readonly<Record<string, readonly string[]>> = {
   IfcPermeableCoveringProperties: ['OperationType', 'PanelPosition', 'FrameDepth', 'FrameThickness', 'ShapeAspectStyle'],
 };
 
+/** Où sont le nom et la catégorie d'un matériau, d'une couche, d'un profil, d'un constituant et de leurs ensembles. */
+const MATERIAL_TEXTS: Readonly<Record<string, readonly number[]>> = {
+  IfcMaterial: [0, 2], IfcMaterialLayer: [3, 5], IfcMaterialLayerSet: [1], IfcMaterialProfile: [0, 5], IfcMaterialProfileSet: [0], IfcMaterialConstituent: [0, 4], IfcMaterialConstituentSet: [0],
+};
+
 /** Chemin d'une valeur dans son jeu, et la valeur. */
 type Entry = [sub: string, value: IfcValue];
 
 const SPATIAL_LABELS: Readonly<Record<string, string>> = { IfcSite: 'Site', IfcBuilding: 'Bâtiment', IfcBuildingStorey: 'Niveau', IfcSpace: 'Local' };
 const SPATIAL_ORDER = ['Site', 'Bâtiment', 'Niveau', 'Local'] as const;
 export const CLASSIFICATION = 'Classification';
+const MATERIALS = 'Matériaux';
 
 /** Un jeu de valeurs sans doublon, numérotées dans l'ordre d'arrivée. */
 class Names {
@@ -336,8 +363,9 @@ class Reader {
   private readonly materialCache = new Map<number, string>();
   private readonly classificationCache = new Map<number, [system: string, value: string]>();
   private readonly setNames = new Map<number, string>();
-  private readonly scales = new Map<MeasureKind, number>();
-  private readonly unitCache = new Map<number, { kind: MeasureKind; scale: number } | null>();
+  private readonly units = new Map<string, Unit>();
+  private readonly unitCache = new Map<number, Unit | null>();
+  private readonly materialItems = new Map<number, IfcValue[]>();
   private readonly others: Record<'storeys' | 'sites' | 'contexts' | 'conversions' | 'spatial' | 'products' | 'types' | 'hidden', number[]> = { storeys: [], sites: [], contexts: [], conversions: [], spatial: [], products: [], types: [], hidden: [] };
   private application: string | null = null;
 
@@ -427,49 +455,59 @@ class Reader {
       const assignment = store.target(store.read(units[0])[8]);
       for (const ref of assignment >= 0 ? list(store.read(assignment)[0]) : []) {
         const unit = this.unit(store.target(ref));
-        if (unit && !this.scales.has(unit.kind)) this.scales.set(unit.kind, unit.scale);
+        if (unit && !this.units.has(unit.kind)) this.units.set(unit.kind, unit);
       }
     }
   }
 
   // --- Unités ---
 
-  /** Ce qu'une unité mesure et son facteur vers le mètre (m², m³, radian), ou null pour toute autre unité. */
-  private unit(row: number): { kind: MeasureKind; scale: number } | null {
+  /** Une unité du fichier, ou null si elle ne se ramène pas au système international par un facteur connu. */
+  private unit(row: number): Unit | null {
     if (row < 0) return null;
     const known = this.unitCache.get(row);
     if (known !== undefined) return known;
     this.unitCache.set(row, null);
     const { store } = this;
     const args = store.read(row);
-    const kind = args[1] instanceof StepEnum ? UNIT_KINDS[args[1].name] : undefined;
-    let scale: number | null = null;
-    if (kind) {
-      const { name } = store.classOf(row);
-      if (name === 'IfcSIUnit') scale = args[2] instanceof StepEnum ? (PREFIXES[args[2].name] ?? 1) ** POWER[kind] : 1;
-      else if (name.startsWith('IfcConversionBasedUnit')) {
-        const factor = store.target(args[3]);
-        const measure = factor >= 0 ? store.read(factor) : [];
-        const value = number(measure[0]), base = this.unit(store.target(measure[1]));
-        if (value !== null) scale = value * (base?.scale ?? 1);
-      }
+    const { name } = store.classOf(row);
+    const kind = args[1] instanceof StepEnum ? unitKind(args[1].name) : undefined;
+    if (!kind) return null;
+    let scale: number | null = null, offset = 0;
+    if (name === 'IfcSIUnit') {
+      const own = args[3] instanceof StepEnum ? args[3].name : '';
+      // L'unité de masse du système international est le kilogramme, l'IFC part du gramme.
+      scale = (args[2] instanceof StepEnum ? (PREFIXES[args[2].name] ?? 1) ** (POWER[kind] ?? 1) : 1) * (own === 'GRAM' ? 1e-3 : 1);
+      if (own === 'DEGREE_CELSIUS') offset = 273.15;
+    } else if (name === 'IfcConversionBasedUnit') {
+      const factor = store.target(args[3]);
+      const measure = factor >= 0 ? store.read(factor) : [];
+      const value = number(measure[0]), base = this.unit(store.target(measure[1]));
+      if (value !== null) scale = value * (base?.scale ?? 1);
+    } else if (name === 'IfcDerivedUnit') {
+      scale = list(args[0]).reduce<number | null>((product, ref) => {
+        const element = store.target(ref);
+        const [of, exponent] = element >= 0 ? store.read(element) : [];
+        const base = this.unit(store.target(of)), power = number(exponent);
+        return product === null || !base || power === null ? null : product * base.scale ** power;
+      }, 1);
     }
-    const result = kind && scale !== null && scale > 0 ? { kind, scale } : null;
+    const result = scale !== null && scale > 0 && Number.isFinite(scale) ? { kind, scale, offset } : null;
     this.unitCache.set(row, result);
     return result;
   }
 
   private get lengthScale(): number {
-    return this.scales.get('length') ?? 1;
+    return this.units.get('length')?.scale ?? 1;
   }
 
   /** `unit` : l'unité écrite avec la valeur, qui passe avant celle du projet. */
-  private measured(value: StepValue, kind: MeasureKind | undefined, unit: StepValue | undefined): IfcValue {
-    const shown = plain(value);
-    if (!kind || typeof shown !== 'number') return { value: shown };
+  private measured(value: StepValue, type: string | undefined, unit: StepValue | undefined): IfcValue {
+    const shown = plain(value), kind = type && measureKind(type), head: IfcValue = type && shown !== null ? { value: shown, type } : { value: shown };
+    if (!kind || typeof shown !== 'number') return head;
     const own = this.unit(this.store.target(unit));
-    const scale = own?.kind === kind ? own.scale : unit instanceof StepRef ? undefined : this.scales.get(kind);
-    return scale === undefined ? { value: shown, kind } : { value: shown, kind, si: Number((shown * scale).toPrecision(12)) };
+    const known = own?.kind === kind ? own : unit instanceof StepRef ? undefined : this.units.get(kind);
+    return known === undefined ? { ...head, kind } : { ...head, kind, si: Number((shown * known.scale + known.offset).toPrecision(12)) };
   }
 
   // --- Propriétés ---
@@ -489,25 +527,27 @@ class Reader {
       const args = store.read(row);
       const { name: className } = store.classOf(row);
       const name = prefix + text(args[0]);
-      const typed = (value: StepValue | undefined, unit?: StepValue): IfcValue => this.measured(value ?? null, value instanceof StepTyped ? MEASURES[value.type] : undefined, unit);
+      const typed = (value: StepValue | undefined, unit?: StepValue): IfcValue => this.measured(value ?? null, value instanceof StepTyped ? typeOf(value.type) : undefined, unit);
       if (className === 'IfcPropertySingleValue') yield [name, typed(args[2], args[3])];
       else if (className === 'IfcPropertyEnumeratedValue' || className === 'IfcPropertyListValue') {
-        const values = list(args[2]);
-        // Une seule valeur garde son type et son unité ; plusieurs deviennent un texte.
-        if (values.length === 1) yield [name, typed(values[0], className === 'IfcPropertyListValue' ? args[3] : undefined)];
-        else yield [name, { value: values.length > 0 ? plain(values) : null }];
+        const values = list(args[2]).map((value) => typed(value, className === 'IfcPropertyListValue' ? args[3] : undefined));
+        // Une seule valeur garde son type et son unité ; plusieurs deviennent un texte, chacune restant lisible à part.
+        if (values.length === 1) yield [name, values[0]];
+        else yield [name, values.length > 0 ? { value: plain(list(args[2])), items: values } : { value: null }];
       } else if (className === 'IfcPropertyBoundedValue') {
         for (const [label, position] of [['UpperBoundValue', 2], ['LowerBoundValue', 3], ['SetPointValue', 5]] as const) if (args[position] != null) yield [name + PATH_SEP + label, typed(args[position], args[4])];
       } else if (className === 'IfcPropertyTableValue') {
-        for (const [label, position] of [['DefiningValues', 2], ['DefinedValues', 3]] as const) yield [name + PATH_SEP + label, { value: plain(args[position] ?? null) }];
+        for (const [label, position] of [['DefiningValues', 2], ['DefinedValues', 3]] as const) {
+          const types = new Set(list(args[position]).map((value) => (value instanceof StepTyped ? typeOf(value.type) : undefined))), [type] = types;
+          yield [name + PATH_SEP + label, { value: plain(args[position] ?? null), ...(types.size === 1 && type ? { type } : {}) }];
+        }
       } else if (className === 'IfcPropertyReferenceValue') {
         const target = store.target(args[3]);
         yield [name, { value: target >= 0 ? store.name(target) || null : null }];
       } else if (className === 'IfcComplexProperty' || className === 'IfcPhysicalComplexQuantity') {
         if (depth < 8) yield* this.entriesOf(list(args[className === 'IfcComplexProperty' ? 3 : 2]), `${name}${PATH_SEP}properties${PATH_SEP}`, depth + 1);
       } else if (className.startsWith('IfcQuantity')) {
-        const kind = className === 'IfcQuantityLength' ? 'length' : className === 'IfcQuantityArea' ? 'area' : className === 'IfcQuantityVolume' ? 'volume' : undefined;
-        yield [name, this.measured(args[3] ?? null, kind, args[2])];
+        yield [name, this.measured(args[3] ?? null, QUANTITIES[className], args[2])];
       }
     }
   }
@@ -565,9 +605,14 @@ class Reader {
     return text(args[2]) || text(args[7]) || text(args[0]);
   }
 
-  private materialsOf(row: number): string {
+  /** Ce que l'élément, ou son type, a pour matériau. */
+  private materialOf(row: number): number | undefined {
     const type = this.typeOf.get(row);
-    const target = this.materials.get(row) ?? (type === undefined ? undefined : this.materials.get(type));
+    return this.materials.get(row) ?? (type === undefined ? undefined : this.materials.get(type));
+  }
+
+  private materialsOf(row: number): string {
+    const target = this.materialOf(row);
     if (target === undefined) return '';
     let names = this.materialCache.get(target);
     if (names === undefined) this.materialCache.set(target, (names = [...new Set(this.materialNames(target))].filter(Boolean).join(', ')));
@@ -588,6 +633,29 @@ class Reader {
     return [];
   }
 
+  /** Tout ce qu'un IDS peut comparer à un matériau demandé : les noms et catégories des matériaux, couches, profils et constituants. */
+  private materialValues(row: number): IfcValue[] | undefined {
+    const target = this.materialOf(row);
+    if (target === undefined) return undefined;
+    let known = this.materialItems.get(target);
+    if (!known) {
+      const names = new Set<string>();
+      const visit = (at: number, depth: number): void => {
+        if (at < 0 || depth > 6) return;
+        const { name } = this.store.classOf(at), args = this.store.read(at);
+        for (const position of MATERIAL_TEXTS[name.replace(/WithOffsets$/, '')] ?? []) names.add(text(args[position]));
+        for (const value of args) for (const ref of Array.isArray(value) ? value : [value]) if (ref instanceof StepRef) {
+          const next = this.store.target(ref);
+          if (next >= 0 && this.store.classOf(next).name.startsWith('IfcMaterial')) visit(next, depth + 1);
+        }
+      };
+      visit(target, 0);
+      names.delete('');
+      this.materialItems.set(target, (known = [...names].map((value) => ({ value }))));
+    }
+    return known;
+  }
+
   /** Les classifications de l'élément (ou de son type) : le système et le code. */
   private classificationsOf(row: number): [system: string, value: string][] {
     const type = this.typeOf.get(row);
@@ -597,6 +665,10 @@ class Reader {
       if (!known) this.classificationCache.set(target, (known = this.classification(target)));
       return known;
     });
+  }
+
+  private codesOf(row: number, system: string): IfcValue[] {
+    return this.classificationsOf(row).flatMap(([name, value]) => (name === system ? [{ value }] : []));
   }
 
   private classification(row: number): [string, string] {
@@ -642,7 +714,7 @@ class Reader {
     if (kind === 'element') set('Repère', text(args[7]));
     const spatial = this.spatialPath(row);
     for (const label of SPATIAL_ORDER) if (spatial[label]) out.set(label, spatial[label]);
-    set('Matériaux', this.materialsOf(row));
+    set(MATERIALS, this.materialsOf(row));
     for (const [system, value] of this.classificationsOf(row)) out.set(CLASSIFICATION + PATH_SEP + system, value);
     return out;
   }
@@ -715,7 +787,7 @@ class Reader {
     const out = paths.map((path): IfcColumn => ({ path, codes: new Uint32Array(this.rows.length), values: [] }));
     const dictionaries = paths.map(() => new Map<string, number>());
     const intern = (column: number, value: IfcValue): number => {
-      const key = `${value.kind ?? ''}|${value.si ?? ''}|${typeof value.value}|${String(value.value)}`;
+      const key = `${value.type ?? ''}|${value.kind ?? ''}|${value.si ?? ''}|${typeof value.value}|${String(value.value)}${value.items ? `|${JSON.stringify(value.items)}` : ''}`;
       let id = dictionaries[column].get(key);
       if (id === undefined) dictionaries[column].set(key, (id = out[column].values.push(value)));
       return id;
@@ -738,12 +810,16 @@ class Reader {
         const attributes = this.attributes(row);
         paths.forEach((path, column) => {
           const value = attributes.get(path);
-          if (value !== undefined) out[column].codes[i] = intern(column, { value });
+          if (value === undefined) return;
+          const items = path === MATERIALS ? this.materialValues(row) : path.startsWith(CLASSIFICATION + PATH_SEP) ? this.codesOf(row, path.slice(CLASSIFICATION.length + PATH_SEP.length)) : undefined;
+          out[column].codes[i] = intern(column, items && items.length > 1 ? { value, items } : { value });
         });
       }
       for (const set of this.setsOf(row)) {
         const subs = wanted(this.setName(set));
         if (!subs) continue;
+        const here = subs.get('');
+        if (here !== undefined) out[here].codes[i] = intern(here, { value: true });
         let found = shared.get(set);
         if (!found) {
           found = [];

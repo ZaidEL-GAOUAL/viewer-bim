@@ -1,8 +1,5 @@
 User-agent: *
-{{if eq (env "INDEXATION") "non"}}Disallow: /
-{{else}}Disallow: /api/
-Disallow: /app/
-Allow: /
-
+Disallow: /api/
+{{if ne (env "INDEXATION") "non"}}
 Sitemap: {{env "SITE_URL"}}/sitemap.xml
 {{end}}

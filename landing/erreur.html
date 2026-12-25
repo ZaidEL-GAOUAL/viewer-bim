@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Page introuvable · Viewer BIM</title>
+  {{$panne := ge (placeholder "http.error.status_code") "500"}}<title>{{if $panne}}Service indisponible{{else}}Page introuvable{{end}} · Viewer BIM</title>
   <meta name="robots" content="noindex">
   <link rel="icon" href="/images/icone.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -15,8 +15,10 @@
     <div class="entete-actions"><a class="bouton" href="/app/">Ouvrir une maquette</a></div>
   </header>
   <main id="contenu"><section class="texte">
-    <h1>Cette page n’existe pas.</h1>
-    <p>L’adresse est peut-être incomplète, ou la page a été déplacée.</p>
+    {{if $panne}}<h1>Le serveur ne répond pas.</h1>
+    <p>Réessayez dans un instant. Si cela continue, prévenez l’administrateur de ce serveur.</p>
+    {{else}}<h1>Cette page n’existe pas.</h1>
+    <p>L’adresse est peut-être incomplète, ou la page a été déplacée.</p>{{end}}
     <p class="actions"><a class="bouton" href="/">Revenir à l’accueil</a><a class="bouton discret" href="/app/">Ouvrir une maquette</a></p>
   </section></main>
   <footer class="pied"><span>Viewer BIM</span><nav aria-label="Informations"><a href="/mentions-legales">Mentions légales</a><a href="/confidentialite">Confidentialité</a><a href="/app/licences/">Licences des composants</a></nav></footer>

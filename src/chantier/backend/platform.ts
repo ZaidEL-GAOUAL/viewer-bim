@@ -3,6 +3,7 @@
 
 import { PlatformError, api, apiBlob, seg } from '../../platform/api.ts';
 import type { Me } from '../../platform/contract.ts';
+import { chosenCompany, signOut } from '../../platform/session.ts';
 import { BackendError, type Account, type BackendPort, type Row } from './port.ts';
 
 const PAGE = 1000;
@@ -64,10 +65,13 @@ export function platformBackend(): BackendPort {
       remember(account);
       return account;
     }),
-    async signOut() {
+    // Sans réseau, la session reste ouverte sur le serveur : l'erreur est dite, pas « déconnecté ».
+    signOut: () => guard(async () => {
+      await signOut().catch((error: unknown) => {
+        if (!(error instanceof PlatformError) || error.code !== 'auth') throw error;
+      });
       remember(null);
-      await api('POST', '/auth/logout', {}).catch(() => undefined);
-    },
+    }),
     pull: (table, filter) => guard(async () => {
       const rows: Row[] = [];
       for (let offset = 0; ; offset += PAGE) {
@@ -81,6 +85,8 @@ export function platformBackend(): BackendPort {
     upload: (path, blob) => guard(async () => { await apiBlob('PUT', objectPath(path), blob); }),
     download: (path) => guard(async () => (await apiBlob('GET', objectPath(path)))!),
     remove: (paths) => guard(async () => { if (paths.length > 0) await api('POST', '/chantier/objects/remove', { paths }); }),
+    // L'entreprise où l'on travaille, comme pour les projets créés dans « Projets ».
+    homeOrganisation: () => guard(async () => chosenCompany(await api<Me>('GET', '/me'))?.id ?? null),
     // La suppression demande le mot de passe : elle se fait dans « Mon compte ».
     async deleteAccount() {
       throw new BackendError('refused', 'Supprimez votre compte depuis « Mon compte », en haut de la page.');

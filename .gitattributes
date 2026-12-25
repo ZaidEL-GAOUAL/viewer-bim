@@ -1,0 +1,2 @@
+# Fins de ligne Unix partout, sous Windows aussi : deploy/init.sh ne s'exécute pas autrement, et l'empreinte des migrations changerait.
+* text=auto eol=lf

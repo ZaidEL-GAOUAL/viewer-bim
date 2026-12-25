@@ -2,7 +2,7 @@
 // (server/), sans aucune dépendance. Trois étages, du plus large au plus étroit (voir la conception, « Modules and profiles ») :
 // l'entreprise dit ce qui existe pour ses membres, le projet peut en masquer davantage, et le métier choisit seulement ce qui est
 // montré d'emblée. Un métier n'est jamais un mur : « Plus d'outils » montre tout ce que l'entreprise permet.
-// Ces préréglages sont un choix, pas un résultat d'étude : les corriger ici suffit.
+// Ces préréglages sont un choix : les corriger ici suffit.
 
 export const MODULES = [
   { id: 'consulter', label: 'Consulter', summary: 'Ouvrir, chercher, sélectionner, mesurer, couper', required: true, server: false },

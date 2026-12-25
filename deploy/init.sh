@@ -22,3 +22,9 @@ cat > /secrets/stockage.json.part <<JSON
 {"identities":[{"name":"viewer-bim","credentials":[{"accessKey":"$(cat /secrets/stockage_cle)","secretKey":"$(cat /secrets/stockage_secret)"}],"actions":["Read:$S3_BUCKET","Write:$S3_BUCKET","List:$S3_BUCKET","Tagging:$S3_BUCKET"]}]}
 JSON
 mv /secrets/stockage.json.part /secrets/stockage.json
+
+# L'API écrit les sauvegardes avec l'utilisateur 1000. Seul un dossier que Docker vient de créer (vide, à root) lui est donné : les droits
+# d'un dossier choisi par vous (BACKUP_DIR) restent les vôtres, et la sauvegarde dira si elle ne peut pas y écrire.
+if [ "$(stat -c %u /sauvegardes)" = 0 ] && [ -z "$(ls -A /sauvegardes)" ]; then
+  chown 1000:1000 /sauvegardes 2>/dev/null && chmod 700 /sauvegardes || true
+fi

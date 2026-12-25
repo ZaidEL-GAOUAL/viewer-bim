@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Viewer BIM : contrôler un IFC face à son fichier Revit, dans le navigateur</title>
   <meta name="description" content="Ouvrez une maquette Revit ou IFC dans le navigateur, sans installation. Voyez les propriétés absentes de la maquette ou perdues à l’export IFC, et sortez un rapport daté à joindre à votre livraison.">
-  {{if eq (env "INDEXATION") "non"}}<meta name="robots" content="noindex">{{end}}
   <link rel="canonical" href="{{env "SITE_URL"}}/">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#2647c8">
@@ -33,6 +32,7 @@
         "applicationCategory": "DesignApplication",
         "operatingSystem": "Navigateur web récent",
         "inLanguage": "fr",
+        "screenshot": "{{env "SITE_URL"}}/images/controle-clair.webp",
         "description": "Visionneuse de maquettes Revit et IFC dans le navigateur, avec contrôle des propriétés avant livraison, comparaison, quantités et suivi de chantier.",
         "featureList": ["Lecture des fichiers Revit et IFC", "Contrôle avant livraison Revit et IFC", "Vérification d’un fichier IDS", "Comparaison de deux versions", "Quantités vers Excel", "Suivi de chantier et export BCF"]
       },
@@ -101,7 +101,13 @@
         <li><h3>Choisissez les exigences</h3><p>Un fichier IDS, la liste de votre cahier des charges, ou la liste de départ fournie, à adapter.</p></li>
         <li><h3>Envoyez le rapport</h3><p>Un PDF daté avec les noms des fichiers, la version utilisée, une image de la maquette et les écarts. Un tableau Excel donne le détail, élément par élément.</p></li>
       </ol>
-      <!-- captures:controle -->
+      <figure class="capture">
+        <picture>
+          <source srcset="/images/controle-sombre.webp" media="(prefers-color-scheme: dark)">
+          <img src="/images/controle-clair.webp" width="2320" height="1360" loading="lazy" decoding="async" alt="Le contrôle dans l’application : à gauche, 4 valeurs à corriger dans la maquette, 10 à vérifier dans l’export IFC et 104 conformes ; à droite, un mur en rouge et trois panneaux de façade en bleu.">
+        </picture>
+        <figcaption>Un petit fichier Revit et un IFC d’essai préparé avec des écarts. En rouge, à corriger dans la maquette ; en bleu, à vérifier dans l’export.</figcaption>
+      </figure>
       <p class="precision">Le contrôle décrit ce qu’il observe. Il n’affirme pas la cause d’un écart, et il dit ce qu’il n’a pas pu vérifier.</p>
     </section>
 
@@ -115,7 +121,13 @@
         <div><h3>Dérouler le planning</h3><p>Reliez les éléments aux tâches et voyez l’avancement semaine après semaine.</p></div>
         <div><h3>Imprimer et étudier le site</h3><p>PDF à l’échelle, lignes de coupe en DXF. Implantation sur le terrain, bâtiments voisins, ombres.</p></div>
       </div>
-      <!-- captures:fonctions -->
+      <figure class="capture">
+        <picture>
+          <source srcset="/images/fonctions-sombre.webp" media="(prefers-color-scheme: dark)">
+          <img src="/images/fonctions-clair.webp" width="2320" height="1360" loading="lazy" decoding="async" alt="Un bâtiment de trois niveaux coloré par matériau, toiture masquée pour voir les cloisons et les poteaux du dernier étage.">
+        </picture>
+        <figcaption>Bâtiment de démonstration, coloré par matériau, toiture masquée.</figcaption>
+      </figure>
     </section>
 
     <section id="metiers" class="bloc">

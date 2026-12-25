@@ -552,11 +552,13 @@ export interface ProgressOptions extends ProgressState {
   label: string;
   onCancel?(): void;
   onRetry?(): void;
+  /** Retirer la ligne d'une tâche qui a échoué. */
+  onClose?(): void;
 }
 export type Progress = HTMLElement & { set(state: ProgressState): void };
 
 /** L'avancement d'une tâche longue (un envoi de fichier) : annuler tant qu'elle court, réessayer si elle échoue. */
-export function progress({ label, onCancel, onRetry, ...initial }: ProgressOptions): Progress {
+export function progress({ label, onCancel, onRetry, onClose, ...initial }: ProgressOptions): Progress {
   const now: Required<ProgressState> = { value: null, detail: '', state: 'running' };
   const percent = h('span', { class: 'progress-value' });
   const fill = h('div', { class: 'bar-fill' });
@@ -564,7 +566,8 @@ export function progress({ label, onCancel, onRetry, ...initial }: ProgressOptio
   const detail = h('span', { class: 'progress-detail', attrs: { role: 'status' } });
   const cancel = onCancel ? button('Annuler', onCancel, { class: 'small' }) : null;
   const retry = onRetry ? button('Réessayer', onRetry, { class: 'small' }) : null;
-  const el = h('div', { class: 'progress' }, h('div', { class: 'progress-head' }, h('span', { class: 'progress-label', text: label, title: label }), percent), bar, h('div', { class: 'progress-foot' }, detail, cancel, retry));
+  const close = onClose ? button('Fermer', onClose, { class: 'small' }) : null;
+  const el = h('div', { class: 'progress' }, h('div', { class: 'progress-head' }, h('span', { class: 'progress-label', text: label, title: label }), percent), bar, h('div', { class: 'progress-foot' }, detail, cancel, retry, close));
   const set = (state: ProgressState) => {
     Object.assign(now, state);
     const done = now.state === 'done', share = done ? 1 : now.value === null ? null : Math.min(1, Math.max(0, now.value));
@@ -577,6 +580,7 @@ export function progress({ label, onCancel, onRetry, ...initial }: ProgressOptio
     detail.textContent = now.detail;
     if (cancel) cancel.hidden = now.state !== 'running';
     if (retry) retry.hidden = now.state !== 'error';
+    if (close) close.hidden = now.state !== 'error';
   };
   set(initial);
   return Object.assign(el, { set });

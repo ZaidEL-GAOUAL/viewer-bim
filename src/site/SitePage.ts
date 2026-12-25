@@ -206,7 +206,7 @@ export class SitePage {
   private toastTimer = 0;
   private readonly nameInput = h('input', { class: 'site-name', attrs: { type: 'text', 'aria-label': 'Nom de l’étude' } });
   private readonly saveStateEl = h('span', { class: 'site-save-state' });
-  private readonly header: PageHeader;
+  readonly header: PageHeader;
   private readonly searchInput = h('input', { class: 'site-search-input', attrs: { type: 'search', placeholder: 'Adresse, ville ou lieu (tout pays)', 'aria-label': 'Adresse ou lieu du projet', autocomplete: 'off' } });
   private readonly studyFileInput = h('input', { attrs: { type: 'file', accept: '.json,application/json', hidden: '' } });
   private readonly modelInput = h('input', { attrs: { type: 'file', accept: MODEL_ACCEPT, multiple: '', hidden: '' } });
@@ -312,7 +312,7 @@ export class SitePage {
     return (site.timeZone ? zoneOffset(site.timeZone, localTime(day, 12 * 60, site.utcOffset)) : null) ?? site.utcOffset;
   }
 
-  private toast(message: string, error = false): void {
+  toast(message: string, error = false): void {
     this.toastEl.textContent = message;
     this.toastEl.classList.toggle('error', error);
     this.toastEl.hidden = false;
@@ -726,7 +726,7 @@ export class SitePage {
 
   private startPanel(): HTMLElement {
     const storage = !this.storeChecked ? ''
-      : this.store.available ? 'Vos études sont gardées dans ce navigateur, sur cet appareil (les comptes viendront plus tard). Pour les garder ailleurs ou les partager : « Enregistrer » écrit un fichier.'
+      : this.store.available ? 'Vos études sont gardées dans ce navigateur, sur cet appareil. Pour les garder ailleurs ou les partager : « Enregistrer » écrit un fichier.'
         : 'Ce navigateur ne garde rien (navigation privée ?) : pensez à « Enregistrer » votre étude dans un fichier.';
     const list = this.recent.map((summary) => {
       const open = button('', () => void this.openStored(summary.id), { class: 'site-recent-open', title: 'Rouvrir cette étude' });

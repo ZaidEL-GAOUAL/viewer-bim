@@ -1,6 +1,6 @@
 import type { ElementAppearance } from '../data/appearanceRules.ts';
 import { checkDeliveryJob, exportSide, neededPaths, storeSide, type DeliveryFinding, type DeliveryResult, type DeliverySide, type GeneralCheck } from '../data/delivery.ts';
-import { CHECK_LEVELS, QUESTIONS, STATUS_LABELS, deliveryLayer, deliveryQuestions, deliverySheets, deliverySummary, groupCount, oncePerElement, parseTitledList, type DeliveryFacts, type DeliveryQuestion, type FindingGroup } from '../data/deliveryGroups.ts';
+import { CHECK_LEVELS, QUESTIONS, STATUS_LABELS, deliveryLayer, deliveryQuestions, deliverySheets, deliverySummary, groupCount, notApplied, oncePerElement, parseTitledList, type DeliveryFacts, type DeliveryQuestion, type FindingGroup } from '../data/deliveryGroups.ts';
 import { sourceIndexOf, sourceKey } from '../data/federation.ts';
 import { PATH_SEP } from '../data/metadata.ts';
 import { addObservations, locate, observationFromFailures } from '../data/observations.ts';
@@ -14,6 +14,7 @@ import { XLSX_TYPE, writeXlsx } from '../data/xlsx.ts';
 import { capturePng } from '../engine/capture.ts';
 import { withoutExtension } from '../engine/fileKinds.ts';
 import { runSliced } from '../engine/sliced.ts';
+import { IFC_CLASSES } from '../ifc/classes.ts';
 import { CLASSIFICATION } from '../ifc/ifcData.ts';
 import { IfcDataFile } from '../ifc/ifcDataClient.ts';
 import { kindOf } from './addModel.ts';
@@ -48,6 +49,8 @@ interface Shown {
   twins: Map<number, number>;
   requirements: string;
   rules: RequirementRule[];
+  /** Règles de l'IDS qui n'ont pas pu être lues. */
+  skipped: number;
   notes: string[];
 }
 
@@ -77,7 +80,7 @@ export class DeliveryPanel {
   private readonly stop: HTMLButtonElement;
   private chosen: File | null = null;
   private data: IfcDataFile | null = null;
-  private ids: { name: string; rules: RequirementRule[]; unsupported: string[] } | null = null;
+  private ids: { name: string; rules: RequirementRule[]; unsupported: string[]; skipped: number } | null = null;
   private pairs: NamePair[] = [];
   private controller: AbortController | null = null;
   private shown: Shown | null = null;
@@ -204,13 +207,13 @@ export class DeliveryPanel {
 
   private async openIds(file: File): Promise<void> {
     try {
-      const { title, rules, unsupported } = parseIds(await file.text(), {
+      const { title, rules, unsupported, skipped } = parseIds(await file.text(), {
         classProperty: ifcPreset.classProperty, predefinedTypeProperty: ifcPreset.predefinedTypeProperty,
         attributes: { ...ifcPreset.attributes, Name: 'Nom' }, materialProperty: 'Matériaux', classificationProperty: CLASSIFICATION,
-      });
-      this.ids = { name: title || file.name, rules, unsupported };
+      }, { classes: IFC_CLASSES.map(({ name, kind }) => ({ name, seen: kind === 'element' || name === 'IfcSpace' })) });
+      this.ids = { name: title || file.name, rules, unsupported, skipped };
       this.outdated();
-      this.say(rules.length === 0 ? 'Cet IDS ne contient aucune règle que le viewer sache vérifier.' : `IDS lu : ${plural(rules.length, 'règle')}${unsupported.length > 0 ? `, ${plural(unsupported.length, 'point')} non pris en charge` : ''}.`, rules.length === 0);
+      this.say(rules.length === 0 ? 'Cet IDS ne contient aucune règle que le viewer sache vérifier.' : `IDS lu : ${plural(rules.length, 'règle')}${skipped > 0 ? `, ${plural(skipped, 'règle laissée de côté', 'règles laissées de côté')} (voir « À savoir » après le contrôle)` : ''}.`, rules.length === 0);
     } catch (error) {
       this.say(`« ${file.name} » : ${errorText(error)}`, true);
     }
@@ -329,7 +332,7 @@ export class DeliveryPanel {
           if (element !== undefined) twins.set(i, element);
         });
       }
-      this.shown = { result, questions: deliveryQuestions(result, !subject), subject, data, revision, inView, twins, rules, requirements: this.requirementsName(), notes: this.notesOf(subject, data) };
+      this.shown = { result, questions: deliveryQuestions(result, !subject), subject, data, revision, inView, twins, rules, skipped: this.ids?.skipped ?? 0, requirements: this.requirementsName(), notes: [...this.notesOf(subject, data), ...result.notes] };
       this.render();
       if (this.coloured && !this.el.hidden) app.setTransient(this.layer());
     } catch (error) {
@@ -388,16 +391,19 @@ export class DeliveryPanel {
   // --- Résultat ------------------------------------------------------------------------------------------------------------------
 
   private render(): void {
-    const { app, results } = this, { result, questions, notes } = this.shown!;
+    const { app, results } = this, { result, questions, notes, skipped, data } = this.shown!;
     clear(results);
     clear(this.paths);
     for (const path of app.store.paths) this.paths.append(h('option', { attrs: { value: path } }));
-    const { checked, sentence } = deliverySummary(result, questions);
+    const { checked, sentence } = deliverySummary(result, questions, skipped);
     results.append(h('p', { class: 'dimensions-title', text: sentence }));
     const line = (color: string, label: string, count: number) => h('li', {}, h('span', { class: 'compare-swatch', attrs: { style: `background:${color}` } }), h('span', { text: label }), h('strong', { text: integer.format(count) }));
     if (checked > 0) results.append(h('ul', { class: 'delivery-counts' }, ...questions.map(({ id, count }) => line(QUESTIONS[id].color, QUESTIONS[id].action, count)), line('#c9ccd1', 'Conforme', result.counts.ok)));
     const failing = questions.filter(({ id }) => id !== 'unknown').flatMap(({ groups }) => groups).flatMap(({ findings }) => findings);
     const inView = new Set(failing.map(this.elementOf).filter((i) => i !== undefined));
+    // Une règle prévue pour une autre version d'IFC n'est pas jugée : elle est nommée ici, avant les résultats des autres.
+    const aside = notApplied(result), asideCount = result.rules.filter((rule) => rule.notApplied).length;
+    if (aside.length > 0) results.append(h('details', { class: 'hint warning', attrs: asideCount <= 5 ? { open: '' } : {} }, h('summary', { text: plural(asideCount, 'règle non appliquée', 'règles non appliquées') }), h('ul', {}, ...aside.map((text) => h('li', { text })))));
     const colours = button('Couleurs', () => {
       this.coloured = !this.coloured;
       colours.setAttribute('aria-pressed', String(this.coloured));
@@ -409,22 +415,23 @@ export class DeliveryPanel {
       this.layer() ? colours : null,
       inView.size > 0 ? button(`Créer des observations (${integer.format(inView.size)})`, () => this.observations(), { title: 'Une observation par élément, avec la liste de ses valeurs à reprendre (suivi de chantier, .bcf)' }) : null));
     if (notes.length > 0) results.append(h('details', { class: 'hint' }, h('summary', { text: `À savoir (${notes.length})` }), h('ul', {}, ...notes.map((text) => h('li', { text })))));
-    const empty = result.rules.filter((rule) => rule.elements === 0);
+    const empty = result.rules.filter((rule) => rule.idle);
     if (empty.length > 0) results.append(h('p', { class: 'hint', text: `Aucun élément concerné par : ${empty.map((rule) => rule.name).join(', ')}.` }));
     questions.forEach((question, i) => results.append(this.question(question, i < 2 && question.id !== 'unknown')));
     if (result.general.length > 0) {
       const alerts = result.general.filter((check) => check.level === 'attention').length;
       results.append(h('details', { class: 'delivery-question', attrs: alerts > 0 || questions.length === 0 ? { open: '' } : {} },
-        h('summary', {}, h('span', { text: 'L’IFC est-il en ordre ?' }), h('span', { class: 'count', text: alerts > 0 ? plural(alerts, 'point à regarder', 'points à regarder') : 'rien à signaler' })),
+        h('summary', {}, h('span', { text: data ? 'L’IFC est-il en ordre ?' : 'Autres contrôles' }), h('span', { class: 'count', text: alerts > 0 ? plural(alerts, 'point à regarder', 'points à regarder') : 'rien à signaler' })),
         ...result.general.map((check) => this.general(check))));
     }
   }
 
   private question({ id, groups, count }: DeliveryQuestion, open: boolean): HTMLElement {
-    const { title, action, color } = QUESTIONS[id];
+    const { title, action, color, help } = QUESTIONS[id];
     return h('details', { class: 'delivery-question', attrs: open ? { open: '' } : {} },
       h('summary', {}, h('span', { text: title }), h('span', { class: 'count', text: integer.format(count) })),
       h('p', { class: 'field-label' }, h('span', { class: 'compare-swatch', attrs: { style: `background:${color}` } }), id === 'unknown' ? 'Ni bon ni mauvais : à vérifier autrement, ou à préciser ici.' : `${action}.`),
+      help ? h('p', { class: 'hint', text: help }) : null,
       ...groups.map((group) => this.group(group)));
   }
 
@@ -554,7 +561,7 @@ export class DeliveryPanel {
         }
       }
       const facts = await this.facts(shown);
-      return deliveryPdf({ result: shown.result, questions: shown.questions, facts, notes: shown.notes, rules: shown.rules, image, author: authorName() }, (text) => app.busy(text));
+      return deliveryPdf({ result: shown.result, questions: shown.questions, facts, notes: shown.notes, rules: shown.rules, skipped: shown.skipped, ifc: Boolean(shown.data), image, author: authorName() }, (text) => app.busy(text));
     }, 'pdf');
   }
 
@@ -571,10 +578,10 @@ export class DeliveryPanel {
       for (const finding of groups.flatMap((group) => group.findings)) {
         const element = this.elementOf(finding);
         if (element === undefined) continue;
-        const { property, sourceValue, exportValue } = result.detail(finding);
+        const { property, required, sourceValue, exportValue } = result.detail(finding);
         const lines = byElement.get(element) ?? [];
         // Un élément absent de l'IFC : une ligne suffit.
-        const text = finding.status === 'not-exported' ? `${QUESTIONS[id].action} : élément absent de l’IFC` : `${QUESTIONS[id].action} : ${property} (${[sourceValue && `maquette : ${sourceValue}`, exportValue && `IFC : ${exportValue}`].filter(Boolean).join(', ')})`;
+        const text = finding.status === 'not-exported' ? `${QUESTIONS[id].action} : élément absent de l’IFC` : `${QUESTIONS[id].action} : ${property} (${[id === 'type' && `demandé : ${required}`, sourceValue && `maquette : ${sourceValue}`, exportValue && `IFC : ${exportValue}`].filter(Boolean).join(', ')})`;
         if (!lines.includes(text)) lines.push(text);
         byElement.set(element, lines);
       }

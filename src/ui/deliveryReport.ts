@@ -4,14 +4,16 @@
 
 import packageJson from '../../package.json' with { type: 'json' };
 import type { DeliveryResult } from '../data/delivery.ts';
-import { CHECK_LEVELS, QUESTIONS, STATUS_LABELS, deliverySummary, groupCount, oncePerElement, type DeliveryFacts, type DeliveryQuestion } from '../data/deliveryGroups.ts';
+import { CHECK_LEVELS, QUESTIONS, STATUS_LABELS, deliverySummary, groupCount, notApplied, oncePerElement, type DeliveryFacts, type DeliveryQuestion } from '../data/deliveryGroups.ts';
 import { hexToRgb } from '../data/palette.ts';
 import { loadPdf, type PdfWriter, type Rgb } from '../data/pdf.ts';
-import type { Requirement, RequirementRule } from '../data/requirements.ts';
+import { occursText, type Requirement, type RequirementCondition, type RequirementRule } from '../data/requirements.ts';
+import { isOpen, ruleText } from '../data/valueRule.ts';
 import { wrapText } from '../data/sheet.ts';
 import { integer, plural } from '../data/text.ts';
 import { formatValue } from '../data/metadata.ts';
-import type { RuleCondition, RuleOp } from '../data/conditions.ts';
+import { typeText } from '../ifc/dataTypes.ts';
+import type { RuleOp } from '../data/conditions.ts';
 
 export const APP_VERSION: string = packageJson.version;
 
@@ -28,6 +30,10 @@ export interface DeliveryReport {
   facts: DeliveryFacts;
   notes: readonly string[];
   rules: readonly RequirementRule[];
+  /** Règles de l'IDS qui n'ont pas pu être lues. */
+  skipped: number;
+  /** Un IFC a été contrôlé, pas seulement la maquette. */
+  ifc: boolean;
   /** La vue colorée (16:9) ; rien si aucune maquette n'est affichée. */
   image: Blob | null;
   author: string;
@@ -57,14 +63,17 @@ function placeBlocks(blocks: readonly Block[]): { block: Block; page: number; y:
   return placed;
 }
 
-const requirementText = ({ property, value, cardinality }: Requirement): string => `${property}${value === undefined ? '' : ` = ${formatValue(value)}`}${cardinality === 'required' ? '' : cardinality === 'prohibited' ? ' (interdite)' : ' (facultative)'}`;
+const typeAsked = (dataType?: string): string => (dataType === undefined ? '' : `, de type ${typeText(dataType)}`);
+const requirementText = ({ property, value, expected, dataType, cardinality, unverified }: Requirement): string => `${property}${expected && !isOpen(expected) ? ` = ${ruleText(expected)}` : value === undefined ? '' : ` = ${formatValue(value)}`}${typeAsked(dataType)}${cardinality === 'required' ? '' : cardinality === 'prohibited' ? ' (interdite)' : ' (facultative)'}${unverified ? ' (non vérifié)' : ''}`;
+/** Ce qu'une règle demande, le nombre d'éléments compris. */
+const ruleRequirements = ({ occurs, requirements }: RequirementRule): string => [...(occurs ? [occurs.max === 0 ? 'aucun élément ne doit exister' : `${occursText(occurs)} dans le fichier`] : []), ...requirements.map(requirementText)].join(' ; ');
 
 // Sans « ≥ » ni « ≠ » : la police intégrée du PDF ne les a pas.
 const OPS: Readonly<Record<RuleOp, string>> = { equals: '=', not_equals: 'différent de', contains: 'contient', missing: 'absent', present: 'renseigné', greater: '>', less: '<', greater_or_equal: 'au moins', less_or_equal: 'au plus' };
-const conditionText = ({ property, op, value }: RuleCondition): string => `${property === '#nom' ? 'Nom' : property} ${OPS[op]}${value === undefined ? '' : ` ${formatValue(value)}`}`;
+const conditionText = ({ property, op, value, expected, dataType }: RequirementCondition): string => (expected ? `${property} ${isOpen(expected) ? 'renseigné' : `= ${ruleText(expected)}`}` : `${property === '#nom' ? 'Nom' : property} ${OPS[op]}${value === undefined ? '' : ` ${formatValue(value)}`}`) + typeAsked(dataType);
 
 export async function deliveryPdf(report: DeliveryReport, onProgress: (text: string) => void = () => {}): Promise<Blob> {
-  const { result, questions, facts, notes, rules, image, author } = report;
+  const { result, questions, facts, notes, rules, skipped, ifc, image, author } = report;
   const pdf = await loadPdf();
   const blocks: Block[] = [];
 
@@ -108,7 +117,7 @@ export async function deliveryPdf(report: DeliveryReport, onProgress: (text: str
   };
 
   // 1. Le bilan et ce qui a été contrôlé.
-  const { checked, sentence } = deliverySummary(result, questions);
+  const { checked, sentence } = deliverySummary(result, questions, skipped);
   text(sentence, { size: 12, bold: true, after: 1 });
   text(`${plural(checked, 'valeur vérifiée', 'valeurs vérifiées')} : ${[...questions.map(({ id, count }) => `${integer.format(count)} ${QUESTIONS[id].action.charAt(0).toLowerCase()}${QUESTIONS[id].action.slice(1)}`), `${plural(result.counts.ok, 'conforme')}`].join(' ; ')}.`, { color: GREY, after: 2 });
   table(['Fichiers et outil', ''], [46, WIDTH - 46], facts.map(([label, value]) => [label, value]));
@@ -116,36 +125,51 @@ export async function deliveryPdf(report: DeliveryReport, onProgress: (text: str
   // 2. La vue, avec sa légende.
   if (image) {
     const bytes = new Uint8Array(await image.arrayBuffer()), height = (WIDTH * 9) / 16;
-    blocks.push({ height: height + 7, draw: (target, y) => {
+    // La légende revient à la ligne quand elle dépasse la largeur de la page.
+    let across = 0, row = 0;
+    const legend = [...questions.map(({ id }) => [QUESTIONS[id].color, QUESTIONS[id].action]), ['#c9ccd1', 'Conforme ou non concerné']].map(([color, label]) => {
+      const width = 7 + label.length * 1.35;
+      if (across > 0 && across + width > WIDTH) { across = 0; row++; }
+      across += width;
+      return { color, label, x: across - width, row };
+    });
+    blocks.push({ height: height + 7 + row * 4.2, draw: (target, y) => {
       target.image(bytes, 'PNG', MARGIN, y, WIDTH, height);
       target.setColor(RULE);
       target.setLine(0.2);
       target.rect(MARGIN, y, WIDTH, height);
-      let x = MARGIN;
-      for (const [color, label] of [...questions.map(({ id }) => [QUESTIONS[id].color, QUESTIONS[id].action]), ['#c9ccd1', 'Conforme ou non concerné']]) {
+      for (const { color, label, x, row: line } of legend) {
+        const top = y + height + 2 + line * 4.2;
         target.setColor(hexToRgb(color));
-        target.rect(x, y + height + 2, 2.6, 2.6, true);
+        target.rect(MARGIN + x, top, 2.6, 2.6, true);
         target.setColor(GREY);
-        target.text(label, x + 3.6, y + height + 4.4, { size: 7 });
-        x += 7 + label.length * 1.35;
+        target.text(label, MARGIN + x + 3.6, top + 2.4, { size: 7 });
       }
     } });
   }
 
   // 3. Par règle.
   title('Par règle');
-  table(['Règle', 'Éléments', 'Conforme', 'Maquette', 'Export IFC', 'IFC', 'Non vérifié'], [66, 20, 20, 20, 20, 20, 20], result.rules.flatMap(({ name, elements, counts }, r) => {
+  table(['Règle', 'Éléments', 'Conforme', 'Maquette', 'Export IFC', 'Type IFC', 'IFC', 'Interdit', 'Non vérifié'], [50, 17, 17, 17, 17, 17, 17, 17, 17], result.rules.flatMap(({ name, elements, counts }, r) => {
     if (elements === 0) return [];
     const count = (id: DeliveryQuestion['id']) => questions.find((question) => question.id === id)?.groups.flatMap((group) => group.findings).filter((finding) => finding.rule === r).length ?? 0;
-    return [[name, elements, counts.ok, count('model'), count('export'), count('file'), count('unknown')].map((cell) => (typeof cell === 'number' ? integer.format(cell) : cell))];
-  }), 6);
-  const empty = result.rules.filter((rule) => rule.elements === 0);
+    return [[name, elements, counts.ok, count('model'), count('export'), count('type'), count('file'), count('extra'), count('unknown')].map((cell) => (typeof cell === 'number' ? integer.format(cell) : cell))];
+  }), 8);
+  const empty = result.rules.filter((rule) => rule.idle);
   if (empty.length > 0) text(`Aucun élément concerné par : ${empty.map((rule) => rule.name).join(', ')}.`, { color: GREY });
+
+  const aside = notApplied(result);
+  if (aside.length > 0) {
+    title('Règles non appliquées');
+    for (const line of aside) text(line, { after: 1 });
+  }
 
   // 4. Les constats, par question.
   for (const { id, groups } of questions) {
     title(QUESTIONS[id].title, QUESTIONS[id].color);
     text(id === 'unknown' ? 'Ni conforme ni en défaut : ces valeurs sont à vérifier autrement.' : `${QUESTIONS[id].action}.`, { color: GREY, keep: true, after: 1 });
+    const { help } = QUESTIONS[id];
+    if (help) text(help, { color: GREY, keep: true, after: 1 });
     for (const group of groups) {
       const { note, sourceName, sourceValue } = result.detail(group.findings[0]);
       text(`${group.property ? `${group.rule} : ${group.property} (${group.required})` : STATUS_LABELS[group.status]}`, { size: 9, bold: true, keep: true });
@@ -162,7 +186,7 @@ export async function deliveryPdf(report: DeliveryReport, onProgress: (text: str
 
   // 5. L'IFC lui-même, les limites du contrôle, et ce qui était demandé.
   if (result.general.length > 0) {
-    title('L’IFC est-il en ordre ?');
+    title(ifc ? 'L’IFC est-il en ordre ?' : 'Autres contrôles');
     table(['Contrôle', 'Avis', 'Constat'], [50, 28, WIDTH - 78], result.general.map((check) => [check.title, CHECK_LEVELS[check.level], [check.text, ...check.lines.slice(0, 5)].join(' ')]));
   }
   if (notes.length > 0) {
@@ -170,7 +194,7 @@ export async function deliveryPdf(report: DeliveryReport, onProgress: (text: str
     for (const note of notes) text(`- ${note}`, { after: 1 });
   }
   title('Valeurs demandées');
-  table(['Règle', 'Éléments', 'Valeurs'], [40, 56, WIDTH - 96], rules.map((rule) => [rule.name, rule.applies.length === 0 ? 'tous' : rule.applies.map(conditionText).join(' et '), rule.requirements.map(requirementText).join(' ; ')]));
+  table(['Règle', 'Éléments', 'Valeurs'], [40, 56, WIDTH - 96], rules.map((rule, r) => [rule.name + (result.rules[r].notApplied ? ' (non appliquée)' : ''), rule.applies.length === 0 ? 'tous' : rule.applies.map(conditionText).join(' et '), ruleRequirements(rule)]));
 
   const placed = placeBlocks(blocks);
   const pages = (placed.at(-1)?.page ?? 0) + 1;

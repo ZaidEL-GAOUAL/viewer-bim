@@ -6,7 +6,7 @@ import { createCompany } from './account.ts';
 import { activityPanel } from './activity.ts';
 import { api, seg } from './api.ts';
 import type { CompanyDetail, CompanyRef, CompanyRole, CreatedInvitation, Invitation, Member, ProjectRole, ProjectSummary, Team } from './contract.ts';
-import { companyTypeSelect, emailField, form, keepOpen, messageOf, need, needEmail, passwordField, Refused } from './forms.ts';
+import { companyTypeSelect, emailField, form, inTurn, keepOpen, messageOf, need, needEmail, passwordField, Refused } from './forms.ts';
 import { bytes, bytesToGib, count, day, gibToBytes, moment, wholeNumber } from './format.ts';
 import { MODULES, PROFILES } from './modules.ts';
 import { showInvitation } from './projects.ts';
@@ -208,14 +208,18 @@ async function settings(screen: Screen, ref: CompanyRef): Promise<HTMLElement[]>
   const tokens = field({ label: 'Jetons de l’assistant par mois', value: count(company.limits.tokens), hint: `Au plus ${count(company.limits.tokensMax)}, fixé par l’administrateur du serveur.`, attrs: { inputmode: 'numeric' } });
   const storage = field({ label: 'Espace de stockage, en Gio', value: bytesToGib(company.limits.storage), hint: `Au plus ${bytes(company.limits.storageMax)}, fixé par l’administrateur du serveur.`, attrs: { inputmode: 'decimal' } });
   let off = [...company.modulesOff];
+  const turn = inTurn();
   /** Un interrupteur prend effet tout de suite ; refusé, il revient. */
-  const toggle = (label: string, hint: string, checked: boolean, body: (on: boolean) => unknown) => {
-    const item = checkbox({ label, hint, checked, look: 'switch', onChange: (on) => {
-      void api('PATCH', path, body(on)).then(() => screen.refresh(true)).then(() => screen.say(`${label} : ${on ? 'activé' : 'désactivé'}.`), (error: unknown) => {
-        item.control.checked = !on;
-        screen.say(messageOf(error));
-      });
-    } });
+  const toggle = (label: string, hint: string, checked: boolean, body: (on: boolean) => { modulesOff?: typeof off } & Record<string, unknown>) => {
+    const item = checkbox({ label, hint, checked, look: 'switch', onChange: (on) => turn(async () => {
+      const change = body(on);
+      await api('PATCH', path, change);
+      off = change.modulesOff ?? off;
+      await screen.refresh(true).then(() => screen.say(`${label} : ${on ? 'activé' : 'désactivé'}.`), (error: unknown) => screen.say(messageOf(error)));
+    }, (error) => {
+      item.control.checked = !on;
+      screen.say(messageOf(error));
+    }) });
     return item;
   };
   return [
@@ -225,15 +229,9 @@ async function settings(screen: Screen, ref: CompanyRef): Promise<HTMLElement[]>
       screen.say('Entreprise enregistrée.');
     } })),
     section('Outils', 'Un outil désactivé disparaît pour toutes les personnes de l’entreprise. Rien n’est supprimé : le réactiver rend tout ce qu’il contenait.',
-      h('div', { class: 'cp-modules' }, ...MODULES.filter((module) => !module.required && module.id !== 'assistant').map((module) => toggle(module.label, module.summary, !off.includes(module.id), (on) => {
-        off = on ? off.filter((id) => id !== module.id) : [...new Set([...off, module.id])];
-        return { modulesOff: off };
-      })))),
+      h('div', { class: 'cp-modules' }, ...MODULES.filter((module) => !module.required && module.id !== 'assistant').map((module) => toggle(module.label, module.summary, !off.includes(module.id), (on) => ({ modulesOff: on ? off.filter((id) => id !== module.id) : [...new Set([...off, module.id])] }))))),
     section('Règles', null, h('div', { class: 'cp-modules' },
-      toggle('Assistant IA', 'Désactivé, personne ne peut l’utiliser en travaillant pour l’entreprise, même avec une clé personnelle.', company.aiEnabled && !off.includes('assistant'), (on) => {
-        off = off.filter((id) => id !== 'assistant');
-        return { aiEnabled: on, modulesOff: off };
-      }),
+      toggle('Assistant IA', `Désactivé, personne ne peut l’utiliser en travaillant pour l’entreprise, même avec une clé personnelle.${screen.instance.ai.available ? '' : ' Ce serveur n’a pas d’assistant : activé, chacun utilise sa propre clé.'}`, company.aiEnabled && !off.includes('assistant'), (on) => ({ aiEnabled: on, modulesOff: off.filter((id) => id !== 'assistant') })),
       toggle('Les membres créent des projets', 'Sinon, seuls les administrateurs en créent.', company.memberProjects, (on) => ({ memberProjects: on })))),
     section('Limites', 'À 80 %, les administrateurs sont prévenus. À 100 %, l’assistant ou l’enregistrement s’arrête ; rien n’est supprimé.', form({ fields: [tokens, storage], action: 'Enregistrer les limites', run: async () => {
       const amount = wholeNumber(tokens.control.value), space = gibToBytes(storage.control.value);

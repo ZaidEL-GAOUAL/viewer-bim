@@ -14,14 +14,18 @@ type Line = { id: string | null; name: string; tokens: number; calls: number; st
 export async function usagePanel(screen: Screen, company: CompanyRef): Promise<HTMLElement[]> {
   const months = lastMonths(12);
   const box = h('div', { class: 'cp-stack' });
+  let asked = '';
   const show = async (month: string) => {
+    asked = month;
     let report: UsageReport;
     try {
       report = await api<UsageReport>('GET', `/companies/${seg(company.id)}/usage?month=${month}`);
     } catch (error) {
-      box.replaceChildren(notice({ tone: 'danger', text: messageOf(error), actions: [button('Réessayer', () => void show(month))] }));
+      if (asked === month) box.replaceChildren(notice({ tone: 'danger', text: messageOf(error), actions: [button('Réessayer', () => void show(month))] }));
       return;
     }
+    // Un autre mois a été choisi entre-temps : cette réponse arrive trop tard.
+    if (asked !== month) return;
     const now = month === months[0].value;
     const estimated = report.tokens.estimated > 0 ? ` Dont ${count(report.tokens.estimated)} estimés : le fournisseur n’a pas donné leur nombre.` : '';
     const refresh = () => void show(month);

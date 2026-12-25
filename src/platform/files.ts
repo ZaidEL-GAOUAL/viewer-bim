@@ -12,7 +12,8 @@ import { saveFile } from './transfer.ts';
 /** Ce que la visionneuse sait ouvrir. */
 export const MODEL_EXTENSIONS: readonly string[] = ['ifc', 'rvt', 'rfa', 'rte', 'rft', 'glb', 'usdz', 'usda', 'usdc', 'usd'];
 export const opensInViewer = (file: Pick<ProjectFile, 'extension'>): boolean => MODEL_EXTENSIONS.includes(file.extension);
-export const viewerHref = (versionId: string): string => `index.html?fichier=${versionId}`;
+/** L'adresse d'une maquette du projet : sa dernière version, ou `version`. Elle se partage : les droits sont revus à l'ouverture. */
+export const viewerHref = (fileId: string, version?: string): string => `index.html?fichier=${fileId}${version ? `&version=${version}` : ''}`;
 export const extensionOf = (name: string): string => (name.includes('.') ? name.split('.').pop()!.toLowerCase() : '');
 
 export async function filesPanel(screen: Screen, project: ProjectSummary): Promise<HTMLElement[]> {
@@ -25,7 +26,7 @@ export async function filesPanel(screen: Screen, project: ProjectSummary): Promi
   const list = table<ProjectFile>({
     label: 'Fichiers du projet', rows: null,
     columns: [
-      { label: 'Nom', cell: (file) => (opensInViewer(file) && !file.deletedAt ? link(file.name, viewerHref(file.latest.id)) : file.name) },
+      { label: 'Nom', cell: (file) => (opensInViewer(file) && !file.deletedAt ? link(file.name, viewerHref(file.id)) : file.name) },
       { label: 'Version', cell: (file) => h('span', {}, String(file.latest.number), file.latest.changes ? h('span', { class: 'cp-note', text: ' + modifications', title: `Modifications enregistrées le ${moment(file.latest.changes.updatedAt)} par ${file.latest.changes.updatedBy}` }) : null) },
       { label: 'Taille', align: 'end', cell: (file) => bytes(file.latest.size) },
       { label: 'Enregistré', cell: (file) => moment(file.latest.createdAt) },
@@ -35,7 +36,7 @@ export async function filesPanel(screen: Screen, project: ProjectSummary): Promi
       ...(editor ? [{ label: 'Restaurer', run: () => act(() => api('POST', `/files/${seg(file.id)}/restore`, {}), `« ${file.name} » est restauré.`) }] : []),
       ...(canManage(project) ? [{ label: 'Supprimer définitivement…', danger: true, run: () => void forever(file) }] : []),
     ] : [
-      ...(opensInViewer(file) ? [{ label: 'Ouvrir la maquette', href: viewerHref(file.latest.id) }] : []),
+      ...(opensInViewer(file) ? [{ label: 'Ouvrir la maquette', href: viewerHref(file.id) }] : []),
       { label: 'Télécharger', run: () => void download(file.latest.id, screen) },
       { label: 'Versions…', run: () => void versions(file, screen) },
       ...(editor ? [{ label: 'Renommer…', run: () => rename(file) }, { label: 'Mettre à la corbeille', run: () => act(() => api('DELETE', `/files/${seg(file.id)}`), `« ${file.name} » est à la corbeille, pour 30 jours.`) }] : []),
@@ -150,7 +151,7 @@ async function versions(file: ProjectFile, screen: Screen): Promise<void> {
           { label: 'Modifications', cell: (version) => (version.changes ? `${moment(version.changes.updatedAt)}, ${version.changes.updatedBy}` : '—') },
         ],
         actions: (version) => [
-          ...(opensInViewer(file) ? [{ label: 'Ouvrir cette version', href: viewerHref(version.id) }] : []),
+          ...(opensInViewer(file) ? [{ label: 'Ouvrir cette version', href: viewerHref(file.id, version.id) }] : []),
           { label: 'Télécharger', run: () => void download(version.id, screen) },
           ...(version.changes ? [{ label: 'Télécharger les modifications', run: () => void download(version.id, screen, '/changes') }] : []),
         ],
