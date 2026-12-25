@@ -6,7 +6,7 @@ import { addObservations, locate, observationFromFailures } from '../data/observ
 import { runSliced } from '../engine/sliced.ts';
 import type { App } from './App.ts';
 import { button, clear, download, h } from './dom.ts';
-import { elementRef, elementsPoint } from './elementRefs.ts';
+import { elementRef, elementsPoint, openFiles } from './elementRefs.ts';
 import { authorName } from './ObservationsPanel.ts';
 
 /** Lignes montrées par règle ; le CSV les contient toutes. */
@@ -97,14 +97,16 @@ export class RequirementsPanel {
     const status = h('p', { class: 'hint', text: 'Vérification…' });
     this.results.append(status);
     // Par tranches : un grand modèle et beaucoup de règles ne figent pas l'onglet.
-    const failures = await runSliced(checkRequirementsJob(app.store, this.rules, { keys: model.keys, label: (i) => app.elementLabel(i) }, elements),
+    const undecided = new Map<string, number>();
+    const failures = await runSliced(checkRequirementsJob(app.store, this.rules, { keys: model.keys, label: (i) => app.elementLabel(i) }, elements, undefined, undecided),
       (progress) => (status.textContent = `Vérification… ${Math.round(progress * 100)} %`));
     if (run !== this.run || model !== app.model || revision !== app.revision) return;
     status.remove();
     this.revision = revision;
     this.failures = failures;
+    unsupported.push(...[...undecided].map(([text, count]) => `${text} (${plural(count, 'élément')})`));
     const failing = new Set(this.failures.map((failure) => failure.element));
-    this.results.append(h('p', { class: 'dimensions-title', text: this.failures.length === 0 ? 'Tout est conforme.' : `${plural(this.failures.length, 'manquement')} sur ${plural(failing.size, 'élément')}` }));
+    this.results.append(h('p', { class: 'dimensions-title', text: this.failures.length === 0 ? (undecided.size > 0 ? 'Tout ce qui a pu être vérifié est conforme.' : 'Tout est conforme.') : `${plural(this.failures.length, 'manquement')} sur ${plural(failing.size, 'élément')}` }));
     if (unsupported.length > 0) {
       this.results.append(h('details', { class: 'hint' }, h('summary', { text: `${plural(unsupported.length, 'point')} de l’IDS non vérifié${unsupported.length > 1 ? 's' : ''}` }),
         h('ul', {}, ...unsupported.map((text) => h('li', { text })))));
@@ -131,7 +133,7 @@ export class RequirementsPanel {
     });
     if (this.failures.length > 0) {
       this.results.append(h('div', { class: 'dimensions-actions' },
-        button(`Créer des observations (${integer.format(failing.size)})`, () => this.observations(), { title: 'Une observation par élément en défaut, avec la liste de ce qui manque (suivi de chantier)' }),
+        button(`Créer des observations (${integer.format(failing.size)})`, () => this.observations(), { title: 'Une observation par élément en défaut, avec la liste de ce qui manque (suivi de chantier)', attrs: { 'data-module': 'chantier' } }),
         button('Exporter en CSV', () => {
           const csv = failuresCsv(this.failures, this.rules, model.keys, (i) => app.elementLabel(i));
           download(new Blob(['﻿', csv], { type: 'text/csv' }), 'proprietes-requises.csv');
@@ -151,7 +153,9 @@ export class RequirementsPanel {
     if (byElement.size > 200 && !window.confirm(`Créer ${integer.format(byElement.size)} observations ?`)) return;
     const author = authorName() || 'Viewer BIM', now = new Date();
     const { lists, settings } = app.observations;
+    const files = openFiles(app);
     const list = [...byElement].map(([element, lines]) => ({
+      files,
       ...observationFromFailures(elementRef(app, element), app.elementLabel(element) || app.model!.keys[element], lines, elementsPoint(app, [element]), author, now, lists),
       location: locate(app.store.propsOf(element), settings),
     }));
@@ -165,7 +169,7 @@ export class RequirementsPanel {
     const { app } = this;
     const byProperty = new Map<string, number[]>();
     for (const failure of failures) {
-      if (failure.cardinality !== 'required' || failure.property.startsWith('#') || !app.store.isEditable(failure.property)) continue;
+      if (failure.cardinality !== 'required' || failure.several || failure.property.startsWith('#') || !app.store.isEditable(failure.property)) continue;
       const list = byProperty.get(failure.property);
       if (list) list.push(failure.element);
       else byProperty.set(failure.property, [failure.element]);

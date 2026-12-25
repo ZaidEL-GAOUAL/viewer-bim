@@ -1,3 +1,4 @@
+import { emptyState } from './kit.ts';
 import { buildTree, groupingProperties, suggestGrouping, type TreeGroup } from '../data/grouping.ts';
 import type { App } from './App.ts';
 import { button, clear, h } from './dom.ts';
@@ -151,7 +152,7 @@ export class TreePanel {
     clear(this.list);
     this.root = null;
     if (!model) {
-      this.list.append(h('p', { class: 'hint', text: 'Aucun modèle chargé.' }));
+      this.list.append(emptyState({ icon: 'tree', title: 'Aucune maquette ouverte', text: 'Ses éléments apparaîtront ici, rangés par niveau et par type.' }));
       return;
     }
 

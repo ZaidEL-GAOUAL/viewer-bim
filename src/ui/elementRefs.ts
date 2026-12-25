@@ -2,11 +2,11 @@
 // fichier, et le retrouver ensuite, même quand plusieurs maquettes sont ouvertes (voir data/federation.ts).
 
 import { Box3, Vector3 } from 'three';
-import type { BcfCamera } from '../data/bcf.ts';
+import type { BcfCamera, BcfFile } from '../data/bcf.ts';
 import type { ElementRef } from '../data/clashes.ts';
 import { sourceIndexOf, sourceKey } from '../data/federation.ts';
 import { toModelPoint, toViewerPoint, yUpToZUp, zUpToYUp, type Vec3 } from '../data/modelFrame.ts';
-import { aimAt, baseKey, type BcfExportContext, type ElementIdentity } from '../data/observations.ts';
+import { aimAt, baseKey, isoDate, type BcfExportContext, type ElementIdentity } from '../data/observations.ts';
 import { fileKind } from '../engine/fileKinds.ts';
 import type { App } from './App.ts';
 
@@ -14,6 +14,15 @@ export function elementRef(app: App, element: number): ElementRef {
   const model = app.model!;
   const source = model.sources[sourceIndexOf(model, element)];
   return { key: sourceKey(model.keys[element], source), model: source?.name ?? app.sourceName };
+}
+
+/** Les maquettes ouvertes, avec la date de leur fichier : ce sur quoi une observation créée maintenant a été vue. */
+export function openFiles(app: App): BcfFile[] {
+  const names = app.model?.sources.length ? app.model.sources.filter((source) => source.role === 'model').map((source) => source.name) : [app.sourceName];
+  return names.filter(Boolean).map((filename) => {
+    const facts = app.fileFacts.get(filename);
+    return { filename, ...(facts?.modified ? { date: isoDate(new Date(facts.modified)) } : {}), ...(facts?.reference ? { reference: facts.reference } : {}) };
+  });
 }
 
 /**

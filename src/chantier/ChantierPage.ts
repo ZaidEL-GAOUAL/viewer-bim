@@ -3,12 +3,16 @@
 // membres, compte. Tout se lit et s'écrit dans le magasin de l'appareil (store.ts) ; la ligne d'état dit ce qui n'est pas encore
 // envoyé. Navigation par l'adresse (#/p/<projet>/o/<observation>…) : le bouton « retour » du téléphone marche.
 
-import { pageTabs } from '../ui/Shell.ts';
+import { pageHeader, type PageHeader } from '../ui/header.ts';
+import { hasPlatform } from '../platform/api.ts';
+import { icon } from '../ui/icons.ts';
+import { avatar, emptyState, tabs } from '../ui/kit.ts';
 import { writeBcf } from '../data/bcf.ts';
 import {
-  addComment, allowedStatuses, changeStatus, extensionsOf, filterObservations, frenchDate, isOverdue, newObservation, nextNumber, statusColor, toBcfTopic, touched,
+  addComment, allowedStatuses, changeStatus, extensionsOf, filterObservations, frenchDate, isOverdue, newObservation, nextNumber, seenOn, statusColor, toBcfTopic, touched,
   type Observation, type ObservationBook, type ObservationLists,
 } from '../data/observations.ts';
+import { sortedStoreys } from '../data/storeys.ts';
 import { integer, oneDecimal, plural } from '../data/text.ts';
 import { button, download, h } from '../ui/dom.ts';
 import { reducePhoto } from '../ui/photo.ts';
@@ -62,7 +66,9 @@ export class ChantierPage {
   private readonly options: PageOptions;
   private readonly main = h('main', { class: 'ch-main' });
   private readonly status = h('div', { class: 'ch-status', attrs: { role: 'status' } });
-  private readonly account = h('a', { class: 'ch-avatar', attrs: { href: '#/compte', title: 'Compte' } });
+  /** Avec un serveur, le compte est celui de toute l'application : sa case est posée par platform/header.ts. */
+  readonly header: PageHeader;
+  private readonly account = h('a', { class: 'avatar', attrs: { href: '#/compte' } });
   private readonly toastEl = h('div', { class: 'toast ch-toast', attrs: { role: 'status', hidden: '' } });
   private urls: string[] = [];
   private filters = noFilters();
@@ -74,9 +80,10 @@ export class ChantierPage {
     this.store = store;
     this.options = options;
     root.className = 'ch-app';
+    this.header = pageHeader({ current: 'chantier', home: '#/', account: hasPlatform() ? null : this.account });
     root.append(
-      h('header', { class: 'ch-bar' }, link('Viewer BIM', '#/', 'ch-brand'), pageTabs('chantier'), h('span', { class: 'ch-spacer' }), this.account),
-      this.status, this.main, this.toastEl,
+      this.header,
+      h('div', { class: 'ch-column' }, this.status, this.main), this.toastEl,
     );
     window.addEventListener('hashchange', () => void this.render());
     store.onChange(() => {
@@ -93,7 +100,7 @@ export class ChantierPage {
 
   // ------------------------------------------------------------------ outils
 
-  private toast(text: string, error = false): void {
+  toast(text: string, error = false): void {
     this.toastEl.textContent = text;
     this.toastEl.classList.toggle('error', error);
     this.toastEl.hidden = false;
@@ -143,7 +150,10 @@ export class ChantierPage {
     let text: string;
     let warning = false;
     if (!store.backend) text = 'Ce site n’est relié à aucun serveur : vos données restent sur cet appareil.';
-    else if (!store.account) {
+    else if (store.held) {
+      text = store.held;
+      warning = true;
+    } else if (!store.account) {
       text = 'Non synchronisé — connectez-vous pour retrouver ces données ailleurs.';
       warning = true;
     } else if (state.phase === 'syncing') text = 'Synchronisation…';
@@ -167,6 +177,7 @@ export class ChantierPage {
       warning = true;
     }
     if (store.backend && store.account && state.phase !== 'syncing') parts.push(button('Synchroniser', () => void store.sync()));
+    else if (store.held) parts.push(link('Cet appareil', '#/compte'));
     else if (store.backend && !store.account) parts.push(link('Se connecter', '#/compte'));
     const demo = this.options.demo;
     if (demo) {
@@ -181,8 +192,9 @@ export class ChantierPage {
     this.status.classList.toggle('warning', warning);
     this.status.replaceChildren(...parts);
     const profile = await store.profile();
-    this.account.textContent = store.account ? initials(profile.name || store.account.email) : 'Compte';
+    this.account.replaceChildren(store.account ? initials(profile.name || store.account.email) : icon('user'));
     this.account.title = store.account ? `${profile.name || store.account.email} — compte` : 'Se connecter ou créer un compte';
+    this.account.setAttribute('aria-label', this.account.title);
   }
 
   // ------------------------------------------------------------------ navigation
@@ -198,7 +210,8 @@ export class ChantierPage {
       else if (a === 'mentions') nodes = this.legalScreen();
       else if (a === 'p' && b) {
         const project = await this.store.project(b);
-        if (!project) nodes = [h('p', { text: 'Projet introuvable sur cet appareil.' }), link('Retour aux projets', '#/')];
+        if (!project && this.store.state.phase === 'syncing') nodes = [h('p', { text: 'Recherche du projet…' })];
+        else if (!project) nodes = [h('p', { text: 'Projet introuvable sur cet appareil.' }), link('Retour aux projets', '#/')];
         else if (c === 'o' && d) nodes = await this.observationScreen(project, d);
         else if (c === 'plans' && d) nodes = await this.planScreen(project, d, e === 'placer' ? f : undefined);
         else if (c === 'plans') nodes = await this.plansScreen(project);
@@ -215,13 +228,15 @@ export class ChantierPage {
   }
 
   private tabs(project: ProjectRow, active: 'list' | 'plans' | 'members'): HTMLElement {
-    const tab = (text: string, href: string, on: boolean) => h('a', { text, class: on ? 'ch-tab active' : 'ch-tab', attrs: { href, ...(on ? { 'aria-current': 'page' } : {}) } });
     const base = `#/p/${project.id}`;
     return h('div', { class: 'ch-head' },
       link('‹ Projets', '#/', 'ch-back'),
       h('h1', { text: project.name }),
       project._lost ? h('p', { class: 'ch-note warning', text: 'Ce projet n’est plus accessible avec votre compte (vous en avez été retiré, ou il a été supprimé). Ce qui est sur cet appareil reste lisible.' }) : null,
-      h('nav', { class: 'ch-tabs' }, tab('Observations', base, active === 'list'), tab('Plans', `${base}/plans`, active === 'plans'), tab('Membres', `${base}/membres`, active === 'members')));
+      tabs({
+        label: 'Le projet', current: active,
+        tabs: [{ id: 'list', label: 'Observations', href: base }, { id: 'plans', label: 'Plans', href: `${base}/plans` }, { id: 'members', label: 'Membres', href: `${base}/membres` }],
+      }));
   }
 
   // ------------------------------------------------------------------ projets
@@ -246,7 +261,7 @@ export class ChantierPage {
     });
     return [
       h('h1', { text: 'Projets' }),
-      ...(rows.length > 0 ? rows : [h('p', { class: 'ch-hint', text: 'Aucun projet sur cet appareil. Créez-en un, ou connectez-vous pour retrouver les vôtres.' })]),
+      ...(rows.length > 0 ? rows : [emptyState({ icon: 'pin', title: 'Aucun projet sur cet appareil', text: 'Un projet réunit les observations, les photos et les plans d’un chantier. Créez le premier ci-dessous, ou connectez-vous pour retrouver les vôtres.' })]),
       h('h2', { text: 'Nouveau projet' }), create,
       store.backend && !store.account ? h('p', { class: 'ch-hint' }, 'Sans compte, vos projets restent sur cet appareil. ', link('Se connecter ou créer un compte', '#/compte'), ' pour les partager et les retrouver ailleurs.') : null,
       h('p', { class: 'ch-foot' }, link('Mentions et données personnelles', '#/mentions')),
@@ -284,7 +299,7 @@ export class ChantierPage {
     const companies = [...new Set([...lists.companies, ...members.map((member) => member.company).filter(Boolean)])].sort();
     const company = select(companies, f.company, 'Entreprise', 'Toutes les entreprises');
     const assignee = select([...new Set(book.topics.flatMap((topic) => (topic.assignedTo ? [topic.assignedTo] : [])))].sort(), f.assignee, 'Attribuée à', 'Attribuées à tous');
-    const level = select([...new Set(book.topics.flatMap((topic) => (topic.location.level ? [topic.location.level] : [])))].sort(), f.level, 'Niveau', 'Tous les niveaux');
+    const level = select(sortedStoreys(book.topics.flatMap((topic) => (topic.location.level ? [topic.location.level] : []))), f.level, 'Niveau', 'Tous les niveaux');
     const overdue = h('input', { attrs: { type: 'checkbox' } });
     overdue.checked = f.overdue;
     const text = input('search', 'Rechercher', f.text, { placeholder: 'Rechercher' });
@@ -451,6 +466,7 @@ export class ChantierPage {
     return [
       back,
       h('h1', { text: `Observation ${topic.number > 0 ? `N° ${topic.number}` : '(numéro à la synchronisation)'}` }),
+      topic.files?.length ? h('p', { class: 'ch-hint', text: `Vue sur ${seenOn(topic)}` }) : null,
       unsent ? h('p', { class: 'ch-note', text: store.account ? 'Des modifications de cette observation ne sont pas encore envoyées.' : 'Non synchronisée — connectez-vous pour la retrouver ailleurs.' }) : null,
       !team ? h('p', { class: 'ch-note', text: 'Invité : vous changez le statut, commentez et ajoutez des photos.' }) : null,
       field('Titre', title),
@@ -478,7 +494,7 @@ export class ChantierPage {
             await store.deleteObservation(project.id, guid, await this.author());
             location.hash = `#/p/${project.id}`;
           });
-        }, { class: 'ch-danger' }) : null),
+        }, { class: 'danger' }) : null),
     ];
   }
 
@@ -528,7 +544,7 @@ export class ChantierPage {
           }),
           button('Retirer', () => {
             if (window.confirm(`Retirer le plan « ${plan.name} » ? Les observations gardent leur repère, sans plan pour l’afficher.`)) void this.run(() => store.savePlan({ ...plan, deleted_at: new Date().toISOString() }, ['deleted_at']));
-          }, { class: 'ch-danger' })) : null);
+          }, { class: 'danger' })) : null);
     }));
     return [
       this.tabs(project, 'plans'),
@@ -574,8 +590,8 @@ export class ChantierPage {
       h('div', { class: 'ch-row ch-actions' },
         button('−', () => setZoom(this.zoom / 1.5), { title: 'Dézoomer', attrs: { 'aria-label': 'Dézoomer' } }),
         button('+', () => setZoom(this.zoom * 1.5), { title: 'Zoomer', attrs: { 'aria-label': 'Zoomer' } }),
-        placing ? link('Annuler', target ? `#/p/${project.id}/o/${target.guid}` : `#/p/${project.id}/plans/${plan.id}`, 'ch-button')
-          : role !== 'guest' ? link('Nouvelle observation sur ce plan', `#/p/${project.id}/plans/${plan.id}/placer/nouvelle`, 'ch-button primary') : null),
+        placing ? link('Annuler', target ? `#/p/${project.id}/o/${target.guid}` : `#/p/${project.id}/plans/${plan.id}`, 'button-link')
+          : role !== 'guest' ? link('Nouvelle observation sur ce plan', `#/p/${project.id}/plans/${plan.id}/placer/nouvelle`, 'button-link primary') : null),
       h('p', { class: placing ? 'ch-note' : 'ch-hint', text: hint }),
       h('div', { class: placing ? 'ch-plan placing' : 'ch-plan' }, board),
     ];
@@ -601,7 +617,7 @@ export class ChantierPage {
       memberRole.addEventListener('change', save);
       company.addEventListener('change', save);
       return h('div', { class: 'ch-card' }, h('strong', { text: member.email }), h('span', { class: 'ch-row' }, memberRole, company,
-        button('Retirer', () => { if (window.confirm(`Retirer ${member.email} du projet ?`)) void this.run(() => store.removeMember(member)); }, { class: 'ch-danger' })));
+        button('Retirer', () => { if (window.confirm(`Retirer ${member.email} du projet ?`)) void this.run(() => store.removeMember(member)); }, { class: 'danger' })));
     });
     const nodes: (Node | null)[] = [
       this.tabs(project, 'members'),
@@ -647,7 +663,7 @@ export class ChantierPage {
             await store.saveProject({ ...project, deleted_at: new Date().toISOString() }, ['deleted_at']);
             location.hash = '#/';
           });
-        }, { class: 'ch-danger' })),
+        }, { class: 'danger' })),
     );
     return nodes;
   }
@@ -670,17 +686,28 @@ export class ChantierPage {
     };
     if (!store.backend) return [h('h1', { text: 'Compte' }), h('p', { class: 'ch-note', text: 'Ce site n’est relié à aucun serveur : vos données restent sur cet appareil, sans compte.' }), profileForm(), legal];
 
+    if (hasPlatform()) {
+      return [
+        h('h1', { text: 'Cet appareil' }),
+        h('p', { class: 'ch-hint', text: store.held ? 'Pour envoyer ces modifications, déconnectez-vous puis connectez-vous avec cet autre compte. Pour travailler ici avec le vôtre, effacez les données de cet appareil : elles seront perdues.' : (store.account ? `Connecté avec ${store.account.email}. Vos observations sont gardées sur cet appareil et envoyées au serveur.` : 'Sans compte, vos observations restent sur cet appareil. Connecté, vous les retrouvez ailleurs et les partagez avec votre équipe.') }),
+        h('div', { class: 'ch-row' },
+          store.account || store.held ? h('a', { class: 'button-link', text: 'Mon compte', attrs: { href: 'compte.html#/compte' } }) : h('a', { class: 'button-link primary', text: 'Se connecter', attrs: { href: 'compte.html?retour=chantier.html#connexion' } }),
+          button('Effacer les données de cet appareil', () => void this.clearDevice())),
+        legal,
+      ];
+    }
+
     if (store.account) {
       return [
         h('h1', { text: 'Compte' }),
-        h('p', { class: 'ch-me' }, h('span', { class: 'ch-avatar big', text: initials(profile.name || store.account.email) }), h('span', { text: store.account.email })),
+        h('p', { class: 'ch-me' }, avatar({ name: profile.name || store.account.email, size: 'l' }), h('span', { text: store.account.email })),
         profileForm(),
         h('div', { class: 'ch-row' },
           button('Se déconnecter', () => void this.signOut()),
           button('Effacer les données de cet appareil', () => void this.clearDevice())),
         h('h2', { text: 'Supprimer mon compte' }),
         h('p', { class: 'ch-hint', text: 'Vos projets dont vous êtes le seul membre sont supprimés avec leurs photos et leurs plans ; dans les projets partagés, votre nom est retiré de vos observations et commentaires. C’est définitif.' }),
-        button('Supprimer mon compte et mes données', () => void this.deleteAccount(), { class: 'ch-danger' }),
+        button('Supprimer mon compte et mes données', () => void this.deleteAccount(), { class: 'danger' }),
         legal,
       ];
     }
@@ -722,7 +749,7 @@ export class ChantierPage {
     ];
   }
 
-  private async signOut(): Promise<void> {
+  async signOut(): Promise<void> {
     const { waiting } = await this.store.pending();
     if (waiting > 0 && !window.confirm(`${plural(waiting, 'modification n’est', 'modifications ne sont')} pas encore envoyée${waiting > 1 ? 's' : ''}. Elle${waiting > 1 ? 's restent' : ' reste'} sur cet appareil et partira${waiting > 1 ? 'ont' : ''} à votre prochaine connexion. Se déconnecter ?`)) return;
     await this.run(() => this.store.signOut(), 'Déconnecté. Vos données restent sur cet appareil.');

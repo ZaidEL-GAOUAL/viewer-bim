@@ -1,0 +1,13 @@
+# Avec une base PostgreSQL et un stockage S3 gérés ailleurs (offre d'un hébergeur) : les deux services locaux ne démarrent pas.
+# Dans .env :
+#   COMPOSE_FILE=compose.yaml:compose.externe.yaml     (sous Windows, « ; » à la place de « : »)
+#   DATABASE_URL, S3_ENDPOINT, S3_PUBLIC_URL, S3_BUCKET, S3_REGION, S3_ACCESS_KEY, S3_SECRET_KEY
+services:
+  api:
+    depends_on: !override
+      init:
+        condition: service_completed_successfully
+  db:
+    profiles: [local]
+  storage:
+    profiles: [local]

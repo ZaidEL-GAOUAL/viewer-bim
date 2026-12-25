@@ -1,0 +1,169 @@
+# Une seule adresse pour tout : / la page d'accueil, /app/ l'application, /api/ l'API, /<dossier S3>/ les fichiers (liens signés).
+{
+	admin off
+	persist_config off
+	# Une adresse IP dans DOMAIN : le navigateur ne dit pas alors quel site il demande.
+	default_sni {$SITE_ADDRESS}
+	# Le renvoi de http vers https est écrit plus bas : celui de Caddy ignore un port choisi (HTTPS_PORT) et votre propre certificat.
+	auto_https disable_redirects
+	servers {
+		# Un envoi de plusieurs gigaoctets ne doit pas être coupé ; une requête qui n'arrive jamais, si.
+		timeouts {
+			read_header 15s
+			idle 2m
+		}
+		# Derrière un autre serveur web (PROXY_AMONT), la vraie adresse du visiteur est celle qu'il transmet. X-Real-IP n'en porte qu'une :
+		# X-Forwarded-For est une liste, dont le visiteur peut écrire le début. Sans ce réglage, personne n'est cru : l'adresse par défaut
+		# est réservée aux exemples et n'existe sur aucun réseau.
+		trusted_proxies static {$PROXY_AMONT:192.0.2.1/32}
+		client_ip_headers X-Real-IP
+	}
+	log {
+		format filter {
+			wrap json
+			# Un lien signé donne accès à un fichier : sa signature n'entre pas dans le journal.
+			fields {
+				request>uri query {
+					delete X-Amz-Signature
+					delete X-Amz-Credential
+				}
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+}
+
+(https_auto) {
+	# Seulement avec un certificat public : sur un réseau de bureau, le même nom de machine sert souvent d'autres programmes en http.
+	header Strict-Transport-Security "max-age=31536000"
+}
+(https_interne) {
+	tls internal
+}
+(https_fichier) {
+	tls /certificats/certificat.pem /certificats/cle.pem
+}
+
+(entetes) {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(self), geolocation=(self), microphone=(), payment=(), usb=()"
+		X-Frame-Options SAMEORIGIN
+		-Server
+	}
+}
+
+(routes) {
+	import entetes
+
+	# INDEXATION=non : toutes les pages demandent à ne pas être référencées. robots.txt ne les interdit pas : un moteur qui n'a pas le
+	# droit de les lire ne verrait jamais cette demande.
+	@discret expression `"{$INDEXATION}" == "non"`
+	header @discret X-Robots-Tag noindex
+
+	handle /api/* {
+		request_body {
+			max_size 20MB
+		}
+		reverse_proxy api:3000 {
+			# L'adresse du visiteur vient de Caddy seul : ce que le client écrit dans cet en-tête est ignoré.
+			header_up X-Forwarded-For {client_ip}
+			transport http {
+				response_header_timeout 120s
+			}
+		}
+	}
+
+	# Les fichiers : seulement lire ou déposer, et seulement avec une adresse signée par l'API. Jamais affichés comme une page.
+	@fichiers {
+		path /{$S3_BUCKET}/*
+		method GET HEAD PUT
+		query X-Amz-Signature=*
+	}
+	handle @fichiers {
+		header Content-Security-Policy "sandbox; default-src 'none'"
+		header Cache-Control "private, no-store"
+		reverse_proxy {$S3_UPSTREAM} {
+			# L'adresse signée contient le nom du site : le stockage doit recevoir le même.
+			header_up Host {hostport}
+			# Non signés : ils feraient copier un autre fichier du stockage au lieu de déposer le sien.
+			header_up -X-Amz-Copy-Source*
+			flush_interval -1
+		}
+	}
+	handle /{$S3_BUCKET}/* {
+		respond "Accès refusé" 403
+	}
+
+	redir /app /app/ 308
+	handle_path /app/* {
+		root * /site/app
+		encode zstd gzip
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' blob: https://cdn.jsdelivr.net/pyodide/; worker-src 'self' blob:; connect-src 'self' https: data: blob:; img-src 'self' https: data: blob:; media-src 'self' blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+		header X-Robots-Tag noindex
+		@nommes {
+			path /assets/*
+			file
+		}
+		header @nommes Cache-Control "public, max-age=31536000, immutable"
+		@pages not path /assets/*
+		header @pages Cache-Control "no-cache"
+		file_server {
+			precompressed zstd gzip
+		}
+	}
+
+	handle {
+		root * /site/accueil
+		encode zstd gzip
+		header Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		header Cache-Control "public, max-age=300"
+		templates {
+			mime text/html text/plain text/xml application/xml
+		}
+		try_files {path} {path}.html {path}/index.html
+		file_server
+	}
+
+	handle_errors {
+		@api path /api/*
+		handle @api {
+			header Content-Type "application/json; charset=utf-8"
+			respond `{"error":"Le serveur ne répond pas. Réessayez dans un instant.","code":"unavailable"}` {err.status_code}
+		}
+		handle {
+			root * /site/accueil
+			rewrite * /erreur.html
+			templates
+			file_server
+		}
+	}
+}
+
+# Contrôle de santé du conteneur, jamais publié.
+http://127.0.0.1:2020 {
+	respond /sante "ok" 200
+}
+
+# Sans nom de domaine : cet ordinateur seulement. Ailleurs, un mot de passe voyagerait en clair et le navigateur bloquerait
+# une partie de l'application : on explique plutôt quoi régler.
+http://localhost, http://127.0.0.1 {
+	import routes
+}
+# Avec un nom de domaine (DOMAIN) : le même site en HTTPS.
+{$SITE_ADDRESS} {
+	import https_{$HTTPS}
+	import routes
+}
+http:// {
+	import entetes
+	@site host {$SITE_ADDRESS}
+	redir @site {$SITE_URL}{uri} 308
+	header Content-Type "text/plain; charset=utf-8"
+	@ailleurs expression `"{$DOMAIN}" != ""`
+	respond @ailleurs "Viewer BIM s'ouvre à l'adresse {$SITE_URL}" 421
+	respond "Viewer BIM fonctionne, mais ce serveur n'a pas encore d'adresse. Mettez DOMAIN=votre-domaine.fr dans le fichier .env, puis relancez « docker compose up -d ». Voir docs/installation.md." 421
+}

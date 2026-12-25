@@ -382,7 +382,8 @@ export class FilterPanel {
         class: 'value-label',
         title: 'Sélectionner ces éléments',
       });
-      this.values.append(h('div', { class: 'value-row' }, checkbox, name, h('span', { class: 'count', text: integer.format(elements.length) })));
+      // L'étiquette donne à la case toute la hauteur de la ligne, au doigt.
+      this.values.append(h('div', { class: 'value-row' }, h('label', { class: 'value-check' }, checkbox), name, h('span', { class: 'count', text: integer.format(elements.length) })));
       this.rows.push({ elements, checkbox });
     }
 

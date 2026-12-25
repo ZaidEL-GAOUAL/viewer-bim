@@ -1,0 +1,144 @@
+/* Les jetons du design : couleurs, tailles de texte, espacements, rayons, hauteurs. Une seule source pour le viewer, l'étude de
+   site, le chantier, les écrans de compte et la page d'accueil. Rien d'autre que des variables ici : cette feuille se charge seule.
+   Direction : docs/superpowers/plans/2026-11-15-corrections/18-design.md. Le vocabulaire vient du plan de construction (papier,
+   calque, trait, encre) ; un seul accent, le bleu de traçage ; l'orange « signal » ne sert qu'à ce qui demande attention.
+   La galerie composants.html (en développement) montre tout cela en clair et en sombre. */
+
+:root {
+  /* Surfaces, de la page au panneau. */
+  --bg: #f4f5f3;
+  --panel: #ffffff;
+  --panel-alt: #f6f7f6;
+  --viewport: #e8ebed;
+  /* Traits : `--border` sépare des zones (discret) ; `--control-border` dessine ce qui se remplit ou se clique, 3:1 au moins
+     sur toutes les surfaces (WCAG 1.4.11). */
+  --border: #d6dadd;
+  --control-border: #7a8591;
+  /* Encres : 4,5:1 au moins sur toutes les surfaces. */
+  --text: #17212b;
+  --muted: #5e6b78;
+  --accent: #2647c8;
+  --accent-soft: #e6ebfb;
+  --accent-text: #ffffff;
+  --signal: #b93d0b;
+  --signal-soft: #fdeee4;
+  --danger: #b3261e;
+  --danger-soft: #fbe9e7;
+  --success: #1d7044;
+  --success-soft: #e3f3ea;
+  /* La face coupée d'une maquette (lue par la vue 3D). */
+  --cap: #39424f;
+  --shadow: 0 8px 28px rgb(23 33 43 / 0.14);
+  --scrim: rgb(23 33 43 / 0.45);
+
+  --font: 'Barlow', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Données denses (tableaux, arbre, cartouche) : la coupe étroite. */
+  --font-data: 'Barlow Semi Condensed', 'Barlow', ui-sans-serif, system-ui, sans-serif;
+
+  /* Six tailles de texte. m est celle du corps ; xl et xxl sont des titres. */
+  --size-xs: 11px;
+  --size-s: 12px;
+  --size-m: 13px;
+  --size-l: 15px;
+  --size-xl: 18px;
+  --size-xxl: 24px;
+  /* La taille d'un champ : sur un téléphone, 16 px, sinon iOS agrandit la page à la saisie. */
+  --size-field: var(--size-m);
+
+  /* Espacements : une grille de 4 px, et sa demie pour ce qui se touche. */
+  --space-half: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Trois rayons (petit repère, contrôle, carte), et le rond des pastilles. */
+  --radius-s: 3px;
+  --radius: 5px;
+  --radius-l: 8px;
+  --round: 999px;
+
+  /* Trois hauteurs de contrôle, et celle d'une ligne de liste. */
+  --control-s: 24px;
+  --control: 28px;
+  --control-l: 36px;
+  --row: 26px;
+  /* La place des repères répétés à chaque ligne (déplier, œil, croix). */
+  --mark: 20px;
+
+  --header: 46px;
+  --rail: 68px;
+
+  color-scheme: light;
+}
+
+/* Au doigt : chaque cible fait 44 px, et le texte se lit à bout de bras. */
+@media (pointer: coarse) {
+  :root {
+    --size-xs: 12px;
+    --size-s: 13px;
+    --size-m: 14px;
+    --size-l: 16px;
+    --size-xl: 19px;
+    --size-field: var(--size-l);
+    --control-s: 44px;
+    --control: 44px;
+    --control-l: 48px;
+    --row: 44px;
+    --mark: 44px;
+    --header: 52px;
+  }
+}
+
+/* Sombre : celui du système, ou forcé par le bouton de thème (data-theme). Les deux listes sont les mêmes. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #141a21;
+    --panel: #1b232c;
+    --panel-alt: #212a34;
+    --viewport: #222a33;
+    --border: #2f3b48;
+    --control-border: #71808e;
+    --text: #e6eaee;
+    --muted: #93a0ad;
+    --accent: #86a4ff;
+    --accent-soft: #23305a;
+    --accent-text: #0e1626;
+    --signal: #ff8a4c;
+    --signal-soft: #3a2415;
+    --danger: #ff8a80;
+    --danger-soft: #3d1f1f;
+    --success: #5ccb92;
+    --success-soft: #17342a;
+    --cap: #aab4c0;
+    --shadow: 0 8px 28px rgb(0 0 0 / 0.5);
+    --scrim: rgb(0 0 0 / 0.6);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #141a21;
+  --panel: #1b232c;
+  --panel-alt: #212a34;
+  --viewport: #222a33;
+  --border: #2f3b48;
+  --control-border: #71808e;
+  --text: #e6eaee;
+  --muted: #93a0ad;
+  --accent: #86a4ff;
+  --accent-soft: #23305a;
+  --accent-text: #0e1626;
+  --signal: #ff8a4c;
+  --signal-soft: #3a2415;
+  --danger: #ff8a80;
+  --danger-soft: #3d1f1f;
+  --success: #5ccb92;
+  --success-soft: #17342a;
+  --cap: #aab4c0;
+  --shadow: 0 8px 28px rgb(0 0 0 / 0.5);
+  --scrim: rgb(0 0 0 / 0.6);
+  color-scheme: dark;
+}

@@ -10,7 +10,7 @@ import { boxAround } from '../engine/Sections.ts';
 import { runSliced } from '../engine/sliced.ts';
 import type { App } from './App.ts';
 import { button, clear, download, h } from './dom.ts';
-import { aimedCamera, bcfContext, elementRef, refResolver } from './elementRefs.ts';
+import { aimedCamera, bcfContext, elementRef, openFiles, refResolver } from './elementRefs.ts';
 import { snapshotFrom } from './observationSnapshot.ts';
 import { authorName } from './ObservationsPanel.ts';
 
@@ -185,7 +185,8 @@ export class ClashPanel {
     const author = authorName() || 'Viewer BIM', now = new Date();
     if (kind === 'observations') {
       const records = app.clashes.records.filter((record) => record.status === 'new' || record.status === 'active');
-      const { book, added } = addObservations(app.observations, records.map((record) => observationFromClash(record, label, author, now, app.observations.lists)));
+      const files = openFiles(app);
+      const { book, added } = addObservations(app.observations, records.map((record) => ({ ...observationFromClash(record, label, author, now, app.observations.lists), files })));
       app.setObservations(book);
       app.toast(added > 0 ? `${plural(added, 'observation créée', 'observations créées')} : groupe « Chantier », outil « Observations ».` : 'Ces conflits ont déjà leurs observations.');
       return;
@@ -346,7 +347,7 @@ export class ClashPanel {
     const counts = CLASH_STATUSES.map((status) => [status, records.filter((record) => record.status === status).length] as const).filter(([, n]) => n > 0);
     this.results.append(h('p', { class: 'dimensions-title', text: counts.map(([status, n]) => `${STATUS_LABELS[status]} : ${integer.format(n)}`).join(' · ') }),
       h('div', { class: 'tool-row' },
-        button('Créer des observations', () => this.bridge('observations'), { title: 'Une observation par conflit nouveau ou actif, avec ses deux éléments et une vue qui le regarde (suivi de chantier)' }),
+        button('Créer des observations', () => this.bridge('observations'), { title: 'Une observation par conflit nouveau ou actif, avec ses deux éléments et une vue qui le regarde (suivi de chantier)', attrs: { 'data-module': 'chantier' } }),
         button('Exporter en BCF', () => this.bridge('bcf'), { title: 'Tous les conflits en BCF 3.0, pour les autres outils de coordination' })));
     if (elsewhere > 0) this.results.append(h('p', { class: 'hint', text: `${plural(elsewhere, 'conflit enregistré')} entre des maquettes qui ne sont pas toutes ouvertes : gardé${elsewhere > 1 ? 's' : ''} tel${elsewhere > 1 ? 's' : ''} quel${elsewhere > 1 ? 's' : ''}.` }));
     const order = (p: { record: ClashRecord }, q: { record: ClashRecord }) => (this.deepestFirst ? q.record.depth - p.record.depth : p.record.depth - q.record.depth);

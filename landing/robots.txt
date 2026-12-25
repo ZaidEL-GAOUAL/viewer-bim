@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /api/
+{{if ne (env "INDEXATION") "non"}}
+Sitemap: {{env "SITE_URL"}}/sitemap.xml
+{{end}}

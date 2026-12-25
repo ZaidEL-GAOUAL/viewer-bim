@@ -1,0 +1,116 @@
+# Le serveur tel qu'on l'installe : les essais de l'API, puis « docker compose up » pour de vrai, une sauvegarde, tout effacer et
+# restaurer. Ne publie rien et n'a besoin d'aucun secret.
+name: Installation avec Docker
+
+on:
+  push:
+    paths: ['server/**', 'deploy/**', 'compose*.yaml', '.env.example', '.dockerignore', 'landing/**', 'src/**', 'worker/src/**', 'supabase/migrations/**', 'package*.json', 'vite.config.ts', '.github/workflows/installation.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: Essais de l'API
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      base:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: essai
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --prefix server
+      - run: npm run typecheck --prefix server
+      # La sauvegarde demande les outils de la même version que la base.
+      - run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-18
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      - name: Stockage d'essai, avec les réglages de compose.yaml
+        run: |
+          mkdir secrets
+          docker run --rm --network none -e S3_BUCKET=viewer-bim -v "$PWD/secrets:/secrets" -v "$PWD/deploy/init.sh:/init.sh:ro" --tmpfs /sauvegardes --entrypoint /bin/sh postgres:18-alpine /init.sh
+          image=$(docker compose config --format json | jq -r .services.storage.image)
+          docker run -d --name stockage -p 8333:8333 -v "$PWD/secrets:/secrets:ro" "$image" mini -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -s3.config=/secrets/stockage.json -bucket=viewer-bim -admin.ui=false -webdav=false -s3.autoCreateBucket=false
+          timeout 60 sh -c 'until curl -s -o /dev/null http://127.0.0.1:8333/; do sleep 1; done'
+          sleep 3
+      - run: npm test --prefix server
+        env:
+          TEST_DATABASE_URL: postgres://postgres:essai@127.0.0.1:5432/postgres
+          TEST_S3_ENDPOINT: http://127.0.0.1:8333
+          TEST_S3_SECRETS: ${{ github.workspace }}/secrets
+
+  compose:
+    name: docker compose up, sauvegarde, restauration
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ATTENDRE: timeout 180 sh -c 'until curl -sf http://localhost/api/health; do sleep 2; done'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: docker compose build
+      - name: Première installation, puis un dépôt et une relecture
+        run: |
+          docker compose up -d
+          eval "$ATTENDRE"
+          JETON=$(docker compose logs --no-log-prefix api | grep -oE 'installation=[A-Za-z0-9_-]+' | tail -1 | cut -d= -f2)
+          export JETON
+          node server/tests/installation.ts remplir
+      - name: Redémarrer garde tout
+        run: |
+          docker compose down
+          docker compose up -d
+          eval "$ATTENDRE"
+          node server/tests/installation.ts relire
+      - name: Sauvegarder, tout effacer, restaurer
+        run: |
+          docker compose run --rm api sauvegarde
+          docker compose down -v
+          docker compose up -d
+          eval "$ATTENDRE"
+          docker compose run --rm api restaurer "$(sudo ls sauvegardes)"
+          node server/tests/installation.ts relire
+          docker compose down -v
+      - name: Avec une base et un stockage gérés ailleurs
+        run: |
+          mkdir -p dehors
+          docker run --rm --network none -e S3_BUCKET=ailleurs -v "$PWD/dehors:/secrets" -v "$PWD/deploy/init.sh:/init.sh:ro" --tmpfs /sauvegardes --entrypoint /bin/sh postgres:18-alpine /init.sh
+          docker run -d --name base-dehors -p 5433:5432 -e POSTGRES_PASSWORD=essai postgres:18-alpine
+          image=$(docker compose config --format json | jq -r .services.storage.image)
+          docker run -d --name stockage-dehors -p 9333:8333 -v "$PWD/dehors:/secrets:ro" "$image" mini -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -s3.config=/secrets/stockage.json -bucket=ailleurs -admin.ui=false -webdav=false -s3.autoCreateBucket=false
+          timeout 60 sh -c 'until docker exec base-dehors pg_isready -q -h 127.0.0.1 -U postgres && curl -s -o /dev/null http://127.0.0.1:9333/; do sleep 1; done'
+          cat > .env <<FIN
+          COMPOSE_FILE=compose.yaml:compose.externe.yaml
+          DATABASE_URL=postgres://postgres:essai@host.docker.internal:5433/postgres
+          S3_ENDPOINT=http://host.docker.internal:9333
+          S3_PUBLIC_URL=http://localhost:9333
+          S3_BUCKET=ailleurs
+          S3_ACCESS_KEY=$(sudo cat dehors/stockage_cle)
+          S3_SECRET_KEY=$(sudo cat dehors/stockage_secret)
+          FIN
+          docker compose up -d
+          eval "$ATTENDRE"
+          test "$(docker compose ps --services | sort | xargs)" = 'api web'
+          JETON=$(docker compose logs --no-log-prefix api | grep -oE 'installation=[A-Za-z0-9_-]+' | tail -1 | cut -d= -f2)
+          export JETON
+          STOCKAGE=http://localhost:9333 node server/tests/installation.ts remplir
+      - name: Journaux
+        if: failure()
+        run: docker compose ps -a; docker compose logs --tail 80 | sed -E 's/(installation|invitation)=[A-Za-z0-9_-]+/\1=…/g'

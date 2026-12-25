@@ -22,6 +22,9 @@ JSON. Le format attendu est décrit dans [docs/contrat-metadonnees.md](docs/cont
 
 Tout se passe dans le navigateur : les fichiers ouverts ne sont envoyés à aucun serveur.
 
+L'application s'installe aussi sur un serveur, avec des comptes, des entreprises, des projets et des fichiers partagés :
+voir [Installer sur un serveur](#installer-sur-un-serveur). Un fichier y part seulement quand on choisit de l'enregistrer dans un projet.
+
 ## Démarrer
 
 ```bash
@@ -229,6 +232,38 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
   chaque élément ; « Copier le tableau » les copie pour un tableur. Les valeurs sont marquées
   « approx. » quand un maillage n'est pas une enveloppe fermée.
 
+- **Quantités vers Excel** : dans « Quantités manquantes », « Exporter vers Excel » écrit un `.xlsx` avec le détail par
+  élément et les totaux par niveau, catégorie et type (vrais nombres, filtres, unités dans les en-têtes).
+- **Contrôle avant livraison** (groupe « Contrôler ») : ouvrez le fichier Revit, choisissez l'IFC que vous allez envoyer, cliquez
+  « Contrôler ». Pour chaque valeur demandée et chaque élément, le résultat dit si elle est absente ou vide dans la maquette,
+  renseignée dans la maquette mais absente de l'IFC, différente, écrite sous un autre type de donnée que celui demandé, ou non
+  vérifiée (et pourquoi). Il signale aussi les identifiants en double, les éléments sans classe précise ou sans niveau, et les
+  écarts de niveaux, de position et de nord vrai.
+  - Les valeurs demandées viennent d'un fichier IDS 1.0, d'une liste modifiable dans la carte, ou de la liste de départ livrée,
+    à remplacer par le cahier des charges du projet.
+  - D'un IDS, sont vérifiés : les valeurs et les noms (classe, type prédéfini, attribut, jeu, propriété) donnés en clair ou par une
+    restriction (liste, motif, bornes, longueur) ; les exigences obligatoires, facultatives ou interdites ; le nombre d'éléments
+    demandé (`minOccurs`, `maxOccurs`). Les nombres sont comparés dans l'unité du système international, quelle que soit celle du
+    projet. Côté Revit, les mêmes règles s'appliquent au paramètre correspondant.
+  - Le type de donnée demandé (`dataType`) est vérifié dans l'IFC, à l'identique : une valeur écrite en IfcText quand la règle demande
+    IfcLabel est un défaut à part, « mauvais type de donnée », à régler dans l'export IFC et non dans la maquette. Cela vaut aussi
+    pour les listes, les plages, les tableaux (une de leurs deux colonnes suffit) et les quantités, dont la norme fixe le type. Si
+    l'IFC ne donne pas le type (un attribut, par exemple) ou si le type demandé n'existe pas, la valeur est « non vérifiée ».
+  - Une règle prévue pour une autre version d'IFC que celle du fichier (`ifcVersion`) n'est pas jugée : elle est nommée, avec les deux
+    versions. Si la version du fichier n'est pas reconnue, les règles sont appliquées et le résultat le dit.
+  - D'un IDS, ne sont pas vérifiés, et le résultat le dit : la facette `partOf`, les valeurs des plages et des
+    tableaux, une valeur dont l'unité n'est pas écrite, `totalDigits` et `fractionDigits`, les objets autres que les
+    ouvrages, les équipements et les locaux (niveaux, bâtiment, zones), et les motifs que le navigateur ne sait pas lire à coup sûr
+    (« ^ » et « $ » employés comme ancres, `\b`, références arrière, blocs Unicode non latins, motif ou texte de plus de 1 000
+    caractères). Une telle valeur est « non vérifiée », avec sa raison : ni conforme, ni manquante.
+  - « Propriétés requises » lit aussi les IDS, sur les propriétés affichées : elle ne vérifie ni le type de donnée, ni la version
+    d'IFC, ni le nombre d'éléments, et le liste sous son résultat.
+  - Une correspondance de nom inconnue entre Revit et l'IFC n'est jamais comptée comme une erreur : choisissez le paramètre une
+    fois, ou importez le fichier de correspondance de l'export IFC de Revit (`.txt`).
+  - Sorties : couleurs dans la vue, observations, rapport PDF daté (fichiers, empreintes SHA-256, version du viewer, vue
+    colorée) et fichier Excel, une ligne par constat.
+  - Sans fichier Revit, l'IFC est contrôlé seul. Il est lu sans sa géométrie et sans l'afficher, jusqu'à 1 Go (150 Mo en deux
+    secondes environ sur la machine d'essai). Rien n'est envoyé.
 - **Isoler** : n'affiche que la sélection ; un second clic sur le même bouton rétablit
   l'affichage d'avant. **Masquer** cache la sélection ; le même bouton devient « Démasquer » et
   la fait revenir, même après avoir désélectionné. **Tout afficher** réaffiche tous les éléments
@@ -246,6 +281,10 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
   Quick Look sur mobile nécessite alors un second clic. Le fichier reste local, sans envoi à un serveur.
 - **Panneaux repliables** : les boutons aux deux extrémités de la barre d'outils masquent ou
   affichent le panneau de gauche et celui de droite.
+- **Mon métier** : dans l'en-tête, on choisit son métier (architecte, conducteur de travaux,
+  économiste…) et la barre d'outils montre d'abord ce qui lui sert. Rien n'est retiré : le reste se
+  trouve dans « Plus d’outils », où une épingle garde un outil dans la barre. Le choix reste dans le
+  navigateur ; sans choix, tout est montré.
 - **Assistant sur les données** : recherches, comptages et calculs utilisent exclusivement les
   métadonnées ; aucune géométrie n’est envoyée au modèle d’IA (seul le navigateur lit la hauteur des
   objets, pour ordonner un planning) et l’assistant ne modifie aucun objet 3D. Il peut
@@ -309,6 +348,31 @@ Seul l'assistant a besoin d'un service : un worker Cloudflare (plan gratuit, san
 bancaire), déployé par le même workflow quand les secrets `CLOUDFLARE_API_TOKEN` et
 `CLOUDFLARE_ACCOUNT_ID` sont renseignés dans le dépôt. Mode d'emploi dans `worker/README.md`.
 
+## Installer sur un serveur
+
+```bash
+docker compose up -d
+```
+
+La page d'accueil, l'application, l'API, PostgreSQL et le stockage des fichiers démarrent ensemble ; ouvrez ensuite
+http://localhost. Le guide complet (nom de domaine, e-mails, assistant, sauvegardes, mise à jour) est dans
+[docs/installation.md](docs/installation.md).
+
+Ce que le serveur ajoute :
+
+- **Comptes, entreprises et équipes** : propriétaire, administrateur ou membre dans l'entreprise ; administrateur, éditeur ou
+  invité dans chaque projet. Une personne extérieure peut être invitée dans un seul projet.
+- **Fichiers de projet** : maquettes et documents, avec leurs versions et une corbeille de 30 jours. Les modifications faites dans
+  le viewer s'enregistrent à côté du fichier, jamais dedans ; si quelqu'un a enregistré entre-temps, l'application le dit avant
+  de remplacer.
+- **Outils au choix** : chaque personne choisit son métier, qui met ses outils devant ; l'entreprise peut fermer des outils, pour
+  tous ou pour un projet.
+- **Consommation** : jetons de l'assistant et espace de stockage, par personne, par projet et par entreprise, avec des limites.
+- **Activité** : qui a ouvert, enregistré ou partagé quoi, gardée 12 mois. Les outils utilisés dans le viewer ne sont pas enregistrés.
+
+Pour développer cette partie, lancez l'API (`cd server && npm ci && npm start`, réglages en tête de `server/src/config.ts`), puis
+l'application avec `VITE_PLATFORM=1 npm run dev`.
+
 ## Architecture
 
 ```
@@ -317,14 +381,23 @@ src/
   engine/    moteur 3D : chargement, fusion de la géométrie, rendu, picking, coupes, mesures
   geo/       carte : globe Cesium sous la maquette, géoréférencement, relief, bâtiments OSM
   ifc/       lancement du convertisseur IFC dans le navigateur (fil d'exécution séparé)
+             et lecture des données d'un IFC sans sa géométrie (`ifcData.ts`), pour le contrôle avant livraison
   revit/     lecture des .rvt dans le navigateur : worker, module WebAssembly livré dans pkg/, rapport
   usd/       lecture des fichiers USD (usda, usdz)
   assistant/ outils, message système et dialogue avec le worker de l'assistant
-  ui/        interface : barre d'outils et panneaux, en DOM natif
+  ui/        interface : barre d'outils et panneaux, en DOM natif ; composants communs (`kit.ts`),
+             en-tête des trois pages (`header.ts`), modules et métier (`modules.ts`)
+  platform/  comptes, entreprises, projets et fichiers, sur une installation avec serveur (`compte.html`) ; `contract.ts`
+             décrit l'API, `modules.ts` les outils, métiers et types d'entreprise
+  styles/    jetons (couleurs, tailles, espaces) et composants ; à employer plutôt que des valeurs en dur
 pipeline/    convertisseur IFC → GLB ou USD + JSON (Python, IfcOpenShell) et ses tests
 revit/       lecteur de fichiers Revit (Rust, rvt-rs) compilé en WebAssembly, ses tests et ses échantillons
 worker/      service de l'assistant (Cloudflare Workers) : relais vers le modèle de langage
+server/      API (Node, Hono, PostgreSQL) : comptes, droits, projets, fichiers, consommation ; ses migrations et ses tests
+deploy/      Caddy et préparation du premier démarrage, pour `compose.yaml`
+landing/     page d'accueil d'une installation (HTML et CSS, sans JavaScript)
 tests/       tests des modules de données et du moteur
+composants.html  tous les composants et leurs états, en développement seulement (jamais publiée)
 scripts/     outils du dépôt (sept fichiers) : génération du modèle et du planning de démonstration
              (`make-sample.mjs`, `make-demo-planning.mjs`), compilation du lecteur Revit
              (`build-revit.mjs`), ses échantillons et son catalogue (`fetch-revit-samples.mjs`,
@@ -461,8 +534,8 @@ seulement). La mesure sur l'IFC de 21 Mo à 4 workers reste à refaire.
   Sketchfab, s'affiche, se coupe et se mesure, mais ses morceaux ne correspondent à aucun objet réel.
 
 - Les mesures supposent des modèles en mètres, comme l'impose glTF.
-- Taille des fichiers : un IFC est refusé au-delà de 100 Mo (conversion dans le navigateur), un
-  glTF, un GLB ou un USD au-delà de 1 500 Mo ; un fichier Revit n'a pas de limite de taille (le
+- Taille des fichiers : un IFC est refusé au-delà de 100 Mo (conversion dans le navigateur ; le contrôle avant livraison, qui
+  ne l'affiche pas, lit jusqu'à 1 Go), un glTF, un GLB ou un USD au-delà de 1 500 Mo ; un fichier Revit n'a pas de limite de taille (le
   budget de triangles borne le modèle ; seule la reconstruction par l'export IFC est refusée
   au-delà de 150 Mo).
 - Fichiers Revit : refus avant Revit 2012, formes approchées

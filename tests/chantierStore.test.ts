@@ -323,3 +323,102 @@ test('un appareil partagé : le nom et l’entreprise du compte précédent ne p
   assert.deepEqual(await store.profile(), { name: 'Bob', company: '' });
   assert.equal(server.state.tables.profiles.find((row) => row.display_name === 'Bob')?.company, '');
 });
+
+// Le compte est celui de toute l'application (server/) : il s'ouvre et se ferme ailleurs, dans un autre onglet.
+test('un autre compte s’ouvre ailleurs : ce qui attend reste à son auteur, et la session de l’autre reste ouverte', async () => {
+  const server = new MemoryBackend();
+  await server.signUp('bob@test.fr', PASSWORD, 'Bob');
+  await server.signUp('alice@test.fr', PASSWORD, 'Alice');
+  const kv = memoryKv(), session = server.connect();
+  const store = await ChantierStore.open(kv, session);
+  await store.signIn('alice@test.fr', PASSWORD);
+  const project = await store.createProject('Chez Alice');
+  await store.sync();
+  server.offline = true;
+  await observe(store, project.id, { title: 'Pas envoyée' });
+  await store.sync();
+  server.offline = false;
+
+  await session.signIn('bob@test.fr', PASSWORD);
+  const before = server.received.length;
+  await store.sync();
+  assert.equal(server.received.length, before, 'rien d’Alice ne part sous le compte de Bob');
+  assert.equal(store.account as unknown, null);
+  assert.match(store.held ?? '', /1 modification non envoyée du compte alice@test\.fr/);
+  assert.equal((await session.account())?.email, 'bob@test.fr', 'Bob reste connecté');
+
+  // La page rouverte dit la même chose, sans déconnecter Bob.
+  const again = await ChantierStore.open(kv, session);
+  assert.equal(again.account, null);
+  assert.match(again.held ?? '', /alice@test\.fr/);
+  assert.equal((await session.account())?.email, 'bob@test.fr');
+
+  // Alice revient : tout part.
+  await session.signIn('alice@test.fr', PASSWORD);
+  assert.equal(await store.rejoin(), true);
+  assert.equal(store.held, null);
+  assert.equal(store.account?.email, 'alice@test.fr');
+  assert.equal((await store.pending()).waiting, 0);
+  assert.equal(server.state.tables.topics.length, 1);
+});
+
+test('effacer l’appareil où attendent les modifications d’un autre : il passe au compte connecté', async () => {
+  const server = new MemoryBackend();
+  await server.signUp('bob@test.fr', PASSWORD, 'Bob');
+  await server.signUp('alice@test.fr', PASSWORD, 'Alice');
+  const session = server.connect();
+  const store = await ChantierStore.open(memoryKv(), session);
+  await store.signIn('alice@test.fr', PASSWORD);
+  server.offline = true;
+  await store.createProject('Chez Alice');
+  server.offline = false;
+  await session.signIn('bob@test.fr', PASSWORD);
+  await assert.rejects(store.rejoin(), /alice@test\.fr/);
+  await store.clearDevice();
+  assert.equal(store.account?.email, 'bob@test.fr');
+  assert.equal(store.held, null);
+  assert.deepEqual(await store.projects(), []);
+});
+
+test('le compte change pendant une synchronisation : ce qui arrive encore n’entre pas chez l’autre', async () => {
+  const server = new MemoryBackend();
+  await server.signUp('bob@test.fr', PASSWORD, 'Bob');
+  const alice = await signedIn(server, 'alice@test.fr');
+  await alice.createProject('Chez Alice');
+  await alice.sync();
+
+  const session = server.connect();
+  const store = await ChantierStore.open(memoryKv(), session);
+  // La lecture des projets répond tard : entre-temps, Bob s'est connecté dans un autre onglet.
+  const pull = session.pull.bind(session);
+  let slow = true;
+  session.pull = async (table, filter) => {
+    const rows = await pull(table, filter);
+    if (table === 'projects' && slow) {
+      slow = false;
+      await session.signIn('bob@test.fr', PASSWORD);
+      // Sans l'attendre : sa synchronisation prend la suite de celle-ci.
+      void store.rejoin();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return rows;
+  };
+  await store.signIn('alice@test.fr', PASSWORD);
+  await store.sync();
+  assert.equal(store.account?.email, 'bob@test.fr');
+  assert.equal(store.state.phase, 'done');
+  assert.deepEqual(await store.projects(), [], 'le projet d’Alice n’est pas chez Bob');
+});
+
+test('la session fermée ailleurs : les modifications restent, et l’état le dit', async () => {
+  const server = new MemoryBackend();
+  const session = server.connect();
+  await server.signUp('alice@test.fr', PASSWORD, 'Alice');
+  const store = await ChantierStore.open(memoryKv(), session);
+  await store.signIn('alice@test.fr', PASSWORD);
+  await session.signOut();
+  await store.createProject('Chez Alice');
+  await store.sync();
+  assert.equal(store.state.phase, 'auth');
+  assert.ok((await store.pending()).waiting > 0);
+});

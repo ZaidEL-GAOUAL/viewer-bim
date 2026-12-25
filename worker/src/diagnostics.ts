@@ -59,9 +59,9 @@ const MESSAGES: Record<FailureKind, string> = {
 };
 
 export function failureMessage(failures: ProviderFailure[]): string {
+  const [failure] = failures;
   // Different fallback failures must not be described as a single provider's quota.
-  if (failures.length !== 1) return 'Les fournisseurs d’IA configurés ont échoué. Consultez les diagnostics du relais.';
-  const failure = failures[0];
+  if (!failure || failures.length !== 1) return 'Les fournisseurs d’IA configurés ont échoué. Consultez les diagnostics du relais.';
   const label = failure.code !== undefined ? `${failure.provider}, code ${failure.code}`
     : failure.status !== undefined ? `${failure.provider}, HTTP ${failure.status}` : failure.provider;
   return `${MESSAGES[failure.kind]} (${label})`;

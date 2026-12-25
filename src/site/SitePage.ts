@@ -7,7 +7,7 @@
 // (docs/contrat-etude.md) ; une maquette BIM (Revit, IFC, glb…) peut être posée sur le site. Une proposition s'exporte
 // en GLB + JSON pour le viewer, géoréférencée.
 
-import { pageTabs, themeButton } from '../ui/Shell.ts';
+import { pageHeader, type PageHeader } from '../ui/header.ts';
 import { Vector3 } from 'three';
 import { fold, integer, oneDecimal } from '../data/text.ts';
 import { Sketch } from '../engine/sketch.ts';
@@ -206,7 +206,7 @@ export class SitePage {
   private toastTimer = 0;
   private readonly nameInput = h('input', { class: 'site-name', attrs: { type: 'text', 'aria-label': 'Nom de l’étude' } });
   private readonly saveStateEl = h('span', { class: 'site-save-state' });
-  private readonly studyButtons = h('div', { class: 'bar-group' });
+  readonly header: PageHeader;
   private readonly searchInput = h('input', { class: 'site-search-input', attrs: { type: 'search', placeholder: 'Adresse, ville ou lieu (tout pays)', 'aria-label': 'Adresse ou lieu du projet', autocomplete: 'off' } });
   private readonly studyFileInput = h('input', { attrs: { type: 'file', accept: '.json,application/json', hidden: '' } });
   private readonly modelInput = h('input', { attrs: { type: 'file', accept: MODEL_ACCEPT, multiple: '', hidden: '' } });
@@ -237,16 +237,8 @@ export class SitePage {
     this.searchInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') void this.runSearch();
     });
-    const topbar = h('header', { class: 'topbar' },
-      h('span', { class: 'brand', text: 'Viewer BIM' }),
-      pageTabs('etude'),
-      this.nameInput,
-      this.studyButtons,
-      this.saveStateEl,
-      this.studyFileInput, this.modelInput,
-      h('div', { class: 'spacer' }),
-      themeButton(),
-    );
+    this.header = pageHeader({ current: 'etude', title: [this.nameInput, this.saveStateEl] });
+    this.header.append(this.studyFileInput, this.modelInput);
 
     const canvasHost = h('div', { class: 'canvas-host' });
     const overlayRoot = h('div', { class: 'overlay-root' });
@@ -255,7 +247,7 @@ export class SitePage {
       this.figuresEl, this.creditsEl, this.worldMap.el, this.mapBack, this.toastEl, this.busyEl);
     this.rail.append(this.cardEl, this.stepsEl);
     root.className = 'app site-app';
-    root.append(topbar, this.rail, this.viewport);
+    root.append(this.header, this.rail, this.viewport);
 
     this.scene = new SiteScene(canvasHost);
     this.sketch = new Sketch(this.scene, overlayRoot, this.viewport);
@@ -320,7 +312,7 @@ export class SitePage {
     return (site.timeZone ? zoneOffset(site.timeZone, localTime(day, 12 * 60, site.utcOffset)) : null) ?? site.utcOffset;
   }
 
-  private toast(message: string, error = false): void {
+  toast(message: string, error = false): void {
     this.toastEl.textContent = message;
     this.toastEl.classList.toggle('error', error);
     this.toastEl.hidden = false;
@@ -643,11 +635,14 @@ export class SitePage {
     fill(this.mapBack, study ? button('Revenir à la vue du site', () => { this.mapOpen = false; this.render(); }, { class: 'primary' }) : null);
     this.nameInput.hidden = !study;
     if (study) this.nameInput.value = study.name;
-    fill(this.studyButtons,
-      study ? button('Mes études', () => void this.goHome(), { title: 'Revenir à l’accueil : rechercher un autre lieu, rouvrir une étude gardée' }) : null,
-      button('Ouvrir…', () => this.studyFileInput.click(), { title: 'Ouvrir une étude enregistrée (.json)' }),
-      study ? button('Enregistrer', () => this.saveFile(), { title: 'Écrire l’étude dans un fichier .json, pour la garder ailleurs ou la partager' }) : null,
-      study ? button('Exporter la proposition', () => this.exportProposal(), { title: 'GLB + JSON pour le viewer : un élément par volume, avec ses propriétés et sa position sur Terre' }) : null);
+    this.header.setActions([
+      ...(study ? [{ label: 'Mes études', run: () => void this.goHome(), title: 'Revenir à l’accueil : rechercher un autre lieu, rouvrir une étude gardée' }] : []),
+      { label: 'Ouvrir une étude…', run: () => this.studyFileInput.click(), title: 'Ouvrir une étude enregistrée (.json)' },
+      ...(study ? [
+        { label: 'Exporter la proposition', run: () => this.exportProposal(), title: 'GLB + JSON pour le viewer : un élément par volume, avec ses propriétés et sa position sur Terre' },
+        { label: 'Enregistrer', primary: true, run: () => this.saveFile(), title: 'Écrire l’étude dans un fichier .json, pour la garder ailleurs ou la partager' },
+      ] : []),
+    ]);
     this.renderSaveState();
     this.renderRail();
     this.renderTabs();
@@ -731,7 +726,7 @@ export class SitePage {
 
   private startPanel(): HTMLElement {
     const storage = !this.storeChecked ? ''
-      : this.store.available ? 'Vos études sont gardées dans ce navigateur, sur cet appareil (les comptes viendront plus tard). Pour les garder ailleurs ou les partager : « Enregistrer » écrit un fichier.'
+      : this.store.available ? 'Vos études sont gardées dans ce navigateur, sur cet appareil. Pour les garder ailleurs ou les partager : « Enregistrer » écrit un fichier.'
         : 'Ce navigateur ne garde rien (navigation privée ?) : pensez à « Enregistrer » votre étude dans un fichier.';
     const list = this.recent.map((summary) => {
       const open = button('', () => void this.openStored(summary.id), { class: 'site-recent-open', title: 'Rouvrir cette étude' });

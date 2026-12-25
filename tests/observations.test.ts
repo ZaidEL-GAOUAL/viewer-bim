@@ -6,7 +6,7 @@ import { parseMetadata } from '../src/data/metadata.ts';
 import {
   addObservations, allowedStatuses, boxOfPlanes, changeStatus, defaultLists, emptyBook, filterObservations, fromBcfTopic, groupObservations,
   locate, mergeBooks, newObservation, observationFromClash, observationsCsv, observationsToJson, orphans, parseObservations, sortObservations,
-  statusColor, statusLayer, toBcfTopic, viewOfViewpoint, viewpointOfView, type Observation, type ObservationBook,
+  seenOn, statusColor, statusLayer, toBcfTopic, viewOfViewpoint, viewpointOfView, type Observation, type ObservationBook,
 } from '../src/data/observations.ts';
 import { modificationsFile } from '../src/data/sidecar.ts';
 import { PropertyEdits } from '../src/data/PropertyEdits.ts';
@@ -211,7 +211,7 @@ test('clash results become observations once, with both elements, the point (Z u
 test('the CSV has one line per observation, semicolons, quoted when needed', () => {
   const csv = observationsCsv([C]);
   const [header, line] = csv.split('\r\n');
-  assert.match(header, /^N°;Titre;Type;Statut;Entreprise;Lot;Phase;Priorité;Échéance;Niveau;Local;Zone;Créée le;Auteur;Description;Identifiant$/);
+  assert.match(header, /^N°;Titre;Type;Statut;Entreprise;Lot;Phase;Priorité;Échéance;Niveau;Local;Zone;Créée le;Auteur;Description;Maquette;Identifiant$/);
   assert.match(line, /^3;Garde-corps manquant;Sécurité;En cours;Durand;Serrurerie;Visite;Critique;;R\+1;;;14\/11\/2026;Zaid;Trémie escalier;/);
 });
 
@@ -233,4 +233,17 @@ test('the CSV defuses spreadsheet formulas in text, keeps numbers as numbers', (
   assert.match(line, /;'\+33 6;/);
   assert.match(line, /;'-2\+3;/);
   assert.match(line, /;'@SUM\(A1\);/);
+});
+
+test('une observation garde les maquettes sur lesquelles elle a été vue : JSON, base de Chantier et BCF', async () => {
+  const files = [{ filename: 'Bâtiment A.rvt', date: '2026-11-12T16:20:00Z', reference: 'https://exemple.fr/app/?version=7' }];
+  const topic = newObservation({ title: 'Porte trop basse', files }, 'Zaid', new Date('2026-11-14T08:30:00Z'), defaultLists(), 1);
+  const reread = parseObservations(JSON.parse(JSON.stringify(observationsToJson({ ...emptyBook(), topics: [topic] }))))!.topics[0];
+  assert.deepEqual(reread.files, files);
+  assert.equal(seenOn(reread), 'Bâtiment A.rvt du 12/11/2026');
+  assert.deepEqual(toBcfTopic(topic).files, files);
+  const { topicRow, observationOf } = await import('../src/chantier/rows.ts');
+  assert.deepEqual(observationOf(topicRow(topic, 'p'), [], [], [], () => undefined)!.files, files);
+  // Une entrée illisible est écartée, sans perdre l'observation.
+  assert.equal(parseObservations({ topics: [{ ...topic, files: [{ date: 1 }, 'x'] }] })!.topics[0].files, undefined);
 });

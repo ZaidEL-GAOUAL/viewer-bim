@@ -4,7 +4,7 @@
 // Les images entrent une à une dans le PDF.
 
 import { imageSize } from '../data/bcf.ts';
-import { frenchDate, groupObservations, statusColor, type Observation, type ObservationLists } from '../data/observations.ts';
+import { frenchDate, groupObservations, seenOn, statusColor, type Observation, type ObservationLists } from '../data/observations.ts';
 import { hexToRgb } from '../data/palette.ts';
 import { loadPdf, type PdfWriter } from '../data/pdf.ts';
 import { fitRect, flowLayout, wrapText, type Rect } from '../data/sheet.ts';
@@ -110,7 +110,7 @@ export async function observationsPdf(topics: readonly Observation[], lists: Obs
           pdf.rect(MARGIN, y + 1.6, 3, 3, true);
           pdf.setColor([0, 0, 0]);
           pdf.text(wrapText(`N° ${topic.number} - ${topic.title || '(sans titre)'}`, WIDTH - 5, 10, 1)[0], MARGIN + 5, y + 4.4, { size: 10, bold: true });
-          const facts = [topic.status, topic.dueDate ? `échéance ${frenchDate(topic.dueDate)}` : 'sans échéance', topic.type, topic.priority, topic.labels.join(', '), topic.stage, topic.location.room, topic.location.zone].filter(Boolean).join(' · ');
+          const facts = [topic.status, topic.dueDate ? `échéance ${frenchDate(topic.dueDate)}` : 'sans échéance', topic.type, topic.priority, topic.labels.join(', '), topic.stage, topic.location.room, topic.location.zone, topic.files?.length ? `vue sur ${seenOn(topic)}` : ''].filter(Boolean).join(' · ');
           pdf.setColor([90, 90, 90]);
           pdf.text(wrapText(facts, WIDTH, 8, 1)[0] ?? '', MARGIN, y + 9.5, { size: 8 });
           const top = y + 12;

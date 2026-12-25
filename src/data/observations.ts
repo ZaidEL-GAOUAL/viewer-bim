@@ -5,7 +5,7 @@
 // repère sur un plan, le point 3D, l'emplacement (niveau, local, zone) et l'origine (conflit, propriété requise).
 // Coordonnées : celles du modèle d'origine, Z vers le haut, en mètres. Pur : rien ici ne touche à la vue.
 
-import { defined, newGuid, type BcfCamera, type BcfClippingPlane, type BcfLine, type BcfComment, type BcfComponent, type BcfDocument, type BcfExtensions, type BcfTopic, type BcfViewpoint } from './bcf.ts';
+import { defined, newGuid, type BcfCamera, type BcfClippingPlane, type BcfLine, type BcfComment, type BcfComponent, type BcfDocument, type BcfExtensions, type BcfFile, type BcfTopic, type BcfViewpoint } from './bcf.ts';
 import { clashTopic, type ClashRecord, type ElementRef } from './clashes.ts';
 import type { ElementAppearance } from './appearanceRules.ts';
 import { isRecord } from './json.ts';
@@ -97,6 +97,9 @@ export function defaultLists(): ObservationLists {
 }
 
 export const emptyBook = (): ObservationBook => ({ settings: {}, lists: defaultLists(), topics: [] });
+
+/** Les maquettes d'une observation, en une ligne : « maquette.rvt du 12/12/2026 ». Vide si on ne les connaît pas. */
+export const seenOn = (topic: Pick<BcfTopic, 'files'>): string => (topic.files ?? []).map((file) => (file.date ? `${file.filename} du ${frenchDate(file.date)}` : file.filename)).join(', ');
 
 /** Date et heure ISO 8601 à la seconde, en UTC (`xs:dateTime` du BCF). */
 export const isoDate = (date: Date): string => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -592,6 +595,7 @@ export function mergeTopic(mine: Observation, theirs: Observation): Observation 
     point: base.point ?? other.point,
     location: { ...other.location, ...base.location },
     origin: base.origin ?? other.origin,
+    files: mine.files ?? theirs.files,
   });
 }
 
@@ -663,6 +667,11 @@ function parseViewpoint(raw: Record<string, unknown>): BcfViewpoint | null {
   });
 }
 
+const bcfFiles = (value: unknown): BcfFile[] | undefined => {
+  const files = records(value).flatMap((file) => (typeof file.filename === 'string' && file.filename ? [defined({ filename: file.filename, date: str(file.date), reference: str(file.reference) })] : []));
+  return files.length > 0 ? files : undefined;
+};
+
 function parseTopic(raw: Record<string, unknown>, index: number): Observation | null {
   if (typeof raw.guid !== 'string' || typeof raw.title !== 'string' || typeof raw.creationDate !== 'string') return null;
   const location = isRecord(raw.location) ? defined({ level: str(raw.location.level), room: str(raw.location.room), zone: str(raw.location.zone) }) : {};
@@ -678,7 +687,7 @@ function parseTopic(raw: Record<string, unknown>, index: number): Observation | 
     viewpoints: records(raw.viewpoints).flatMap((viewpoint) => parseViewpoint(viewpoint) ?? []),
     number: finite(raw.number) && raw.number > 0 ? raw.number : index + 1,
     elements: records(raw.elements).flatMap((ref) => (typeof ref.key === 'string' && ref.key ? [defined({ key: ref.key, model: str(ref.model) })] : [])),
-    pin: planPin(raw.pin), drawingPin: planPin(raw.drawingPin), point: vec3(raw.point), location, origin: str(raw.origin),
+    pin: planPin(raw.pin), drawingPin: planPin(raw.drawingPin), point: vec3(raw.point), location, origin: str(raw.origin), files: bcfFiles(raw.files),
   });
 }
 
@@ -703,10 +712,10 @@ export function parseObservations(raw: unknown): ObservationBook | undefined {
 
 /** La liste en CSV (« ; », pour un tableur réglé en français) : une ligne par observation. */
 export function observationsCsv(topics: readonly Observation[]): string {
-  const header = ['N°', 'Titre', 'Type', 'Statut', 'Entreprise', 'Lot', 'Phase', 'Priorité', 'Échéance', 'Niveau', 'Local', 'Zone', 'Créée le', 'Auteur', 'Description', 'Identifiant'];
+  const header = ['N°', 'Titre', 'Type', 'Statut', 'Entreprise', 'Lot', 'Phase', 'Priorité', 'Échéance', 'Niveau', 'Local', 'Zone', 'Créée le', 'Auteur', 'Description', 'Maquette', 'Identifiant'];
   const rows = topics.map((topic) => [
     topic.number, topic.title, topic.type, topic.status, topic.assignedTo ?? '', topic.labels.join(', '), topic.stage ?? '', topic.priority ?? '',
-    frenchDate(topic.dueDate), topic.location.level ?? '', topic.location.room ?? '', topic.location.zone ?? '', frenchDate(topic.creationDate), topic.creationAuthor, topic.description ?? '', topic.guid,
+    frenchDate(topic.dueDate), topic.location.level ?? '', topic.location.room ?? '', topic.location.zone ?? '', frenchDate(topic.creationDate), topic.creationAuthor, topic.description ?? '', seenOn(topic), topic.guid,
   ]);
   return [header, ...rows].map((row) => row.map((cell) => csvCell(cell)).join(';')).join('\r\n');
 }
