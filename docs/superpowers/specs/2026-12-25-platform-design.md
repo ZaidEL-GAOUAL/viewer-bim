@@ -177,7 +177,7 @@ Every tool of the rail belongs to a module. Three levels, from widest to narrowe
 | Exploitant | Search, properties, documents, Excel export |
 
 Company type (architecture firm, engineering firm, contractor, trade, owner, industry) pre-fills the modules
-when the company is created. These presets are our judgement, not a finding of the research: they are data in
+when the company is created. These presets are a choice: they are data in
 one file and easy to correct. Which tools a person opens is not recorded.
 
 Modules that involve the server (AI, storage, Chantier) are also refused by the server when off.
@@ -195,7 +195,7 @@ The current direction is kept: Barlow, blueprint blue, the title-block status li
   bottom to top; field borders are too faint (contrast 1.4, where 3 is the accessibility minimum); links
   use the browser's default blue on the Chantier page; an English licence line in a French interface.
 
-## Three additions from the research
+## Three additions
 
 - **Delivery check** (built first). Open a Revit file and
   its IFC export: for each required value, the app says whether it is missing in Revit or present there and absent
@@ -206,9 +206,8 @@ The current direction is kept: Barlow, blueprint blue, the title-block status li
   no GPL component) so that files over the 100 MB conversion limit can be checked too. It also checks elements absent
   from the export, duplicated identifiers, generic classes (IfcBuildingElementProxy), storeys, position on Earth and
   classification. The report is dated, names the files with their size and SHA-256, the app version and what could not
-  be verified, and carries screenshots: that is what French buyers' specifications ask a supplier to provide.
-- **Excel export of quantities**, grouped by storey and type, with real numbers and units. Free tools already export
-  to Excel, so this is expected of the product rather than a difference.
+  be verified, and carries screenshots.
+- **Excel export of quantities**, grouped by storey and type, with real numbers and units.
 - **Model version on each issue.** Observations and BCF exports record the file and version they were made on.
 
 ## Landing page
