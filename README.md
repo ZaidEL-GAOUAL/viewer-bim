@@ -239,8 +239,17 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
   renseignée dans la maquette mais absente de l'IFC, différente, ou non vérifiée (et pourquoi). Il signale aussi les
   identifiants en double, les éléments sans classe précise ou sans niveau, et les écarts de niveaux, de position et de nord vrai.
   - Les valeurs demandées viennent d'un fichier IDS 1.0, d'une liste modifiable dans la carte, ou de la liste de départ livrée,
-    à remplacer par le cahier des charges du projet. Une valeur d'IDS donnée par une restriction (motif, liste, bornes) n'est pas
-    vérifiée : elle est nommée dans « À savoir ».
+    à remplacer par le cahier des charges du projet.
+  - D'un IDS, sont vérifiés : les valeurs et les noms (classe, type prédéfini, attribut, jeu, propriété) donnés en clair ou par une
+    restriction (liste, motif, bornes, longueur) ; les exigences obligatoires, facultatives ou interdites ; le nombre d'éléments
+    demandé (`minOccurs`, `maxOccurs`). Les nombres sont comparés dans l'unité du système international, quelle que soit celle du
+    projet. Côté Revit, les mêmes règles s'appliquent au paramètre correspondant.
+  - D'un IDS, ne sont pas vérifiés, et le résultat le dit : le type de données (`dataType`), la facette `partOf`, les plages et les
+    tableaux de valeurs, une valeur dont l'unité n'est pas écrite, `totalDigits` et `fractionDigits`, les objets autres que les
+    ouvrages, les équipements et les locaux (niveaux, bâtiment, zones), et les motifs que le navigateur ne sait pas lire à coup sûr
+    (« ^ » et « $ » employés comme ancres, `\b`, références arrière, blocs Unicode non latins, motif ou texte de plus de 1 000
+    caractères). Une telle valeur est « non vérifiée », avec sa raison : ni conforme, ni manquante. La version d'IFC demandée par
+    une règle (`ifcVersion`) n'est pas prise en compte.
   - Une correspondance de nom inconnue entre Revit et l'IFC n'est jamais comptée comme une erreur : choisissez le paramètre une
     fois, ou importez le fichier de correspondance de l'export IFC de Revit (`.txt`).
   - Sorties : couleurs dans la vue, observations, rapport PDF daté (fichiers, empreintes SHA-256, version du viewer, vue

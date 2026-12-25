@@ -7,11 +7,12 @@ import type { DeliveryResult } from '../data/delivery.ts';
 import { CHECK_LEVELS, QUESTIONS, STATUS_LABELS, deliverySummary, groupCount, oncePerElement, type DeliveryFacts, type DeliveryQuestion } from '../data/deliveryGroups.ts';
 import { hexToRgb } from '../data/palette.ts';
 import { loadPdf, type PdfWriter, type Rgb } from '../data/pdf.ts';
-import type { Requirement, RequirementRule } from '../data/requirements.ts';
+import { occursText, type Requirement, type RequirementCondition, type RequirementRule } from '../data/requirements.ts';
+import { isOpen, ruleText } from '../data/valueRule.ts';
 import { wrapText } from '../data/sheet.ts';
 import { integer, plural } from '../data/text.ts';
 import { formatValue } from '../data/metadata.ts';
-import type { RuleCondition, RuleOp } from '../data/conditions.ts';
+import type { RuleOp } from '../data/conditions.ts';
 
 export const APP_VERSION: string = packageJson.version;
 
@@ -28,6 +29,10 @@ export interface DeliveryReport {
   facts: DeliveryFacts;
   notes: readonly string[];
   rules: readonly RequirementRule[];
+  /** Règles de l'IDS qui n'ont pas pu être lues. */
+  skipped: number;
+  /** Un IFC a été contrôlé, pas seulement la maquette. */
+  ifc: boolean;
   /** La vue colorée (16:9) ; rien si aucune maquette n'est affichée. */
   image: Blob | null;
   author: string;
@@ -57,14 +62,16 @@ function placeBlocks(blocks: readonly Block[]): { block: Block; page: number; y:
   return placed;
 }
 
-const requirementText = ({ property, value, cardinality }: Requirement): string => `${property}${value === undefined ? '' : ` = ${formatValue(value)}`}${cardinality === 'required' ? '' : cardinality === 'prohibited' ? ' (interdite)' : ' (facultative)'}`;
+const requirementText = ({ property, value, expected, cardinality, unverified }: Requirement): string => `${property}${expected && !isOpen(expected) ? ` = ${ruleText(expected)}` : value === undefined ? '' : ` = ${formatValue(value)}`}${cardinality === 'required' ? '' : cardinality === 'prohibited' ? ' (interdite)' : ' (facultative)'}${unverified ? ' (non vérifié)' : ''}`;
+/** Ce qu'une règle demande, le nombre d'éléments compris. */
+const ruleRequirements = ({ occurs, requirements }: RequirementRule): string => [...(occurs ? [occurs.max === 0 ? 'aucun élément ne doit exister' : `${occursText(occurs)} dans le fichier`] : []), ...requirements.map(requirementText)].join(' ; ');
 
 // Sans « ≥ » ni « ≠ » : la police intégrée du PDF ne les a pas.
 const OPS: Readonly<Record<RuleOp, string>> = { equals: '=', not_equals: 'différent de', contains: 'contient', missing: 'absent', present: 'renseigné', greater: '>', less: '<', greater_or_equal: 'au moins', less_or_equal: 'au plus' };
-const conditionText = ({ property, op, value }: RuleCondition): string => `${property === '#nom' ? 'Nom' : property} ${OPS[op]}${value === undefined ? '' : ` ${formatValue(value)}`}`;
+const conditionText = ({ property, op, value, expected }: RequirementCondition): string => expected ? `${property} ${isOpen(expected) ? 'renseigné' : `= ${ruleText(expected)}`}` : `${property === '#nom' ? 'Nom' : property} ${OPS[op]}${value === undefined ? '' : ` ${formatValue(value)}`}`;
 
 export async function deliveryPdf(report: DeliveryReport, onProgress: (text: string) => void = () => {}): Promise<Blob> {
-  const { result, questions, facts, notes, rules, image, author } = report;
+  const { result, questions, facts, notes, rules, skipped, ifc, image, author } = report;
   const pdf = await loadPdf();
   const blocks: Block[] = [];
 
@@ -108,7 +115,7 @@ export async function deliveryPdf(report: DeliveryReport, onProgress: (text: str
   };
 
   // 1. Le bilan et ce qui a été contrôlé.
-  const { checked, sentence } = deliverySummary(result, questions);
+  const { checked, sentence } = deliverySummary(result, questions, skipped);
   text(sentence, { size: 12, bold: true, after: 1 });
   text(`${plural(checked, 'valeur vérifiée', 'valeurs vérifiées')} : ${[...questions.map(({ id, count }) => `${integer.format(count)} ${QUESTIONS[id].action.charAt(0).toLowerCase()}${QUESTIONS[id].action.slice(1)}`), `${plural(result.counts.ok, 'conforme')}`].join(' ; ')}.`, { color: GREY, after: 2 });
   table(['Fichiers et outil', ''], [46, WIDTH - 46], facts.map(([label, value]) => [label, value]));
@@ -134,12 +141,12 @@ export async function deliveryPdf(report: DeliveryReport, onProgress: (text: str
 
   // 3. Par règle.
   title('Par règle');
-  table(['Règle', 'Éléments', 'Conforme', 'Maquette', 'Export IFC', 'IFC', 'Non vérifié'], [66, 20, 20, 20, 20, 20, 20], result.rules.flatMap(({ name, elements, counts }, r) => {
+  table(['Règle', 'Éléments', 'Conforme', 'Maquette', 'Export IFC', 'IFC', 'Interdit', 'Non vérifié'], [60, 18, 18, 18, 18, 18, 18, 18], result.rules.flatMap(({ name, elements, counts }, r) => {
     if (elements === 0) return [];
     const count = (id: DeliveryQuestion['id']) => questions.find((question) => question.id === id)?.groups.flatMap((group) => group.findings).filter((finding) => finding.rule === r).length ?? 0;
-    return [[name, elements, counts.ok, count('model'), count('export'), count('file'), count('unknown')].map((cell) => (typeof cell === 'number' ? integer.format(cell) : cell))];
+    return [[name, elements, counts.ok, count('model'), count('export'), count('file'), count('extra'), count('unknown')].map((cell) => (typeof cell === 'number' ? integer.format(cell) : cell))];
   }), 6);
-  const empty = result.rules.filter((rule) => rule.elements === 0);
+  const empty = result.rules.filter((rule) => rule.idle);
   if (empty.length > 0) text(`Aucun élément concerné par : ${empty.map((rule) => rule.name).join(', ')}.`, { color: GREY });
 
   // 4. Les constats, par question.
@@ -162,7 +169,7 @@ export async function deliveryPdf(report: DeliveryReport, onProgress: (text: str
 
   // 5. L'IFC lui-même, les limites du contrôle, et ce qui était demandé.
   if (result.general.length > 0) {
-    title('L’IFC est-il en ordre ?');
+    title(ifc ? 'L’IFC est-il en ordre ?' : 'Autres contrôles');
     table(['Contrôle', 'Avis', 'Constat'], [50, 28, WIDTH - 78], result.general.map((check) => [check.title, CHECK_LEVELS[check.level], [check.text, ...check.lines.slice(0, 5)].join(' ')]));
   }
   if (notes.length > 0) {
@@ -170,7 +177,7 @@ export async function deliveryPdf(report: DeliveryReport, onProgress: (text: str
     for (const note of notes) text(`- ${note}`, { after: 1 });
   }
   title('Valeurs demandées');
-  table(['Règle', 'Éléments', 'Valeurs'], [40, 56, WIDTH - 96], rules.map((rule) => [rule.name, rule.applies.length === 0 ? 'tous' : rule.applies.map(conditionText).join(' et '), rule.requirements.map(requirementText).join(' ; ')]));
+  table(['Règle', 'Éléments', 'Valeurs'], [40, 56, WIDTH - 96], rules.map((rule) => [rule.name, rule.applies.length === 0 ? 'tous' : rule.applies.map(conditionText).join(' et '), ruleRequirements(rule)]));
 
   const placed = placeBlocks(blocks);
   const pages = (placed.at(-1)?.page ?? 0) + 1;

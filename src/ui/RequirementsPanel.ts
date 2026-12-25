@@ -97,14 +97,16 @@ export class RequirementsPanel {
     const status = h('p', { class: 'hint', text: 'Vérification…' });
     this.results.append(status);
     // Par tranches : un grand modèle et beaucoup de règles ne figent pas l'onglet.
-    const failures = await runSliced(checkRequirementsJob(app.store, this.rules, { keys: model.keys, label: (i) => app.elementLabel(i) }, elements),
+    const undecided = new Map<string, number>();
+    const failures = await runSliced(checkRequirementsJob(app.store, this.rules, { keys: model.keys, label: (i) => app.elementLabel(i) }, elements, undefined, undecided),
       (progress) => (status.textContent = `Vérification… ${Math.round(progress * 100)} %`));
     if (run !== this.run || model !== app.model || revision !== app.revision) return;
     status.remove();
     this.revision = revision;
     this.failures = failures;
+    unsupported.push(...[...undecided].map(([text, count]) => `${text} (${plural(count, 'élément')})`));
     const failing = new Set(this.failures.map((failure) => failure.element));
-    this.results.append(h('p', { class: 'dimensions-title', text: this.failures.length === 0 ? 'Tout est conforme.' : `${plural(this.failures.length, 'manquement')} sur ${plural(failing.size, 'élément')}` }));
+    this.results.append(h('p', { class: 'dimensions-title', text: this.failures.length === 0 ? (undecided.size > 0 ? 'Tout ce qui a pu être vérifié est conforme.' : 'Tout est conforme.') : `${plural(this.failures.length, 'manquement')} sur ${plural(failing.size, 'élément')}` }));
     if (unsupported.length > 0) {
       this.results.append(h('details', { class: 'hint' }, h('summary', { text: `${plural(unsupported.length, 'point')} de l’IDS non vérifié${unsupported.length > 1 ? 's' : ''}` }),
         h('ul', {}, ...unsupported.map((text) => h('li', { text })))));
@@ -167,7 +169,7 @@ export class RequirementsPanel {
     const { app } = this;
     const byProperty = new Map<string, number[]>();
     for (const failure of failures) {
-      if (failure.cardinality !== 'required' || failure.property.startsWith('#') || !app.store.isEditable(failure.property)) continue;
+      if (failure.cardinality !== 'required' || failure.several || failure.property.startsWith('#') || !app.store.isEditable(failure.property)) continue;
       const list = byProperty.get(failure.property);
       if (list) list.push(failure.element);
       else byProperty.set(failure.property, [failure.element]);

@@ -7,12 +7,13 @@ import { parseRequirementList, type RequirementRule } from './requirements.ts';
 import { integer, plural } from './text.ts';
 import type { Sheet } from './xlsx.ts';
 
-export type QuestionId = 'model' | 'export' | 'file' | 'unknown';
+export type QuestionId = 'model' | 'export' | 'file' | 'extra' | 'unknown';
 
 export const STATUS_LABELS: Readonly<Record<DeliveryStatus, string>> = {
   ok: 'Conforme',
   'missing-source': 'Absent ou vide dans la maquette',
   wrong: 'Autre valeur que celle demandée',
+  forbidden: 'Présent, alors que la règle l’interdit',
   lost: 'Renseigné dans la maquette, absent de l’IFC',
   different: 'Valeur différente dans l’IFC',
   'not-exported': 'Élément absent de l’IFC',
@@ -25,14 +26,16 @@ export const QUESTIONS: Readonly<Record<QuestionId, { title: string; action: str
   model: { title: 'Qu’est-ce qui manque dans la maquette ?', action: 'À corriger dans la maquette', color: '#e15759' },
   export: { title: 'Qu’est-ce qui n’est pas arrivé dans l’IFC ?', action: 'À vérifier dans les réglages d’export IFC', color: '#4e79a7' },
   file: { title: 'Qu’est-ce qui manque dans l’IFC ?', action: 'À compléter dans l’IFC', color: '#e15759' },
+  extra: { title: 'Qu’est-ce qui ne devrait pas être là ?', action: 'Interdit par une règle', color: '#b07aa1' },
   unknown: { title: 'Qu’est-ce qui n’a pas pu être vérifié ?', action: 'Non vérifié', color: '#edc948' },
 };
-const ORDER: readonly QuestionId[] = ['model', 'export', 'file', 'unknown'];
+const ORDER: readonly QuestionId[] = ['model', 'export', 'file', 'extra', 'unknown'];
 const CONFORM: ElementAppearance = { color: '#c9ccd1', opacity: 0.35 };
 
 /** La question d'un constat. Sans maquette, une valeur fausse est un défaut du fichier : rien ne dit d'où elle vient. */
 export function questionOf(status: DeliveryFinding['status'], fileOnly: boolean): QuestionId {
   if (status === 'unknown') return 'unknown';
+  if (status === 'forbidden') return 'extra';
   if (fileOnly) return 'file';
   return status === 'missing-source' || status === 'wrong' ? 'model' : status === 'missing' ? 'file' : 'export';
 }
@@ -89,16 +92,18 @@ export function oncePerElement(findings: readonly DeliveryFinding[]): DeliveryFi
   });
 }
 
-/** Combien de valeurs ont été vérifiées, et le bilan en une phrase. */
-export function deliverySummary(result: DeliveryResult, questions: readonly DeliveryQuestion[]): { checked: number; sentence: string } {
+/** Combien de valeurs ont été vérifiées, et le bilan en une phrase. `skipped` : les règles qui n'ont pas pu être lues. */
+export function deliverySummary(result: DeliveryResult, questions: readonly DeliveryQuestion[], skipped = 0): { checked: number; sentence: string } {
   const checked = Object.values(result.counts).reduce((sum, count) => sum + count, 0);
   const count = (id: QuestionId) => questions.find((question) => question.id === id)?.count ?? 0;
-  const model = count('model'), exported = count('export'), file = count('file'), unknown = count('unknown');
-  const parts = [...(model > 0 ? [`${plural(model, 'valeur')} à corriger dans la maquette`] : []), ...(exported > 0 ? [`${plural(exported, 'valeur')} à vérifier dans l’export IFC`] : []), ...(file > 0 ? [`${plural(file, 'valeur')} à compléter dans l’IFC`] : [])];
-  if (checked === 0) return { checked, sentence: 'Aucun élément n’est concerné par les valeurs demandées.' };
+  const model = count('model'), exported = count('export'), file = count('file'), extra = count('extra'), unknown = count('unknown');
+  const parts = [...(model > 0 ? [`${plural(model, 'valeur')} à corriger dans la maquette`] : []), ...(exported > 0 ? [`${plural(exported, 'valeur')} à vérifier dans l’export IFC`] : []), ...(file > 0 ? [`${plural(file, 'valeur')} à compléter dans l’IFC`] : []), ...(extra > 0 ? [plural(extra, 'présence interdite par une règle', 'présences interdites par une règle')] : [])];
+  const counted = result.general.find(({ id }) => id === 'rule-count');
+  if (counted?.level === 'attention') parts.push(counted.text.replace(/\.$/, ''));
+  if (checked === 0 && parts.length === 0) return { checked, sentence: 'Aucun élément n’est concerné par les valeurs demandées.' };
   if (parts.length > 0) return { checked, sentence: `${parts.join(', ')}.` };
   if (unknown === checked) return { checked, sentence: 'Aucune valeur n’a pu être vérifiée.' };
-  return { checked, sentence: unknown > 0 ? 'Tout ce qui a pu être vérifié est conforme.' : 'Toutes les valeurs demandées sont là.' };
+  return { checked, sentence: unknown > 0 || skipped > 0 || counted?.level === 'info' ? 'Tout ce qui a pu être vérifié est conforme.' : 'Toutes les valeurs demandées sont là.' };
 }
 
 /**
