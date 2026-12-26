@@ -23,6 +23,8 @@ export interface Answer {
 
 type Result = Record<string, unknown>;
 const cell = (value: unknown): string => (value === null || value === undefined ? '—' : typeof value === 'object' ? JSON.stringify(value) : formatValue(value as PropValue));
+/** « 2027-01-04 » se lit 04/01/2027 ; la valeur écrite dans la maquette, elle, ne change pas. */
+const date = (value: unknown): string => String(value).replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1');
 const number = (value: unknown): string => (typeof value === 'number' ? formatValue(value) : '—');
 const table = (columns: string[], rows: string[][], total = rows.length): Table => ({ columns, rows: rows.slice(0, TABLE_ROWS), ...(total > Math.min(rows.length, TABLE_ROWS) ? { more: total - Math.min(rows.length, TABLE_ROWS) } : {}) });
 
@@ -94,8 +96,8 @@ export function answerFor(name: string, args: Record<string, unknown>, outcome: 
       const periods = (result.periods ?? []) as Result[];
       return {
         kind: result.unchanged ? 'read' : 'write',
-        text: `${result.unchanged ? 'Ces dates étaient déjà écrites' : 'Dates de début et de fin écrites'} sur ${plural(Number(result.elements) || 0, 'élément')}, du ${result.from} au ${result.to}${perGroup(result)}.${opened}`,
-        table: table(['Période', 'Éléments', 'Début', 'Fin'], periods.map((period) => [String(period.value), cell(period.elements), String(period.from), String(period.to)]), periods.length + (Number(result.morePeriods) || 0)),
+        text: `${result.unchanged ? 'Ces dates étaient déjà écrites' : 'Dates de début et de fin écrites'} sur ${plural(Number(result.elements) || 0, 'élément')}, du ${date(result.from)} au ${date(result.to)}${perGroup(result)}.${opened}`,
+        table: table(['Période', 'Éléments', 'Début', 'Fin'], periods.map((period) => [String(period.value), cell(period.elements), date(period.from), date(period.to)]), periods.length + (Number(result.morePeriods) || 0)),
       };
     }
     case 'count_by': {
@@ -194,7 +196,7 @@ export function previewAnswer(name: string, outcome: ToolOutcome, total: number)
   const periods = (result.periods ?? []) as Result[];
   return {
     kind: 'read',
-    text: `Écrire des dates de début et de fin sur ${plural(count, 'élément')}${whole}, du ${result.from} au ${result.to}${perGroup(result)} ? Rien n’est écrit avant « Appliquer ».`,
-    table: table(['Période', 'Éléments', 'Début', 'Fin'], periods.map((period) => [String(period.value), cell(period.elements), String(period.from), String(period.to)]), periods.length),
+    text: `Écrire des dates de début et de fin sur ${plural(count, 'élément')}${whole}, du ${date(result.from)} au ${date(result.to)}${perGroup(result)} ? Rien n’est écrit avant « Appliquer ».`,
+    table: table(['Période', 'Éléments', 'Début', 'Fin'], periods.map((period) => [String(period.value), cell(period.elements), date(period.from), date(period.to)]), periods.length),
   };
 }

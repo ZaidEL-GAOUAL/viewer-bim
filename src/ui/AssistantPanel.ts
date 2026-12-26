@@ -44,6 +44,8 @@ export class AssistantPanel {
   private provider = '';
   /** La dernière vérification du service a échoué : l'état le dit au lieu de rester sur « connexion… ». */
   private unreachable = false;
+  /** Le service demande un compte et la personne n'est pas connectée : ce n'est pas une panne. */
+  private needsAccount = false;
   private api: ApiSettings | null = null;
   private readonly usage = new SessionUsage();
   private readonly settings: AssistantSettings;
@@ -107,9 +109,10 @@ export class AssistantPanel {
       const status = await fetchStatus(this.url);
       if (this.api) return;
       this.provider = status.providers.map((item) => item.name).join(', ');
-      this.unreachable = false;
-    } catch {
+      this.unreachable = this.needsAccount = false;
+    } catch (error) {
       if (!this.api) { this.provider = ''; this.unreachable = true; }
+      this.needsAccount = error instanceof AssistantError && error.needsAccount;
     }
     this.syncStatus();
   }
@@ -118,9 +121,10 @@ export class AssistantPanel {
     const lost = this.url !== '' && this.unreachable && !this.provider && !this.api;
     this.status.textContent = !this.app.model ? 'Ouvrez une maquette pour utiliser l’assistant.'
       : !this.url ? 'Sans service d’IA, il comprend les commandes simples.'
+      : lost && this.needsAccount ? 'Sans compte, il comprend les commandes simples. Connectez-vous pour les questions libres.'
       : lost ? 'Le service d’IA ne répond pas : seules les commandes simples marchent.'
       : 'Vos questions partent au service d’IA, jamais le fichier entier.';
-    this.status.classList.toggle('warning', lost && this.app.model !== null);
+    this.status.classList.toggle('warning', lost && !this.needsAccount && this.app.model !== null);
     this.status.title = this.url && !lost ? serviceLine(this.provider, false) : COMMANDS_HELP;
     this.input.disabled = !this.app.model;
     this.send.disabled = !this.app.model || this.busy !== null;
@@ -292,7 +296,10 @@ export class AssistantPanel {
     else if (parsed) this.runCommand(text, parsed);
     else if (this.translator) await this.translate(text);
     else {
-      this.line('note', `${this.url ? 'Le service d’IA ne répond pas' : 'Pas de service d’IA'} : je ne comprends que les commandes simples. ${COMMANDS_HELP}`);
+      const why = !this.url ? 'Pas de service d’IA : je ne comprends que les commandes simples.'
+        : this.needsAccount ? 'Cette question demande un compte : connectez-vous. Sans compte, je comprends les commandes simples.'
+        : 'Le service d’IA ne répond pas : je ne comprends que les commandes simples.';
+      this.line('note', `${why} ${COMMANDS_HELP}`);
       if (this.url) void this.checkService();
     }
     this.syncStatus();

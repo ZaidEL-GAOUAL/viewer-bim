@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Viewer BIM : contrôler un IFC face à son fichier Revit, dans le navigateur</title>
-  <meta name="description" content="Ouvrez une maquette Revit ou IFC dans le navigateur, sans installation. Voyez les propriétés absentes de la maquette ou perdues à l’export IFC, et sortez un rapport daté à joindre à votre livraison.">
+  <title>Viewer BIM : visionneuse Revit et IFC avec assistant IA</title>
+  <meta name="description" content="Ouvrez un fichier Revit ou IFC dans le navigateur, sans Revit. Écrivez « masque la toiture », l’assistant IA le fait. Avant l’envoi, voyez ce qui manque.">
   <link rel="canonical" href="{{env "SITE_URL"}}/">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#1b1d1a">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="fr_FR">
   <meta property="og:site_name" content="Viewer BIM">
-  <meta property="og:title" content="Avant d’envoyer l’IFC, voyez ce qu’il y manque">
-  <meta property="og:description" content="Le fichier Revit d’un côté, son export IFC de l’autre : les valeurs absentes, les valeurs perdues, et un rapport daté.">
+  <meta property="og:title" content="Écrivez « masque la toiture ». La maquette le fait.">
+  <meta property="og:description" content="Ouvrez un fichier Revit ou IFC dans le navigateur, sans Revit. L’assistant IA masque, isole, colorie et compte à votre demande. Avant d’envoyer un IFC, voyez ce qui manque.">
   <meta property="og:url" content="{{env "SITE_URL"}}/">
   <meta property="og:image" content="{{env "SITE_URL"}}/images/partage.png">
   <meta property="og:image:width" content="1200">
@@ -32,15 +32,16 @@
         "applicationCategory": "DesignApplication",
         "operatingSystem": "Navigateur web récent",
         "inLanguage": "fr",
-        "screenshot": "{{env "SITE_URL"}}/images/controle-clair.webp",
-        "description": "Visionneuse de maquettes Revit et IFC dans le navigateur, avec contrôle des propriétés avant livraison, comparaison, quantités et suivi de chantier.",
-        "featureList": ["Lecture des fichiers Revit et IFC", "Contrôle avant livraison Revit et IFC", "Vérification d’un fichier IDS", "Comparaison de deux versions", "Quantités vers Excel", "Suivi de chantier et export BCF"]
+        "screenshot": "{{env "SITE_URL"}}/images/assistant-masquer-clair.webp",
+        "description": "Visionneuse de maquettes Revit et IFC dans le navigateur, sans Revit, avec un assistant IA qui agit sur la vue 3D, un contrôle des propriétés avant livraison, la comparaison, les quantités et le suivi de chantier.",
+        "featureList": ["Lecture des fichiers Revit et IFC, sans Revit", "Assistant IA qui masque, isole, colorie, compte et complète la maquette", "Contrôle avant livraison Revit et IFC", "Vérification d’un fichier IDS", "Comparaison de deux versions", "Quantités vers Excel", "Suivi de chantier et export BCF"]
       },
       {
         "@type": "FAQPage",
         "mainEntity": [
           { "@type": "Question", "name": "Faut-il Revit pour ouvrir un fichier .rvt ?", "acceptedAnswer": { "@type": "Answer", "text": "Non. Le fichier est lu directement dans le navigateur, sans Revit et sans compte Autodesk. Il n’est jamais modifié." } },
           { "@type": "Question", "name": "Mes maquettes sont-elles envoyées sur un serveur ?", "acceptedAnswer": { "@type": "Answer", "text": "Ouvrir et contrôler un fichier se fait sur votre poste : rien n’est envoyé. Un fichier part sur le serveur seulement si vous choisissez de l’enregistrer dans un projet." } },
+          { "@type": "Question", "name": "Que peut faire l’assistant IA dans une maquette ?", "acceptedAnswer": { "@type": "Answer", "text": "Il masque, isole, colorie et fait ressortir des éléments. Il répond aux questions sur la maquette, ajoute des propriétés et écrit les dates d’un planning. Il ne modifie ni les formes 3D, ni le fichier que vous avez ouvert, et chaque changement s’annule." } },
           { "@type": "Question", "name": "Comment savoir si une propriété manque dans Revit ou s’est perdue à l’export IFC ?", "acceptedAnswer": { "@type": "Answer", "text": "Ouvrez le fichier Revit, puis son export IFC. Le contrôle rapproche les éléments par leur identifiant IFC et dit, pour chaque valeur demandée, si elle est absente ou vide dans Revit, présente dans Revit mais absente de l’IFC, ou différente entre les deux." } },
           { "@type": "Question", "name": "Peut-on contrôler un IFC seul ?", "acceptedAnswer": { "@type": "Answer", "text": "Oui. Le contrôle vérifie alors ce que contient l’IFC : valeurs demandées, identifiants en double, éléments sans niveau et classes génériques." } }
         ]
@@ -54,7 +55,8 @@
   <header class="entete">
     <a class="marque" href="/"><img src="/images/icone.svg" alt="" width="26" height="26">Viewer BIM</a>
     <nav aria-label="Principale">
-      <a href="#controle">Le contrôle</a>
+      <a href="#assistant">Assistant IA</a>
+      <a href="#controle">Contrôle IFC</a>
       <a href="#fonctions">Fonctions</a>
       <a href="#metiers">Par métier</a>
       <a href="#entreprise">En entreprise</a>
@@ -68,15 +70,95 @@
   <main id="contenu">
     <section class="ouverture">
       <div class="ouverture-texte">
-        <h1>Avant d’envoyer l’IFC, voyez ce qu’il y manque.</h1>
-        <p class="chapeau">Ouvrez le fichier Revit et son export IFC dans le navigateur. Pour chaque valeur demandée, vous savez si elle est à remplir dans la maquette ou si elle s’est perdue à l’export.</p>
+        <h1><span>Écrivez «&nbsp;masque la&nbsp;toiture&nbsp;».</span> <span>La maquette le fait.</span></h1>
+        <p class="chapeau">Viewer BIM ouvre vos fichiers Revit et IFC dans le navigateur, sans Revit. Vous demandez avec vos mots, l’assistant IA masque, isole, colorie ou compte.</p>
+        <p class="chapeau">Et <a href="#controle">avant d’envoyer un IFC</a>, vous voyez ce qui reste à remplir et ce qui s’est perdu à l’export.</p>
         <p class="actions">
           <a class="bouton grand" href="/app/">Ouvrir une maquette</a>
           <a class="bouton grand discret" href="/app/compte.html#inscription">Créer un compte</a>
         </p>
-        <p class="note">Rien à installer. Pas de compte pour ouvrir un fichier. Il reste sur votre poste tant que vous ne l’enregistrez pas dans un projet.</p>
+        <p class="note">Rien à installer, pas de compte pour commencer. Votre fichier reste sur votre poste tant que vous ne l’enregistrez pas dans un projet. Pas de fichier sous la main ? <a href="/app/?visite=&amp;chapitre=assistant">Essayez sur un bâtiment d’exemple</a>.</p>
       </div>
 
+      <figure class="capture">
+        <picture>
+          <source srcset="/images/ouverture-sombre.webp" media="(prefers-color-scheme: dark)">
+          <img src="/images/ouverture-clair.webp" width="1406" height="1158" fetchpriority="high" decoding="async" alt="L’application : la demande « Masque la toiture » dans la conversation avec l’assistant, sa réponse « 1 élément masqué », et à côté le bâtiment ouvert par le dessus.">
+        </picture>
+      </figure>
+    </section>
+
+    <section id="assistant" class="assistant">
+      <h2><span>Masquer, isoler, colorier, compter :</span> <span>l’assistant IA s’en charge.</span></h2>
+      <p class="intro">Plus besoin de chercher le bon menu ou le bon filtre. Écrivez ce que vous voulez voir, et la vue 3D change sous vos yeux.</p>
+      <div class="demandes" role="radiogroup" aria-labelledby="demandes-titre">
+        <h3 id="demandes-titre">Choisissez une demande, voyez le résultat</h3>
+        <input type="radio" name="demande" id="demande-isoler" checked><label for="demande-isoler">N’affiche que le niveau R+1</label>
+        <input type="radio" name="demande" id="demande-masquer"><label for="demande-masquer">Masque la toiture</label>
+        <input type="radio" name="demande" id="demande-colorier"><label for="demande-colorier">Colorie les fenêtres en bleu</label>
+        <input type="radio" name="demande" id="demande-reperer"><label for="demande-reperer">Fais ressortir les poteaux</label>
+        <input type="radio" name="demande" id="demande-chercher"><label for="demande-chercher">Combien d’éléments par matériau ?</label>
+        <input type="radio" name="demande" id="demande-planifier"><label for="demande-planifier">Planning à partir du 4 janvier 2027, trois semaines par niveau</label>
+        <div class="resultats">
+          <figure class="capture vue-isoler">
+            <picture>
+              <source srcset="/images/assistant-isoler-sombre.webp" media="(prefers-color-scheme: dark)">
+              <img src="/images/assistant-isoler-clair.webp" width="2320" height="1360" loading="lazy" decoding="async" alt="L’assistant a isolé le niveau R+1 : on voit ses murs, ses cloisons, ses portes et ses poteaux, sans les autres étages.">
+            </picture>
+            <figcaption>Il ne reste que le niveau R+1 à l’écran : 73 éléments sur 220.</figcaption>
+          </figure>
+          <figure class="capture vue-masquer">
+            <picture>
+              <source srcset="/images/assistant-masquer-sombre.webp" media="(prefers-color-scheme: dark)">
+              <img src="/images/assistant-masquer-clair.webp" width="2320" height="1360" loading="lazy" decoding="async" alt="L’assistant a masqué la toiture : le bâtiment est ouvert par le dessus.">
+            </picture>
+            <figcaption>La toiture disparaît : on voit l’intérieur du dernier étage.</figcaption>
+          </figure>
+          <figure class="capture vue-colorier">
+            <picture>
+              <source srcset="/images/assistant-colorier-sombre.webp" media="(prefers-color-scheme: dark)">
+              <img src="/images/assistant-colorier-clair.webp" width="2320" height="1360" loading="lazy" decoding="async" alt="L’assistant a colorié toutes les fenêtres du bâtiment en bleu.">
+            </picture>
+            <figcaption>Les 30 fenêtres passent en bleu, le reste ne change pas.</figcaption>
+          </figure>
+          <figure class="capture vue-reperer">
+            <picture>
+              <source srcset="/images/assistant-reperer-sombre.webp" media="(prefers-color-scheme: dark)">
+              <img src="/images/assistant-reperer-clair.webp" width="2320" height="1360" loading="lazy" decoding="async" alt="L’assistant a mis les poteaux en évidence dans un bâtiment devenu transparent.">
+            </picture>
+            <figcaption>Les 35 poteaux ressortent, tout le reste s’efface. Leurs propriétés s’affichent à droite.</figcaption>
+          </figure>
+          <figure class="capture vue-chercher">
+            <picture>
+              <source srcset="/images/assistant-chercher-sombre.webp" media="(prefers-color-scheme: dark)">
+              <img src="/images/assistant-chercher-clair.webp" width="2320" height="1360" loading="lazy" decoding="async" alt="L’assistant répond par un tableau : 126 éléments en enduit, 38 en béton, 30 en aluminium et verre, 18 en plâtre, 6 en bois, 1 en béton avec étanchéité, 1 sans matériau.">
+            </picture>
+            <figcaption>La réponse arrive en tableau, avec l’élément auquel il manque un matériau.</figcaption>
+          </figure>
+          <figure class="capture vue-planifier">
+            <picture>
+              <source srcset="/images/assistant-planifier-sombre.webp" media="(prefers-color-scheme: dark)">
+              <img src="/images/assistant-planifier-clair.webp" width="2320" height="1360" loading="lazy" decoding="async" alt="L’assistant propose un planning du 4 janvier au 28 mars 2027, un niveau après l’autre, avec les boutons Appliquer et Annuler.">
+            </picture>
+            <figcaption>Les dates sont proposées niveau par niveau. Rien n’est écrit avant « Appliquer ».</figcaption>
+          </figure>
+        </div>
+      </div>
+      <div class="actions"><a class="bouton grand" href="/app/?visite=&amp;chapitre=assistant">Essayer l’assistant</a><p class="note">Sur un bâtiment d’exemple, sans compte.{{/* installation */}} Les questions libres en demandent un.{{/* fin */}}</p></div>
+      <div class="fonctions">
+        <div><h3>Mieux voir</h3><p>Masquer, n’afficher qu’une partie, colorier, rendre transparent, faire ressortir, cadrer la vue sur un élément.</p></div>
+        <div><h3>Trouver et compter</h3><p>Les éléments sans matériau, le nombre de portes par niveau, un calcul sur des longueurs ou des volumes, un résumé de la maquette.</p></div>
+        <div><h3>Compléter</h3><p>Ajouter une propriété à tous les murs, ranger l’arborescence par lot, écrire les dates du planning.</p></div>
+      </div>
+      <div class="garanties">
+        <p>Chaque changement a son bouton « Annuler ». Avant d’écrire sur plus de 200 éléments, l’assistant montre ce qu’il va faire et attend votre accord. Il ne touche jamais aux formes 3D.</p>
+        <p>Les demandes courantes se font sans service d’IA. Pour les autres, ce service reçoit votre question et les propriétés utiles, jamais le fichier.</p>
+      </div>
+    </section>
+
+    <section id="controle" class="bloc">
+      <h2>Avant d’envoyer l’IFC, voyez ce qui manque</h2>
+      <p class="intro">Ouvrez le fichier Revit et son export IFC. Pour chaque valeur demandée par votre cahier des charges ou un fichier IDS, vous savez si elle est à remplir dans la maquette ou si elle s’est perdue à l’export.</p>
       <figure class="exemple">
         <div class="exemple-table" role="region" aria-label="Exemple de contrôle" tabindex="0">
           <table>
@@ -91,10 +173,6 @@
           </table>
         </div>
       </figure>
-    </section>
-
-    <section id="controle" class="bloc">
-      <h2>Un contrôle en trois gestes</h2>
       <ol class="etapes">
         <li><h3>Ouvrez la maquette</h3><p>Déposez le fichier <strong>.rvt</strong> dans la page, puis son export <strong>.ifc</strong>. Un IFC seul se contrôle aussi.</p></li>
         <li><h3>Choisissez les exigences</h3><p>Un fichier IDS, la liste de votre cahier des charges, ou la liste de départ fournie, à adapter.</p></li>
@@ -111,9 +189,9 @@
     </section>
 
     <section id="fonctions" class="bloc">
-      <h2>Ce que vous pouvez faire avec une maquette</h2>
+      <h2>Du fichier Revit au suivi de chantier, dans un seul outil</h2>
       <div class="fonctions">
-        <div><h3>Ouvrir Revit, IFC, GLB et USD</h3><p>Les fichiers <strong>.rvt</strong> et <strong>.rfa</strong> se lisent sans Revit. Coupes, mesures, vues, couleurs par propriété.</p></div>
+        <div><h3>Ouvrir un fichier Revit sans Revit</h3><p>Les <strong>.rvt</strong> et <strong>.rfa</strong> de 2012 à 2027 s’ouvrent dans le navigateur, comme les IFC, GLB et USD. Coupes, mesures, vues, couleurs par propriété.</p></div>
         <div><h3>Réunir et comparer</h3><p>Plusieurs maquettes dans la même vue. Ce qui a été ajouté, supprimé ou modifié entre deux versions. Les éléments qui se croisent.</p></div>
         <div><h3>Sortir les quantités</h3><p>Longueurs, surfaces et volumes par niveau et par type, dans un fichier Excel prêt à trier.</p></div>
         <div><h3>Suivre le chantier</h3><p>Observations placées dans la maquette, photos, plans, échéances. Échange avec les autres logiciels au format BCF.</p></div>
@@ -144,7 +222,7 @@
     </section>
 
     <section id="entreprise" class="bloc">
-      <h2>Pour travailler à plusieurs</h2>
+      <h2>À plusieurs, sur votre propre serveur</h2>
       {{/* démonstration : <p class="intro">Ce site est une démonstration : ouvrir une maquette, étudier un site et suivre un chantier s’y essaient librement. Un compte y sert au suivi de chantier. Ce qui suit fait partie de la version à installer sur votre serveur.</p> */}}
       <div class="deux">
         <ul class="liste">
@@ -154,9 +232,9 @@
           <li><strong>Consommation visible.</strong> Espace utilisé et assistant IA, par personne et par projet, avec des limites.</li>
         </ul>
         <div class="encadre">
-          <h3>Sur votre propre serveur</h3>
-          <p>L’ensemble s’installe avec Docker, sur une machine du bureau ou dans le cloud. La base de données et les fichiers restent chez vous.</p>
-          <p>L’assistant IA est désactivé tant que l’administrateur de l’entreprise ne l’active pas.</p>
+          <h3>Vos fichiers restent entre vos mains</h3>
+          <p>L’ensemble s’installe avec Docker, sur une machine du bureau ou chez l’hébergeur de votre choix. La base de données et les fichiers y restent.</p>
+          <p>L’assistant IA fonctionne avec un service d’IA en ligne ou installé chez vous. Il est désactivé tant que l’administrateur de l’entreprise ne l’active pas.</p>
         </div>
       </div>
     </section>
@@ -166,6 +244,7 @@
       <div class="questions">
         <details><summary>Faut-il Revit pour ouvrir un fichier .rvt ?</summary><p>Non. Le fichier est lu directement dans le navigateur, sans Revit et sans compte Autodesk. Il n’est jamais modifié.</p></details>
         <details><summary>Mes maquettes sont-elles envoyées sur un serveur ?</summary><p>Ouvrir et contrôler un fichier se fait sur votre poste : rien n’est envoyé. Un fichier part sur le serveur seulement si vous choisissez de l’enregistrer dans un projet.</p><p>Deux fonctions font appel à l’extérieur quand vous les utilisez : les fonds de carte, et l’assistant IA, qui reçoit votre question et les propriétés qu’elle concerne.</p></details>
+        <details><summary>Que peut faire l’assistant IA dans une maquette ?</summary><p>Il masque, isole, colorie et fait ressortir des éléments. Il répond aux questions sur la maquette, ajoute des propriétés et écrit les dates d’un planning. Il ne modifie ni les formes 3D, ni le fichier que vous avez ouvert, et chaque changement s’annule.</p></details>
         <details><summary>Comment savoir si une propriété manque dans Revit ou s’est perdue à l’export IFC ?</summary><p>Ouvrez le fichier Revit, puis son export IFC. Le contrôle rapproche les éléments par leur identifiant IFC et dit, pour chaque valeur demandée, si elle est absente ou vide dans Revit, présente dans Revit mais absente de l’IFC, ou différente entre les deux.</p></details>
         <details><summary>Peut-on contrôler un IFC seul ?</summary><p>Oui. Le contrôle vérifie alors ce que contient l’IFC : valeurs demandées, identifiants en double, éléments sans niveau et classes génériques.</p></details>
         <details><summary>Quelles versions de Revit et d’IFC sont lues ?</summary><p>Les fichiers Revit de 2012 à 2027, et les IFC 2x3, 4 et 4.3. Quand une forme n’a pas pu être lue entièrement, l’application le signale.</p></details>
@@ -174,7 +253,7 @@
     </section>
 
     <section class="appel">
-      <h2>Essayez avec votre prochain export.</h2>
+      <h2>Ouvrez une maquette, écrivez votre première demande.</h2>
       <p class="actions"><a class="bouton grand" href="/app/">Ouvrir une maquette</a><a class="bouton grand discret" href="/app/compte.html#inscription">Créer un compte</a></p>
     </section>
   </main>
