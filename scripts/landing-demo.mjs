@@ -4,8 +4,9 @@ import { join } from 'node:path';
 // La page d'accueil (landing/index.html) sur le site de démonstration, dans accueil/. Une seule source : sur une installation, Caddy
 // remplit ses gabarits ; ici, la construction du site le fait, avec des chemins relatifs (GitHub Pages sert le site dans un sous-dossier).
 // Deux commentaires de gabarit, que Caddy retire, disent ce qui change :
-//   {{/* installation */}}…{{/* fin */}}   n'existe que sur une installation (les comptes de l'entreprise)
+//   {{/* installation */}}…{{/* fin */}}   n'existe que sur une installation
 //   {{/* démonstration : … */}}            n'existe que sur la démonstration
+// Les boutons de compte mènent à celui du suivi de chantier, le seul de la démonstration.
 
 export const DEMO_ADDRESS = 'https://zaidel-gaoual.github.io/viewer-bim/accueil';
 
@@ -14,6 +15,8 @@ export function demoPage(html, address = DEMO_ADDRESS) {
     .replace(/[ \t]*\{\{\/\* installation \*\/\}\}.*?\{\{\/\* fin \*\/\}\}\n?/gs, '')
     .replace(/\{\{\/\* démonstration : (.*?) \*\/\}\}/gs, '$1')
     .replaceAll('{{env "SITE_URL"}}', address)
+    .replaceAll('"/app/compte.html#inscription"', '"../chantier.html#/compte/inscription"')
+    .replaceAll('"/app/compte.html"', '"../chantier.html#/compte"')
     .replaceAll('="/app/', '="../')
     .replaceAll('href="/"', 'href="./"')
     .replace(/((?:href|src|srcset)=")\/(?!\/)/g, '$1');

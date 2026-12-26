@@ -404,7 +404,7 @@ export class ChantierPage {
 
   private async screen(hash: string): Promise<Screen> {
     const [a, b, c, d, e, f] = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
-    if (a === 'compte') return this.accountScreen();
+    if (a === 'compte') return this.accountScreen(b === 'inscription' ? 'up' : 'in');
     if (a === 'mentions') return this.legalScreen();
     if (a !== 'p' || !b) return this.projectsScreen();
     const project = await this.store.project(b);
@@ -1104,7 +1104,7 @@ export class ChantierPage {
 
   // ------------------------------------------------------------------ compte
 
-  private async accountScreen(): Promise<Screen> {
+  private async accountScreen(first: 'in' | 'up'): Promise<Screen> {
     const { store } = this;
     const profile = await store.profile();
     const back = { label: 'Projets', href: '#/' };
@@ -1166,11 +1166,11 @@ export class ChantierPage {
       signIn.hidden = value !== 'in';
       signUp.hidden = value !== 'up';
     };
-    show('in');
+    show(first);
     return page('Compte',
       h('p', { class: 'ch-hint', text: 'Avec un compte, vous retrouvez vos observations sur vos autres appareils et vous les partagez avec votre équipe.' }),
       this.options.demo ? notice({ text: 'Démonstration : le serveur est simulé dans ce navigateur, aucun e-mail n’est envoyé.' }) : null,
-      segmented({ label: 'Compte', value: 'in', options: [{ value: 'in', label: 'Se connecter' }, { value: 'up', label: 'Créer un compte' }], onChange: show }),
+      segmented({ label: 'Compte', value: first, options: [{ value: 'in', label: 'Se connecter' }, { value: 'up', label: 'Créer un compte' }], onChange: show }),
       signIn, signUp);
   }
 
