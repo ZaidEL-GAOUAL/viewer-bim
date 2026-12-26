@@ -5,20 +5,21 @@ import '@fontsource-variable/public-sans/wght.css';
 import '../styles.css';
 import './compte.css';
 import { button, h } from '../ui/dom.ts';
-import { createGuide } from '../ui/guide.ts';
+import { createGuide, guideSeen, setGuideAccount } from '../ui/guide.ts';
 import { applyTheme, pageHeader } from '../ui/header.ts';
 import { icon, type IconName } from '../ui/icons.ts';
 import { confirm, notice, tabs } from '../ui/kit.ts';
-import { accountScreen } from './account.ts';
+import { accountScreen, mayCreateCompany } from './account.ts';
 import { PlatformError, api } from './api.ts';
 import { companyScreen } from './company.ts';
-import type { CompanyRef, Instance, Me } from './contract.ts';
+import { compteChapters, type TourParts } from './compteTour.ts';
+import type { CompanyRef, Instance, Me, ProjectSummary } from './contract.ts';
 import { link, messageOf } from './forms.ts';
 import { accountCase } from './header.ts';
 import { instanceScreen } from './instance.ts';
 import { projectScreen, projectsScreen } from './projects.ts';
 import { confirmAddress, forgot, invitation, register, registered, removed, resetPassword, setup, signIn, type SignedOut } from './register.ts';
-import type { Screen } from './screen.ts';
+import { canManage, type Screen } from './screen.ts';
 import { applyContext, chosenCompany, followBar, isOwnPage, loadMe, signOut } from './session.ts';
 
 applyTheme();
@@ -31,7 +32,7 @@ const PARTS: readonly { id: string; label: string; icon: IconName; href: string;
   { id: 'serveur', label: 'Serveur', icon: 'settings', href: '#/serveur', server: true },
 ];
 const places = h('nav', { class: 'page-tabs', attrs: { 'aria-label': 'Projets et entreprise' } });
-const header = pageHeader({ current: 'compte', title: [places], guide: () => (managed() ? () => void guide.start() : null) });
+const header = pageHeader({ current: 'compte', title: [places], guide: () => (me ? () => void findProject().then(() => guide.open()) : null) });
 const nav = h('div', { class: 'cp-nav' });
 const main = h('main', { class: 'cp-main', attrs: { id: 'contenu' } });
 const toast = h('div', { class: 'cp-toast', attrs: { role: 'status' } });
@@ -79,22 +80,35 @@ async function leave(): Promise<void> {
   go('#connexion');
 }
 
-/** L'entreprise que cette personne gère, celle qu'elle a choisie d'abord : la visite montre comment y mettre les gens. */
-function managed(): CompanyRef | null {
-  const mine = (me?.companies ?? []).filter((company) => company.kind === 'company' && company.role !== 'member' && !company.suspended);
-  return mine.find((company) => company.id === (me && chosenCompany(me)?.id)) ?? mine[0] ?? null;
+/** L'entreprise dont la visite montre les écrans : celle que cette personne gère, celle qu'elle a choisie d'abord ; sinon la sienne. */
+function toured(): CompanyRef | null {
+  const mine = (me?.companies ?? []).filter((company) => company.kind === 'company' && !company.suspended), chosen = me && chosenCompany(me)?.id;
+  const best = (list: CompanyRef[]) => list.find((company) => company.id === chosen) ?? list[0];
+  return best(mine.filter((company) => company.role !== 'member')) ?? best(mine) ?? null;
 }
-const people = () => main.querySelector('.cp-people');
+/** Le projet que la visite montre : celui qui est ouvert, sinon le premier qui a des fichiers. */
+let project: TourParts['project'] = null;
+async function findProject(): Promise<void> {
+  const list = await api<ProjectSummary[]>('GET', '/projects').catch((): ProjectSummary[] => []), at = /^#\/projet\/([^/]+)/.exec(location.hash)?.[1];
+  const best = list.find((item) => item.id === at) ?? list.find((item) => item.files > 0) ?? list[0];
+  project = best ? { id: best.id, editor: best.role !== 'guest', manage: canManage(best) } : null;
+}
 const guide = createGuide({
-  id: 'entreprise', host: document.body, offer: 'Quelques conseils pour donner à chacun ses outils.',
-  prepare: () => { if (!people()) go(`#/entreprise/${managed()!.id}/personnes`); },
-  // Ils sont tous dans « Personnes » : ailleurs, la visite attend qu'on y revienne.
-  tips: () => [
-    { target: () => people() && main.querySelector('.tab[href$="/profils"]'), title: 'Créez un profil', text: 'Un profil réunit les outils d’un métier : dessinateur, conducteur de travaux…' },
-    { target: () => people() && main.querySelector('.cp-head button.primary'), title: 'Invitez vos collègues', text: 'Chacun crée son compte avec un lien. Son profil se choisit dans l’invitation.' },
-    { target: () => people()?.querySelector('select'), title: 'Changez un profil ici', text: 'Choisissez dans la ligne de la personne : c’est enregistré aussitôt.' },
-    { target: () => (people() && !managed()?.aiEnabled ? main.querySelector('.tab[href$="/reglages"]') : null), title: 'Ouvrez l’assistant IA', text: 'Il est fermé au départ, car les questions partent à un service d’IA. L’interrupteur « Assistant IA » est dans « Réglages ».' },
-  ],
+  id: 'compte', host: document.body,
+  prepare: findProject,
+  chapters: () => compteChapters({
+    main, project, company: toured(), mayCreate: me !== null && mayCreateCompany(screen()), server: me?.instanceAdmin ?? false,
+    go: async (hash) => {
+      if ((location.hash || '#/') !== hash) {
+        // Demandé ici, avant de changer d'adresse : la visite attend la réponse.
+        if (unsaved() && !await askLeave()) return;
+        unsaved = () => false;
+        location.hash = hash;
+        await new Promise((resolve) => window.addEventListener('hashchange', resolve, { once: true }));
+      }
+      await showing;
+    },
+  }),
 });
 
 const signedOut = (): SignedOut => ({ instance, onSession: open, go });
@@ -138,6 +152,7 @@ const lost = (): HTMLElement[] => [notice({ tone: 'warning', title: 'Introuvable
 function showAccount(): void {
   applyContext(me, null);
   header.setAccount(me ? accountCase(me, () => void leave()) : null);
+  setGuideAccount(me !== null);
 }
 function showParts(current: string | null): void {
   const parts = me && current ? PARTS.filter((part) => !part.server || me!.instanceAdmin) : [];
@@ -156,8 +171,11 @@ async function privateScreen(hash: string): Promise<{ part: string; content: HTM
   return { part: 'projets', content: await projectsScreen(at) };
 }
 
+/** L'écran demandé en dernier : tenu quand il est affiché. */
+let showing: Promise<void> = Promise.resolve();
 /** Montre l'écran de l'adresse. `moved` : on vient d'y arriver (le titre prend le focus, la page remonte). */
-async function show(moved = true): Promise<void> {
+const show = (moved = true): Promise<void> => (showing = display(moved));
+async function display(moved: boolean): Promise<void> {
   const ticket = ++asked;
   const link = /^#(installation|confirmer|invitation|mot-de-passe)=([\w-]+)$/.exec(location.hash);
   // L'état de l'historique reste dans cet onglet : la page relue (F5) retrouve le lien, que l'adresse ne montre plus.
@@ -195,7 +213,10 @@ async function show(moved = true): Promise<void> {
   unsaved = () => false;
   main.replaceChildren(...content);
   // Sur les listes seulement : ailleurs, la carte se poserait sur ce qu'on est en train de remplir.
-  guide.offer(managed() !== null && (people() !== null || (part === 'projets' && !hash.startsWith('#/projet/'))));
+  if (part !== 'projets' || hash.startsWith('#/projet/')) guide.offer(false);
+  else if (!guideSeen('compte')) void findProject().then(() => { if (ticket === asked) guide.offer(); });
+  // Venue d'un autre écran, la visite continue une fois connecté.
+  if (part) guide.resume();
   const title = main.querySelector('h1');
   document.title = `${title?.textContent ?? 'Compte'} · Viewer BIM`;
   // Sur un téléphone, la rangée d'onglets défile : celui où l'on est reste visible.

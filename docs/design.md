@@ -41,10 +41,14 @@ Des gris neutres, l'encre noire pour agir, et l'orange pour une seule chose : **
 
 ## La visite guidée
 
-Une par page (`src/ui/guide.ts`), pour ce qu'on ne devine pas ; un écran qui n'a qu'une chose à faire n'en a pas.
+Elle montre tout ce que la personne peut faire, écran par écran (`src/ui/guide.ts`) : la maquette et chacun de ses outils (`maquetteTour.ts`), l'étude de site (`siteTour.ts`), le chantier (`chantierTour.ts`), les projets, l'entreprise et le compte (`compteTour.ts`).
 
-- Proposée, jamais lancée d'office : une petite carte dans un coin libre, qui ne bloque rien. Sept conseils au plus, deux phrases courtes chacun, contre le vrai bouton.
-- « Passer » et Échap la ferment ; passée ou finie, elle ne revient pas dans ce navigateur. « Menu », « Visite guidée » la relance.
+- Proposée, jamais lancée d'office : une petite carte dans un coin libre, qui ne bloque rien.
+- Par chapitres, de un à cinq conseils chacun, deux phrases courtes contre le vrai bouton. Le nom du chapitre, en haut de la carte, ouvre le sommaire : on y choisit un chapitre, ou un autre écran. Au dernier conseil d'un écran, la visite propose le suivant.
+- Un conseil met la page dans l'état dont il parle (il ouvre le panneau, il choisit un élément), et « Précédent » y revient.
+- Chacun a la sienne : les outils de son profil, les écrans qu'il a, ce que son rôle permet. Un chapitre qui n'a rien à montrer n'existe pas. Un nouvel outil a son conseil (`tests/tour.test.ts` le demande).
+- Sans rien à montrer, elle ouvre un exemple : la maquette d'exemple, une étude (`exampleStudy.ts`), un projet de chantier au rôle de la personne (`exampleProject.ts`). L'étude et le projet d'exemple ne sont ni gardés ni envoyés, et l'écran le dit.
+- « Passer » et Échap la ferment ; passée ou finie, elle ne revient pas dans ce navigateur. « Menu », « Visite guidée » rouvre le sommaire, où les chapitres vus sont cochés.
 - La page répond pendant la visite. Un conseil dont le bouton n'est pas là (outil fermé, retiré de la barre, droit manquant) n'est pas montré.
 - Pendant un conseil, un voile léger (`--veil`, plus clair que celui d'un dialogue) couvre la page, sauf la carte et ce dont elle parle : le bouton, son panneau, la maquette.
 - La carte a ses propres couleurs (`--tip`). En sombre elle est claire : de la couleur des panneaux, elle s'y perdait (1:1), et une ombre ne se voit pas sur du noir. `tests/tokens.test.ts` demande 3:1 avec tout ce qu'elle peut couvrir.

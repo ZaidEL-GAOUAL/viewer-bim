@@ -28,6 +28,7 @@ import { figureRows, polygonArea, proposalFigures, toTsv } from './metrics.ts';
 import { PARCEL_CREDIT, fetchParcel } from './parcel.ts';
 import { placementFor, type ModelSnapshot } from './placedModel.ts';
 import { ASSUMED_CSS, NEIGHBOUR_CSS, SiteScene } from './SiteScene.ts';
+import { siteChapters } from './siteTour.ts';
 import { STEP_LINES } from './stepTips.ts';
 import { STEPS, isDone, missingFor, nextStep, warningFor, type NeighbourStatus, type StepId, type StepState } from './steps.ts';
 import { StudyStore, openStudyStore, type StudySummary } from './store.ts';
@@ -40,7 +41,7 @@ import { WorldMap } from './WorldMap.ts';
 type DrawMode = 'limit' | 'parcel' | 'rectangle' | 'polygon' | 'bar';
 type Selection = { kind: 'volume'; id: string } | { kind: 'neighbour'; index: number } | { kind: 'model'; id: string } | null;
 type AnalysisKind = 'sun-ground' | 'sun-facade' | 'vsc';
-type AnalysisTab = 'ombres' | 'soleil' | 'chiffres';
+export type AnalysisTab = 'ombres' | 'soleil' | 'chiffres';
 type Background = 'photo' | 'plan' | 'none';
 /** Ce que le panneau montre : son titre, son contenu, et à son pied la suite. */
 interface Page { title: string; body: (HTMLElement | null | false)[]; foot?: (HTMLElement | null | false)[] }
@@ -154,6 +155,10 @@ export class SitePage {
   private saveState: 'saved' | 'pending' | 'failed' = 'saved';
   /** Des changements que seul un fichier garderait (magasin indisponible ou plein). */
   private unsavedFile = false;
+  /** L'étude d'exemple de la visite, tant que rien n'y est changé : elle n'est pas gardée. */
+  private example: Study | null = null;
+  /** Le fond est retiré le temps de l'exemple : une autre étude retrouve le sien. */
+  private bare = false;
   /** `failed` : le service ne répond pas (les coordonnées s'ouvrent, elles marchent sans lui). */
   private readonly search = { busy: false, status: '', error: false, failed: false, query: '', results: [] as Place[] };
   private neighbourStatus: NeighbourStatus = 'none';
@@ -261,7 +266,7 @@ export class SitePage {
     this.searchInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') void this.runSearch();
     });
-    this.header = pageHeader({ current: 'etude', guide: () => () => void this.guide.start(), onTheme: () => this.themed() });
+    this.header = pageHeader({ current: 'etude', guide: () => () => this.guide.open(), onTheme: () => this.themed() });
     this.header.append(this.studyFileInput, this.modelInput);
 
     this.foldButton.classList.add('site-fold');
@@ -285,12 +290,24 @@ export class SitePage {
     root.append(this.header, left, this.viewport, right);
     this.guide = createGuide({
       id: 'etude', host: this.viewport,
-      prepare: () => { this.folded = false; this.render(); },
-      tips: () => [
-        { target: () => this.stepsEl, side: 'right', title: 'Cinq étapes, dans l’ordre', text: 'Le lieu, le terrain, les voisins, vos volumes, puis le soleil et les ombres. Cliquez une étape pour y revenir.' },
-        { target: () => this.searchInput.closest('.field'), side: 'right', title: 'Commencez par l’adresse', text: 'Cherchez-la ici, ou cliquez votre terrain sur la carte.' },
-        { target: () => this.help, lit: () => left, side: 'right', title: 'Un doute à une étape ?', text: 'Ce bouton montre, sur place, ce que l’étape a de moins évident.' },
-      ],
+      // Sans étude ouverte, la visite se fait sur l'exemple.
+      prepare: async () => {
+        if (!this.study) await this.openExample();
+        else if (this.mode) this.setMode(null);
+      },
+      chapters: () => siteChapters({
+        panel: left, sheet: right, root, viewport: this.viewport, header: this.header, steps: this.stepsEl, help: this.help, background: background.trigger, flat: this.flat,
+        goTo: (step) => { if (this.step !== step || this.folded || this.mapOpen) this.goTo(step); },
+        showTab: (tab) => { if (this.tab !== tab) { this.tab = tab; this.renderPanel(); this.renderNotes(); } },
+        ready: (step) => this.study !== null && missingFor(step, this.stepState) === null,
+        french: () => this.study?.site.country === 'fr',
+        hasVolume: () => this.study !== null && this.proposal.volumes.length > 0,
+        pickVolume: (on) => {
+          const [first] = this.study ? this.proposal.volumes : [];
+          if (on && first) this.select({ kind: 'volume', id: first.id });
+          else if (!on && this.selection) this.select(null);
+        },
+      }),
     });
 
     this.scene = new SiteScene(canvasHost);
@@ -343,6 +360,7 @@ export class SitePage {
     if (handoff) await this.receiveModel(handoff);
     else if (new URLSearchParams(location.search).has('maquette')) this.toast('Aucune maquette reçue. Renvoyez-la depuis la page Maquette.', true);
     this.render();
+    this.guide.resume();
   }
 
   /** Le thème change : la vue relit ses couleurs et se redessine. */
@@ -403,6 +421,7 @@ export class SitePage {
   /** Après tout changement de l'étude : elle sera gardée dans le navigateur dans un instant. */
   private changed(): void {
     this.unsavedFile = true;
+    this.example = null;
     if (!this.store.available) {
       this.renderSaveState();
       return;
@@ -418,7 +437,7 @@ export class SitePage {
   /** Garde l'étude dans ce navigateur (la courante par défaut). */
   private async persist(study: Study | null = this.study): Promise<void> {
     window.clearTimeout(this.saveTimer);
-    if (!study || !this.store.available) return;
+    if (!study || study === this.example || !this.store.available) return;
     const ok = await this.store.save(study);
     if (this.study !== study) return;
     this.saveState = ok ? 'saved' : 'failed';
@@ -428,10 +447,11 @@ export class SitePage {
 
   private renderSaveState(): void {
     const study = this.study;
-    const lost = Boolean(study) && (!this.store.available || this.saveState === 'failed');
+    const example = study !== null && study === this.example;
+    const lost = Boolean(study) && !example && (!this.store.available || this.saveState === 'failed');
     const opened: HeaderDocument | null = study ? {
       name: study.name,
-      note: lost ? 'Pas gardée ici' : this.saveState === 'pending' ? 'Enregistrement…' : 'Gardée dans ce navigateur',
+      note: example ? 'Exemple, pas gardé' : lost ? 'Pas gardée ici' : this.saveState === 'pending' ? 'Enregistrement…' : 'Gardée dans ce navigateur',
       signal: lost,
     } : null;
     // L'en-tête n'est refait que s'il change : le clavier garde sa place.
@@ -478,6 +498,16 @@ export class SitePage {
     // Un fichier ouvert rejoint la liste des études gardées.
     if (this.store.available) await this.persist();
     if (opened !== study) this.toast(`« ${study.name} » est déjà gardée ici et reste telle quelle : le fichier est ouvert à part, en « ${opened.name} ».`);
+  }
+
+  /** L'étude de la visite guidée. Son quartier est inventé : une photo du vrai lieu dessous le contredirait. */
+  private async openExample(): Promise<void> {
+    const { exampleStudy } = await import('./exampleStudy.ts');
+    if (this.study) return;
+    const study = this.example = exampleStudy();
+    this.background = 'none';
+    this.bare = true;
+    await this.load(study);
   }
 
   private async openStored(id: string): Promise<void> {
@@ -532,6 +562,11 @@ export class SitePage {
     for (const id of this.snapshots.keys()) this.scene.removeModel(id);
     this.snapshots.clear();
     this.study = study;
+    if (study !== this.example && this.bare) {
+      this.example = null;
+      this.bare = false;
+      this.background = 'photo';
+    }
     this.proposalId = study.proposals[0].id;
     this.selection = null;
     this.cache.clear();
@@ -2165,6 +2200,7 @@ export class SitePage {
 
   private setBackground(background: Background): void {
     this.background = background;
+    this.bare = false;
     this.backgroundFailed = false;
     this.applyImagery();
     this.drawLimit();

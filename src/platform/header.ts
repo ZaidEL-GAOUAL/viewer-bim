@@ -2,6 +2,7 @@
 
 import './viewer.css';
 import { h } from '../ui/dom.ts';
+import { setGuideAccount } from '../ui/guide.ts';
 import type { PageHeader } from '../ui/header.ts';
 import { avatar, type Menu } from '../ui/kit.ts';
 import { hasPlatform } from './api.ts';
@@ -50,7 +51,10 @@ export function connectAccount(header: Pick<PageHeader, 'setAccount'>, { onSignO
   const refresh = async () => {
     const before = me;
     const next = await loadMe().catch(() => undefined);
-    if (next === undefined) return me;
+    if (next === undefined) {
+      setGuideAccount(me !== null);
+      return me;
+    }
     me = next;
     if (me && me.id !== before?.id) followBar(me);
     // Un administrateur a pu lui donner un autre profil, ou fermer un outil, pendant que la page était ouverte.
@@ -59,6 +63,7 @@ export function connectAccount(header: Pick<PageHeader, 'setAccount'>, { onSignO
       applyContext(me, project?.() ?? null);
       onAccount?.(me);
     }
+    setGuideAccount(me !== null);
     return me;
   };
   if (hasPlatform()) {

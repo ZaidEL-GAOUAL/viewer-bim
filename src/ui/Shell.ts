@@ -131,6 +131,16 @@ export class Shell {
   /** Le bouton de cet outil, s'il est dans la barre. */
   button(id: string): HTMLElement | null { return this.bar.find((page) => page.entry.id === id)?.button ?? null; }
 
+  /** Cet outil existe pour cette personne, dans sa barre ou dans « Plus d'outils ». */
+  has(id: string): boolean {
+    const page = this.pages.get(id);
+    return page !== undefined && this.exists(page.entry);
+  }
+
+  /** Son nom, et celui, court, de son bouton. */
+  labelOf(id: string): string { return this.pages.get(id)?.entry.label ?? ''; }
+  shortOf(id: string): string { return this.pages.get(id)?.entry.short ?? ''; }
+
   /** Amène cette entrée devant, avec sa carte, et affiche le panneau. */
   open(id: string): void {
     const page = this.pages.get(id);

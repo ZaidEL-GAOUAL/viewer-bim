@@ -136,6 +136,7 @@ export class ChantierStore {
 
   /** Mon rôle dans ce projet ; administrateur d'un projet créé ici et pas encore envoyé (ou sans compte). */
   async role(projectId: string): Promise<Role> {
+    if (this.playedRole) return this.playedRole;
     const email = this.account?.email;
     const mine = email ? (await this.members(projectId)).find((row) => row.email === email) : undefined;
     return mine?.role ?? 'admin';
@@ -228,6 +229,8 @@ export class ChantierStore {
 
   /** Vrai (les pages) : une synchronisation part peu après chaque écriture. */
   autoSync = false;
+  /** Le projet d'exemple se visite avec le rôle de la personne ; jamais dans un vrai projet. */
+  playedRole: Role | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** Une synchronisation peu après une écriture (plusieurs écritures rapprochées n'en font qu'une). */
   private scheduleSync(): void {

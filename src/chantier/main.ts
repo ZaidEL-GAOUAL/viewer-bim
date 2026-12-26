@@ -3,24 +3,29 @@ import '../styles.css';
 import './chantier.css';
 import { applyTheme } from '../ui/header.ts';
 import { ChantierPage } from './ChantierPage.ts';
-import { connectBackend, isDemo, localDatabase } from './backend/connect.ts';
-import { openKv } from './kv.ts';
+import { connectBackend, hasServer, isDemo, localDatabase } from './backend/connect.ts';
+import { fillExample, isExample } from './exampleProject.ts';
+import { memoryKv, openKv } from './kv.ts';
 import { ChantierStore } from './store.ts';
 
 applyTheme();
 
 void (async () => {
-  const backend = await connectBackend().catch(() => null);
-  const store = await ChantierStore.open(await openKv(localDatabase()), backend);
+  // La visite guidée, sans projet à montrer : un chantier inventé, en mémoire, relié à rien.
+  const example = isExample();
+  const backend = example ? null : await connectBackend().catch(() => null);
+  const store = await ChantierStore.open(example ? memoryKv() : await openKv(localDatabase()), backend);
+  if (example) history.replaceState(null, '', `#/p/${await fillExample(store)}`);
   store.autoSync = true;
   const demo = isDemo() && backend && 'offline' in backend ? backend as { offline: boolean } : null;
   const page = new ChantierPage(document.getElementById('app')!, store, {
+    example: example ? { server: hasServer() } : undefined,
     demo: demo ? { get offline() { return demo.offline; }, setOffline: (offline) => { demo.offline = offline; } } : undefined,
   });
   // Une installation avec serveur : le compte est celui de toute l'application.
   if (import.meta.env.VITE_PLATFORM === '1') {
     const { connectAccount } = await import('../platform/header.ts');
-    connectAccount(page.header, { onSignOut: () => page.signOut(), onAccount: () => void store.rejoin().catch((error: unknown) => { if (!store.held) page.toast(error instanceof Error ? error.message : String(error), true); }) });
+    connectAccount(page.header, { onSignOut: () => page.signOut(), onAccount: () => void (example ? Promise.resolve() : store.rejoin()).catch((error: unknown) => { if (!store.held) page.toast(error instanceof Error ? error.message : String(error), true); }) });
   }
   // Demander un stockage durable (sinon le navigateur peut effacer un site peu utilisé, surtout sur iPhone).
   void navigator.storage?.persist?.().catch(() => false);
