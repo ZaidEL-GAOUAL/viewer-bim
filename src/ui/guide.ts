@@ -22,7 +22,7 @@ type Targets = Element | null | undefined | readonly (Element | null | undefined
 export interface Tip {
   /** Ce que le conseil montre, relu à chaque image : la page peut se redessiner dessous. Rien, ou caché : pas de conseil. */
   target(): Targets;
-  /** Le reste de ce dont il parle, que le voile laisse clair aussi : le panneau autour, la maquette. */
+  /** Le reste de ce dont il parle, que le voile laisse clair aussi : d'abord le panneau autour, puis la maquette. */
   lit?(): Targets;
   title: string;
   text: string;
@@ -246,10 +246,11 @@ function play({ chapters, first = 0, summary, closing, onChapter = () => {}, onE
     }
     const box = unionOf(boxes), lit = boxesOf(tip.lit?.()), { innerWidth: width, innerHeight: height } = window;
     const place = (around: Box) => placeTip(around, { width: card.offsetWidth, height: card.offsetHeight }, { width, height, top: document.querySelector('.topbar')?.getBoundingClientRect().bottom }, tip.side);
-    // Un réglage dans son panneau : la carte se met à côté du panneau, en face du réglage, pour ne rien couvrir de ce dont elle parle.
+    // Un réglage dans son panneau : la carte se met à côté du panneau, en face du réglage, pour ne rien en couvrir. Le reste de ce qui est
+    // clair ne la pousse pas : à l'autre bout de la maquette, elle serait loin de ce dont elle parle.
     let to = place(box);
     if (lit.length > 0 && (tip.side === 'right' || tip.side === 'left')) {
-      const panel = unionOf([box, ...lit]), beside = place({ ...box, left: panel.left, width: panel.width });
+      const panel = unionOf([box, lit[0]]), beside = place({ ...box, left: panel.left, width: panel.width });
       if (beside.side === tip.side) to = beside;
     }
     // Contre un bord de l'écran, l'anneau rentre de son épaisseur : il reste entier.
