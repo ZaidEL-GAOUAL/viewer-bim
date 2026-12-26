@@ -14,8 +14,9 @@ import { Sketch } from '../engine/sketch.ts';
 import { runSliced } from '../engine/sliced.ts';
 import { OSM, checkTemplate, customSatellite, customSource, lonLatToTile, photoFor, saveCustomSatellite, tileUrl, type ImagerySource } from '../geo/imageryTiles.ts';
 import { button, download, h } from '../ui/dom.ts';
-import { createGuide, type Guide } from '../ui/guide.ts';
-import { iconButton, labelButton } from '../ui/icons.ts';
+import { createGuide, explain, type Guide } from '../ui/guide.ts';
+import { tipsIn } from '../ui/toolTips.ts';
+import { helpButton, iconButton, labelButton } from '../ui/icons.ts';
 import { checkbox, confirm, dialog, emptyState, field, menu, notice, progress, select, setBusy, tabs, type MenuEntry, type Progress } from '../ui/kit.ts';
 import { panelGrip } from '../ui/panelSize.ts';
 import type { SamplePoint } from './analysis.ts';
@@ -27,6 +28,7 @@ import { figureRows, polygonArea, proposalFigures, toTsv } from './metrics.ts';
 import { PARCEL_CREDIT, fetchParcel } from './parcel.ts';
 import { placementFor, type ModelSnapshot } from './placedModel.ts';
 import { ASSUMED_CSS, NEIGHBOUR_CSS, SiteScene } from './SiteScene.ts';
+import { STEP_LINES } from './stepTips.ts';
 import { STEPS, isDone, missingFor, nextStep, warningFor, type NeighbourStatus, type StepId, type StepState } from './steps.ts';
 import { StudyStore, openStudyStore, type StudySummary } from './store.ts';
 import { MAX_FLOORS, MAX_FLOOR_HEIGHT, MAX_MODELS, MAX_OUTLINE_POINTS, MAX_PROPOSALS, MAX_VOLUMES, MIN_FLOOR_HEIGHT, newId, newProposal, newStudy, parseStudy, safeColor, studyToJson, type ModelRole, type PlacedModel, type Proposal, type Study, type Volume, type XY } from './study.ts';
@@ -206,6 +208,7 @@ export class SitePage {
   private readonly guide: Guide;
   private readonly stepsEl = h('nav', { class: 'site-steps', attrs: { 'aria-label': 'Étapes de l’étude' } });
   private readonly titleEl = h('h2', { class: 'dock-title', attrs: { tabindex: '-1' } });
+  private readonly help = helpButton(() => this.explainStep());
   private readonly foldButton = iconButton('chevron', 'Réduire le panneau', () => { this.folded = !this.folded; this.layout(); });
   private page = h('div', { class: 'dock-page' });
   /** L'étape et l'onglet affichés : s'ils changent, la page arrive depuis son début. */
@@ -263,7 +266,7 @@ export class SitePage {
 
     this.foldButton.classList.add('site-fold');
     const left = h('aside', { class: 'sidebar left dock', attrs: { 'aria-label': 'Étapes de l’étude' } }, panelGrip('left'), this.stepsEl,
-      h('header', { class: 'dock-head' }, this.titleEl, this.foldButton), this.pageBox, this.footEl);
+      h('header', { class: 'dock-head' }, this.titleEl, this.help, this.foldButton), this.pageBox, this.footEl);
     const right = h('aside', { class: 'sidebar right', attrs: { 'aria-label': 'Élément choisi' } }, panelGrip('right'),
       h('header', { class: 'dock-head' }, this.sheetTitle, iconButton('close', 'Fermer', () => this.select(null), 'Fermer la fiche (Échap)')), this.sheetEl, this.sheetFoot);
 
@@ -286,6 +289,7 @@ export class SitePage {
       tips: () => [
         { target: () => this.stepsEl, side: 'right', title: 'Cinq étapes, dans l’ordre', text: 'Le lieu, le terrain, les voisins, vos volumes, puis le soleil et les ombres. Cliquez une étape pour y revenir.' },
         { target: () => this.searchInput.closest('.field'), side: 'right', title: 'Commencez par l’adresse', text: 'Cherchez-la ici, ou cliquez votre terrain sur la carte.' },
+        { target: () => this.help, lit: () => left, side: 'right', title: 'Un doute à une étape ?', text: 'Ce bouton montre, sur place, ce que l’étape a de moins évident.' },
       ],
     });
 
@@ -829,6 +833,13 @@ export class SitePage {
     if (step !== 'lieu') this.mapOpen = false;
     if (this.study && this.checking !== (step === 'voisinage')) this.refresh();
     else this.render();
+  }
+
+  /** Le « ? » : ce que l'étape où l'on est a de moins évident. */
+  private explainStep(): void {
+    this.folded = false;
+    this.layout();
+    explain(tipsIn(this.pageBox.parentElement!, STEP_LINES[this.study ? this.step : 'depart'], 'right', this.root));
   }
 
   private next(step: StepId, label: string): HTMLElement {

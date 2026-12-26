@@ -3,12 +3,14 @@
 // l'entreprise dit ce qui existe pour ses membres, le projet peut en fermer davantage, et le profil que l'entreprise donne à chaque
 // personne dit ce qu'elle a dans la barre, ce qu'elle trouve dans « Plus d'outils », et ce qu'elle n'a pas.
 
+/** Dans l'ordre de la barre. Un téléphone n'en montre que quatre : l'assistant et le contrôle avant livraison viennent juste après les vues. */
 export const MODULES = [
   { id: 'consulter', label: 'Consulter', summary: 'Ouvrir, chercher, sélectionner, mesurer, couper', required: true, server: false },
   { id: 'vues', label: 'Vues', summary: 'Vues enregistrées et un plan par niveau', required: true, server: false },
+  { id: 'assistant', label: 'Assistant IA', summary: 'Poser des questions sur la maquette', required: false, server: true },
+  { id: 'livraison', label: 'Contrôle avant livraison', summary: 'Ce qui manque entre un fichier Revit et son export IFC', required: false, server: false },
   { id: 'couleurs', label: 'Couleurs et filtres', summary: 'Colorer et filtrer par propriété', required: false, server: false },
   { id: 'carte', label: 'Carte', summary: 'Poser la maquette sur le globe', required: false, server: false },
-  { id: 'livraison', label: 'Contrôle avant livraison', summary: 'Ce qui manque entre un fichier Revit et son export IFC', required: false, server: false },
   { id: 'exigences', label: 'Propriétés requises', summary: 'Vérifier une liste ou un fichier IDS', required: false, server: false },
   { id: 'maquettes', label: 'Plusieurs maquettes', summary: 'Réunir plusieurs maquettes dans la même vue', required: false, server: false },
   { id: 'comparaison', label: 'Comparaison', summary: 'Comparer deux versions', required: false, server: false },
@@ -20,7 +22,6 @@ export const MODULES = [
   { id: 'impression', label: 'PDF et DXF', summary: 'Imprimer à l’échelle, exporter les lignes de coupe', required: false, server: false },
   { id: 'export3d', label: 'Exports de la maquette', summary: 'GLB, USDZ, JSON, modifications', required: false, server: false },
   { id: 'fichiers', label: 'Fichiers de projet', summary: 'Enregistrer les maquettes et documents sur le serveur', required: false, server: true },
-  { id: 'assistant', label: 'Assistant IA', summary: 'Poser des questions sur la maquette', required: false, server: true },
 ] as const;
 
 export type ModuleId = (typeof MODULES)[number]['id'];
@@ -34,13 +35,16 @@ export const isModuleId = (value: unknown): value is ModuleId => typeof value ==
 export interface ProfileTools { shown: readonly ModuleId[]; available: readonly ModuleId[] }
 
 /** La barre de qui n'a pas de profil (le site public, un compte personnel) : l'essentiel. Le reste est dans « Plus d'outils ». */
-export const ESSENTIALS: readonly ModuleId[] = ['consulter', 'vues', 'couleurs', 'livraison', 'export3d'];
+export const ESSENTIALS: readonly ModuleId[] = ['consulter', 'vues', 'assistant', 'livraison', 'couleurs', 'export3d'];
 
-const starter = (name: string, ...shown: ModuleId[]): ProfileTools & { name: string } =>
-  ({ name, shown: ['consulter', ...shown], available: MODULES.filter((module) => !module.required && !shown.includes(module.id)).map((module) => module.id) });
+const starter = (name: string, ...own: ModuleId[]): ProfileTools & { name: string } => {
+  const shown: ModuleId[] = ['consulter', 'assistant', ...own];
+  return { name, shown, available: MODULES.filter((module) => !module.required && !shown.includes(module.id)).map((module) => module.id) };
+};
 /**
- * Les profils d'une nouvelle entreprise, qui les change ensuite comme elle veut. Chacun commence par l'essentiel de son métier, le reste
- * à portée dans « Plus d'outils » ; rien n'y est fermé. Les corriger ici ne change pas les entreprises déjà créées.
+ * Les profils d'une nouvelle entreprise, qui les change ensuite comme elle veut. Chacun commence par l'assistant et l'essentiel de son
+ * métier, le reste à portée dans « Plus d'outils » ; rien n'y est fermé. Les corriger ici ne change pas les entreprises déjà créées : ceux
+ * que personne n'a touchés suivent par une migration (server/migrations/220_assistant.sql).
  */
 export const STARTER_PROFILES = [
   starter('BIM manager, coordinateur', 'couleurs', 'livraison', 'conflits', 'export3d', 'chantier', 'etude', 'fichiers'),

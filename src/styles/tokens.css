@@ -40,6 +40,7 @@
   --selected: #d13d00;
   --shadow: 0 6px 24px rgb(0 0 0 / 0.13);
   --scrim: rgb(20 22 19 / 0.45);
+  --veil: rgb(20 22 19 / 0.2);
 
   --font: 'Public Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 
@@ -132,6 +133,7 @@
     --selected: #ff7a3d;
     --shadow: 0 6px 24px rgb(0 0 0 / 0.5);
     --scrim: rgb(0 0 0 / 0.6);
+    --veil: rgb(0 0 0 / 0.45);
     color-scheme: dark;
   }
 }
@@ -165,5 +167,6 @@
   --selected: #ff7a3d;
   --shadow: 0 6px 24px rgb(0 0 0 / 0.5);
   --scrim: rgb(0 0 0 / 0.6);
+  --veil: rgb(0 0 0 / 0.45);
   color-scheme: dark;
 }

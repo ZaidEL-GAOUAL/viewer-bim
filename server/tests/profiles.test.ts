@@ -34,7 +34,7 @@ test('une entreprise commence avec des profils tout prêts, qui ne ferment rien'
   const profiles = await list(alice, dupont);
   assert.deepEqual(profiles.map((profile) => profile.name).sort(), STARTER_PROFILES.map((profile) => profile.name).sort());
   const works = profiles.find((profile) => profile.name === 'Conducteur de travaux, entreprise')!;
-  assert.deepEqual([works.shown, works.people], [['consulter', 'chantier', 'planning', 'impression', 'fichiers'], 0]);
+  assert.deepEqual([works.shown, works.people], [['consulter', 'assistant', 'chantier', 'planning', 'impression', 'fichiers'], 0]);
   for (const profile of profiles) assert.equal(resolveModules({ profile }).available.size, MODULE_IDS.length, profile.name);
   // Personne n'en a au départ ; un membre peut les lire.
   assert.deepEqual(await list(marie, dupont), profiles);

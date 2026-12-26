@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { guideSeen, placeTip, rememberGuide } from '../src/ui/guide.ts';
+import { guideSeen, placeTip, rememberGuide, veilPath } from '../src/ui/guide.ts';
 
 const view = { width: 1440, height: 900 }, phone = { width: 390, height: 844 }, card = { width: 300, height: 160 };
 const inside = (at: { left: number; top: number }, screen: typeof view, size = card) =>
@@ -41,6 +41,19 @@ test('un conseil ne passe pas sur l’en-tête', () => {
 test('une zone qui remplit l’écran ne pousse pas le conseil dehors', () => {
   const all = { left: 0, top: 0, width: 390, height: 844 };
   assert.ok(inside(placeTip(all, card, phone, 'below'), phone));
+});
+
+test('le voile couvre la page et laisse claires les zones dont le conseil parle', () => {
+  const holes = (path: string) => path.split('Z').filter(Boolean).slice(1);
+  const button = { left: 10, top: 100, width: 60, height: 60 }, panel = { left: 84, top: 60, width: 350, height: 840 };
+  assert.ok(veilPath(view, []).startsWith('M0 0H1440V900H0Z'));
+  assert.equal(holes(veilPath(view, [])).length, 0);
+  assert.equal(holes(veilPath(view, [button, panel])).length, 2);
+  // Un réglage dans son panneau : une seule zone, sinon leur partie commune redeviendrait sombre.
+  const field = { left: 100, top: 200, width: 300, height: 40 };
+  assert.deepEqual(veilPath(view, [field, panel]), veilPath(view, [panel]));
+  // Une troisième zone relie les deux premières.
+  assert.equal(holes(veilPath(view, [button, panel, { left: 60, top: 110, width: 40, height: 20 }])).length, 1);
 });
 
 test('chaque page retient sa visite à part, et une seule fois', () => {

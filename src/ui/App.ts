@@ -20,7 +20,8 @@ import { Sketch } from '../engine/sketch.ts';
 import { toolRow, Shell, type MenuCard, type ShellTool } from './Shell.ts';
 import { panelGrip } from './panelSize.ts';
 import { ViewTools } from './ViewTools.ts';
-import { createGuide } from './guide.ts';
+import { createGuide, explain } from './guide.ts';
+import { TOOL_LINES, tipsIn } from './toolTips.ts';
 import { applyTheme, pageHeader, type HeaderAction, type PageHeader } from './header.ts';
 import type { MenuEntry } from './kit.ts';
 import { currentModules, onModulesChange, setInBar } from './modules.ts';
@@ -454,11 +455,12 @@ export class App {
       { id: 'observations', modules: ['chantier'], label: observationsPanel.label, short: 'Chantier', icon: 'pin', summary: 'Ce qui est à reprendre, placé sur la maquette', main: card(observationsPanel), needsModel: true, usesSelection: true, tools: [{ ...card(project), icon: 'folder' }] },
       // La carte est un mode de la vue : ouvrir un autre outil ne la quitte pas ; sa croix, ou l'avis posé sur la vue, oui.
       { id: 'carte', modules: ['carte'], label: 'Carte', short: 'Carte', icon: 'map', summary: 'Poser la maquette sur le terrain', main: { label: 'Carte', summary: '', el: this.mapPanel.el, open: () => { if (!this.mapOpen) void this.mapPanel.toggle(); }, close: () => this.closeMap(), stays: true } },
-      { id: 'assistant', modules: ['assistant'], label: 'Assistant', short: 'Assistant', icon: 'chat', summary: 'Poser une question sur la maquette', content: [assistant.el], usesSelection: true },
+      { id: 'assistant', modules: ['assistant'], label: 'Assistant IA', short: 'Assistant IA', icon: 'chat', summary: 'Demander en français ce qu’on veut voir ou savoir', content: [assistant.el], usesSelection: true },
       // Ouverts par un bouton de la vue.
       { id: 'coupes', modules: ['consulter'], label: 'Coupes', short: 'Coupes', icon: 'cut', summary: 'Plans et boîte de coupe', aside: true, needsModel: true, usesSelection: true, main: { label: 'Coupes', summary: '', el: sectionsEl, open: () => { if (sectionsEl.hidden) sectionPanel.toggle(); }, close: () => { if (!sectionsEl.hidden) sectionPanel.toggle(); } } },
       { id: 'cotes', modules: ['consulter'], label: 'Cotes', short: 'Cotes', icon: 'dimensions', summary: 'Longueur, largeur, hauteur, surface, volume', aside: true, usesSelection: true, main: { label: 'Cotes', summary: '', el: dimensionsCard.el, open: () => this.setTool('dimensions'), close: () => { if (this.tool === 'dimensions') this.setTool('select'); } } },
-    ]);
+    ], new Set(Object.keys(TOOL_LINES)));
+    shell.onHelp = (key) => explain(tipsIn(shell.dock, TOOL_LINES[key]));
     const properties = new PropertiesPanel(this, [undo, redo]);
     const right = h('aside', { class: 'sidebar right', attrs: { 'aria-label': 'Élément choisi' } }, panelGrip('right'), properties.el);
 
@@ -517,12 +519,22 @@ export class App {
       id: 'maquette', host: this.viewport,
       // Relancée avant d'avoir ouvert un fichier, la visite se fait sur l'exemple.
       prepare: async () => { if (!this.model) await this.loadSample('demo'); },
-      tips: () => [
-        { target: () => [...shell.rail.querySelectorAll('.rail-item')], side: 'right', title: 'Vos outils', text: 'Un clic ouvre un outil. Les autres sont dans «\u00a0Plus\u00a0d’outils\u00a0».' },
-        { target: () => viewTools.choose, side: 'above', title: 'Cliquez un élément', text: 'Sa fiche s’ouvre avec ses propriétés : type, niveau, dimensions, matériaux.' },
-        { target: () => [viewTools.measure, viewTools.cut], side: 'above', title: 'Mesurez, coupez', text: 'Une distance, une surface, ou une coupe pour voir l’intérieur.' },
-        { target: () => shell.button('livraison'), side: 'right', title: 'Contrôlez avant d’envoyer', text: 'Comparez le fichier Revit et son export IFC : ce qui manque, et où le corriger.' },
-      ],
+      tips: () => {
+        const touch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+        const open = (id: string) => () => shell.open(id), inBar = (id: string) => () => shell.button(id) !== null;
+        // Sur un téléphone, le panneau couvre la maquette : il se replie pour ce qui se passe dans la vue.
+        const showView = () => { if (phone.matches) shell.setVisible(false); };
+        const dock = () => shell.dock, view = () => this.viewport;
+        return [
+          { target: () => [...shell.rail.querySelectorAll('.rail-item')], side: 'right', show: showView, title: 'Vos outils', text: 'Un clic ouvre un outil. Les autres sont dans « Plus d’outils », et l’épingle les ajoute ici.' },
+          { target: () => [...shell.dock.querySelectorAll('.assistant-input > *')], lit: dock, side: 'right', show: open('assistant'), when: inBar('assistant'), title: 'Demandez-le en français', text: '« Masque les murs », « combien de portes au niveau 1 ? » : l’assistant le fait ou répond. Chaque action peut s’annuler.' },
+          { target: () => shell.dock.querySelector('.tree-by'), lit: dock, side: 'right', show: open('explorer'), when: () => true, title: 'Trouvez un élément', text: 'La liste se range par niveau, par type, ou par toute propriété de la maquette. Un clic choisit, l’œil au bout de la ligne masque.' },
+          { target: () => shell.help, lit: dock, side: 'right', when: () => true, title: 'Un doute sur un outil ?', text: 'Ce bouton montre, sur place, ce que l’outil a de moins évident.' },
+          { target: () => viewTools.choose, lit: view, side: 'above', show: showView, title: touch ? 'Touchez un élément' : 'Cliquez un élément', text: `Sa fiche s’ouvre : type, niveau, dimensions, matériaux. ${touch ? 'Touchez à côté pour la fermer.' : 'Avec Ctrl, vous en choisissez plusieurs ; un double-clic le cadre.'}` },
+          { target: () => [viewTools.measure, viewTools.cut], lit: view, side: 'above', show: showView, title: 'Mesurez, coupez', text: 'Une distance ou une surface ; ou une coupe, que vous déplacez en tirant sa flèche bleue.' },
+          { target: () => shell.button('livraison'), side: 'right', title: 'Contrôlez avant d’envoyer', text: 'Comparez le fichier Revit et son export IFC : ce qui manque, et où le corriger.' },
+        ];
+      },
     });
     this.on('model', () => guide.offer(this.model !== null));
 

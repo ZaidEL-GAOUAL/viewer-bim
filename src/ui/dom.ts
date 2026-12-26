@@ -8,7 +8,7 @@ interface Props {
 }
 
 /** Les guillemets et la ponctuation double tiennent au mot voisin : pas de retour à la ligne entre « et lui. */
-const bind = (text: string): string => text.replace(/« /g, '«\u00a0').replace(/ (?=[»?!;:](?:\s|$|[.,)]))/g, '\u00a0');
+export const bind = (text: string): string => text.replace(/« /g, '«\u00a0').replace(/ (?=[»?!;:](?:\s|$|[.,)]))/g, '\u00a0');
 
 /** Crée un élément HTML avec ses classes, ses attributs et ses enfants. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...children: Child[]): HTMLElementTagNameMap[K] {

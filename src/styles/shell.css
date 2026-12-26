@@ -4,7 +4,7 @@
 
 .app { display: grid; height: 100%; }
 .app.shell {
-  --left: min(var(--left-size, 352px), 45vw);
+  --left: min(var(--left-size, 368px), 45vw);
   --right: min(var(--right-size, 340px), 45vw);
   position: relative;
   grid-template:
@@ -22,7 +22,7 @@
   /* Les deux panneaux ouverts : la maquette garde de quoi montrer sa barre d'outils entière. */
   .app.shell:not(.left-collapsed, .right-collapsed) {
     --share: max(250px, calc((100vw - var(--rail) - 430px) / 2));
-    --left: min(var(--left-size, 352px), var(--share));
+    --left: min(var(--left-size, 368px), var(--share));
     --right: min(var(--right-size, 340px), var(--share));
   }
 }
@@ -60,6 +60,7 @@
 .app.left-collapsed > .sidebar.left, .app.right-collapsed > .sidebar.right { display: none; }
 
 .dock-head { display: flex; flex: none; align-items: center; gap: var(--space-half); min-height: 60px; padding: 10px var(--space-3) var(--space-1) var(--space-5); }
+.dock-head > .icon-button { width: var(--control-s); }
 .dock-title { flex: 1; min-width: 0; margin: 0; font-size: var(--size-xl); overflow-wrap: break-word; }
 .dock-back { margin-left: calc(-1 * var(--space-3)); }
 /* L'épingle pleine : l'outil est dans la barre. */
@@ -79,6 +80,7 @@
 .dock-list { display: flex; flex-direction: column; padding: 0 10px var(--space-4); }
 .more-line { display: flex; align-items: center; gap: var(--space-half); padding: 0 var(--space-2) 0 10px; }
 .more-line .dock-row { flex: 1; min-width: 0; }
+.more-line.far { display: none; }
 
 /* Le bord d'un panneau se tire (panelSize.ts). */
 .grip { position: absolute; z-index: 2; top: 0; bottom: 0; width: 10px; cursor: col-resize; touch-action: none; }
@@ -164,12 +166,14 @@
 
 @media (max-width: 1080px) {
   .app.shell {
-    --left: clamp(250px, var(--left-size, 352px), calc(100vw - var(--rail) - 390px));
+    --left: clamp(250px, var(--left-size, 368px), calc(100vw - var(--rail) - 390px));
     --right: clamp(250px, var(--right-size, 340px), calc(100vw - var(--rail) - 390px));
   }
 }
 
 @media (max-width: 720px) {
+  /* La place est au titre : « Plus d'outils » a une épingle sur chaque ligne. */
+  .dock-head > .dock-pin { display: none; }
   .app.shell, .shell:is(.left-collapsed, .right-collapsed) {
     --sheet: 54dvh;
     grid-template:
@@ -186,6 +190,8 @@
   .rail { flex-direction: row; gap: 2px; padding: 6px 6px max(6px, env(safe-area-inset-bottom)); overflow: visible; border: 0; border-top: 1px solid var(--border); }
   .rail-item { flex: 1 1 0; min-width: 0; }
   .rail-item.far, .rail-line { display: none; }
+  .more-line.far { display: flex; }
+  .more-line.far ~ .dock-intro { display: none; }
   .rail-button { min-height: 56px; }
   .rail-cut { top: -6px; right: 6px; }
   .view-tools { top: 10px; right: 10px; bottom: auto; left: auto; flex-direction: column; max-height: calc(100% - 20px); overflow: hidden auto; translate: none; }

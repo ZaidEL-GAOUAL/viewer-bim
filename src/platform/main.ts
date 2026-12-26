@@ -86,13 +86,14 @@ function managed(): CompanyRef | null {
 }
 const people = () => main.querySelector('.cp-people');
 const guide = createGuide({
-  id: 'entreprise', host: document.body, offer: '3 conseils pour donner à chacun ses outils.',
+  id: 'entreprise', host: document.body, offer: 'Quelques conseils pour donner à chacun ses outils.',
   prepare: () => { if (!people()) go(`#/entreprise/${managed()!.id}/personnes`); },
   // Ils sont tous dans « Personnes » : ailleurs, la visite attend qu'on y revienne.
   tips: () => [
     { target: () => people() && main.querySelector('.tab[href$="/profils"]'), title: 'Créez un profil', text: 'Un profil réunit les outils d’un métier : dessinateur, conducteur de travaux…' },
     { target: () => people() && main.querySelector('.cp-head button.primary'), title: 'Invitez vos collègues', text: 'Chacun crée son compte avec un lien. Son profil se choisit dans l’invitation.' },
     { target: () => people()?.querySelector('select'), title: 'Changez un profil ici', text: 'Choisissez dans la ligne de la personne : c’est enregistré aussitôt.' },
+    { target: () => (people() && !managed()?.aiEnabled ? main.querySelector('.tab[href$="/reglages"]') : null), title: 'Ouvrez l’assistant IA', text: 'Il est fermé au départ, car les questions partent à un service d’IA. L’interrupteur « Assistant IA » est dans « Réglages ».' },
   ],
 });
 

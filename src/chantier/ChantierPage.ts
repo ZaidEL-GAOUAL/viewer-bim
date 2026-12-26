@@ -129,6 +129,9 @@ export class ChantierPage {
   private readonly options: PageOptions;
   private readonly main = h('main', { class: 'ch-main' });
   private readonly back = h('a', { class: 'ch-back' });
+  /** Le rapport et le menu du projet affiché, pour la visite guidée. */
+  private pdf: HTMLElement | null = null;
+  private plus: HTMLElement | null = null;
   private readonly status = h('div', { class: 'ch-status', attrs: { role: 'status' } });
   private readonly alerts = h('div', { class: 'ch-alerts' });
   private readonly body: HTMLElement;
@@ -329,10 +332,17 @@ export class ChantierPage {
     const id = projectOf(location.hash);
     const find = (selector: string) => this.main.querySelector(selector);
     if (!id) return [{ target: () => find('.ch-project, .ch-primary button'), title: 'Commencez par un projet', text: 'Il réunit les observations, les photos et les plans d’un chantier. La visite continue dans le projet.' }];
+    const status = this.store.account
+      ? { title: 'Même sans réseau', text: 'Ce que vous notez est gardé sur cet appareil, puis part au retour du réseau. Cette ligne dit où en est l’envoi.' }
+      : { title: 'Tout reste sur cet appareil', text: 'Rien n’est envoyé tant que vous n’êtes pas connecté. Avec un compte, vous retrouvez vos projets ailleurs.' };
     return [
       { target: () => find(`.ch-primary a[href="#/p/${id}/nouvelle"]`), title: 'Notez ce qui est à reprendre', text: 'Une observation garde sa photo, son responsable, son échéance et son état.' },
+      { target: () => find('.ch-tools .segmented'), title: 'Ce qui presse d’abord', text: '« En retard » montre les échéances dépassées. « Filtrer » trie par personne, par niveau ou par lot.' },
+      { target: () => this.pdf, title: 'Un rapport par entreprise', text: 'Le PDF ne contient que les observations affichées : filtrez d’abord, puis créez-le.' },
       { target: () => (this.role === 'guest' ? null : find(`.tab[href="#/p/${id}/plans"]`)), title: 'Ajoutez un plan', text: 'Une image ou un PDF, où vous placez ensuite vos observations.' },
-      { target: () => (this.role === 'admin' && this.store.backend ? find(`.tab[href="#/p/${id}/membres"]`) : null), title: 'Invitez votre équipe', text: 'Chacun retrouve le projet en se connectant avec son adresse.' },
+      { target: () => (this.role === 'admin' && this.store.backend ? find(`.tab[href="#/p/${id}/membres"]`) : null), title: 'Invitez votre équipe', text: 'Chacun retrouve le projet en se connectant avec son adresse. Un invité ne voit que ce qui est attribué à lui ou à son entreprise.' },
+      { target: () => (this.role === 'guest' ? null : this.plus), title: 'Reliez-le à la maquette', text: 'Les observations notées dans la page Maquette s’importent par ce menu. Le format .bcf sert aux autres logiciels.' },
+      { target: () => (this.store.backend ? this.status : null), ...status },
     ];
   }
 
@@ -488,10 +498,11 @@ export class ChantierPage {
       ...(role !== 'guest' ? [{ label: 'Importer des observations…', summary: 'Un .bcf, ou le fichier enregistré depuis la maquette', run: () => picker.click() }] : []),
       ...(role === 'admin' ? [{ label: 'Régler le projet', summary: 'Son nom, ses listes de choix, sa suppression', href: `${base}/reglages` }] : []),
     ];
+    this.pdf = pdf;
+    this.plus = entries().length > 0 ? menu({ label: 'Plus', title: 'Exporter, importer, régler le projet', items: entries }) : null;
     return [
       this.top(project.name, [
-        pdf,
-        entries().length > 0 ? menu({ label: 'Plus', title: 'Exporter, importer, régler le projet', items: entries }) : null, picker,
+        pdf, this.plus, picker,
       ], primary),
       project._lost ? notice({ tone: 'warning', title: 'Vous n’avez plus accès à ce projet', text: 'Vous en avez été retiré, ou il a été supprimé. Ce qui est sur cet appareil reste lisible.' }) : null,
       tabs({

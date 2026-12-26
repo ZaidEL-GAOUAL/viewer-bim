@@ -2,13 +2,14 @@
 // Une entrée montre son contenu (arborescence, assistant…), sa carte (`main`), et au besoin des lignes qui ouvrent un outil voisin à
 // la même place, avec un retour. Une carte qui s'ouvre d'ailleurs (raccourci, bouton de la vue) amène son entrée devant.
 //
-// La barre commence par l'essentiel du profil (platform/modules.ts). « Plus d'outils » ne liste que ce qui n'y est pas : on ouvre un
-// outil d'un clic, on l'ajoute avec l'épingle. Tant que cette liste est ouverte, une croix sur chaque bouton de la barre l'en retire.
+// La barre commence par l'essentiel du profil (platform/modules.ts). « Plus d'outils » ne liste que ce qui n'y est pas (sur un téléphone,
+// ce qui n'y tient pas aussi) : on ouvre un outil d'un clic, on l'ajoute avec l'épingle. Tant que cette liste est ouverte, une croix sur
+// chaque bouton de la barre l'en retire.
 // Fermer le panneau (croix) ferme l'outil et ses couleurs ; recliquer son bouton ne fait que replier le panneau.
 
 import { FIXED, type ModuleId } from '../platform/modules.ts';
 import { button, h } from './dom.ts';
-import { icon, iconButton, type IconName } from './icons.ts';
+import { helpButton, icon, iconButton, type IconName } from './icons.ts';
 import type { ModuleSets } from './modules.ts';
 import { panelGrip } from './panelSize.ts';
 
@@ -67,11 +68,14 @@ export class Shell {
   readonly dock: HTMLElement;
   /** La barre demande d'afficher (`true`) ou de replier le panneau. */
   onDockVisible: (visible: boolean) => void = () => {};
+  /** Le « ? » du panneau : expliquer cet outil (son identifiant, ou le nom de la ligne ouverte). */
+  onHelp: (key: string) => void = () => {};
   /** L'épingle ou la croix : mettre ces modules dans la barre, ou les en retirer. */
   onKeep: (modules: readonly ModuleId[], keep: boolean) => void = () => {};
   private readonly title = h('h2', { class: 'dock-title' });
   private readonly back = iconButton('back', 'Revenir', () => this.goBack());
   private readonly pin = iconButton('keep', '', () => this.togglePin());
+  readonly help = helpButton(() => { if (this.helpKey) this.onHelp(this.helpKey); });
   private readonly pages = new Map<string, Page>();
   private readonly more: { button: HTMLButtonElement; item: HTMLElement; page: HTMLElement; list: HTMLElement };
   private sets: ModuleSets = { available: new Set(), bar: [] };
@@ -80,7 +84,11 @@ export class Shell {
   private current = '';
   private visible = true;
 
-  constructor(entries: readonly ShellEntry[]) {
+  /** Les outils qui ont un « ? ». */
+  private readonly explained: ReadonlySet<string>;
+
+  constructor(entries: readonly ShellEntry[], explained: ReadonlySet<string> = new Set()) {
+    this.explained = explained;
     const body = h('div', { class: 'dock-body' });
     for (const entry of entries) {
       const { item, button: control } = this.barItem(entry.id, entry.short, entry.icon, `${entry.label} : ${entry.summary}`);
@@ -110,7 +118,7 @@ export class Shell {
     this.pin.classList.add('dock-pin');
     this.rail = h('nav', { class: 'rail', attrs: { 'aria-label': 'Outils' } });
     this.dock = h('aside', { class: 'sidebar left dock' }, panelGrip('left'),
-      h('header', { class: 'dock-head' }, this.back, this.title, this.pin, iconButton('close', 'Fermer', () => this.close())), body);
+      h('header', { class: 'dock-head' }, this.back, this.title, this.help, this.pin, iconButton('close', 'Fermer', () => this.close())), body);
     this.current = entries[0].id;
     this.show(this.current);
   }
@@ -184,18 +192,26 @@ export class Shell {
     if (isOpen(tool)) this.back.focus();
   }
 
-  /** La liste : ce qui existe et n'est pas dans la barre, rien d'autre. */
+  /** La liste : ce qui existe et n'est pas dans la barre, et (`far`, montré sur un téléphone seulement) la fin d'une barre trop longue pour lui. */
   private fillMore(): void {
     const rest = [...this.pages.values()].filter((page) => !page.entry.aside && !this.bar.includes(page) && this.exists(page.entry));
-    this.more.list.replaceChildren(...rest.map(({ entry }) => {
-      const pin = iconButton('keep', `Ajouter « ${entry.label} » à la barre`, () => {
-        const at = rest.findIndex((page) => page.entry === entry);
-        this.onKeep(entry.modules, true);
+    const lines = [...this.bar.slice(NEAR), ...rest];
+    this.more.list.replaceChildren(...lines.map((page, at) => {
+      const { entry } = page, inBar = at < lines.length - rest.length;
+      const pin = iconButton('keep', inBar ? `Retirer « ${entry.label} » de la barre` : `Ajouter « ${entry.label} » à la barre`, () => {
+        this.onKeep(entry.modules, !inBar);
         // La liste vient d'être refaite, sans cette ligne : le clavier passe à la suivante.
-        const lines = [...this.more.list.querySelectorAll<HTMLElement>('.icon-button')];
-        (lines[Math.min(at, lines.length - 1)] ?? this.more.button).focus();
+        const pins = [...this.more.list.querySelectorAll<HTMLElement>('.icon-button')].filter((item) => item.offsetParent !== null);
+        (pins[Math.min(at, pins.length - 1)] ?? this.more.button).focus();
       });
-      return h('div', { class: 'more-line' }, toolRow(entry.label, entry.summary, entry.icon, () => { this.open(entry.id); this.back.focus(); }), pin);
+      if (inBar) {
+        pin.classList.add('dock-pin');
+        pin.setAttribute('aria-pressed', 'true');
+      }
+      return h('div', { class: `more-line${inBar ? ' far' : ''}` }, toolRow(entry.label, entry.summary, entry.icon, () => {
+        this.open(entry.id);
+        (this.back.hidden ? this.anchor() : this.back).focus();
+      }), pin);
     }));
     if (rest.length === 0) this.more.list.append(h('p', { class: 'dock-intro', text: 'Tous vos outils sont dans la barre.' }));
     for (const { entry, item } of this.bar) {
@@ -249,6 +265,7 @@ export class Shell {
       this.pin.setAttribute('aria-label', label);
       this.pin.setAttribute('aria-pressed', String(inBar));
     }
+    this.help.hidden = this.helpKey === null;
     const anchor = page?.entry.aside ? null : this.anchor(), at = this.bar.findIndex((item) => item.button === anchor);
     this.bar.forEach((item, i) => {
       item.button.setAttribute('aria-pressed', String(this.visible && item.button === anchor));
@@ -257,6 +274,13 @@ export class Shell {
     });
     this.more.button.setAttribute('aria-pressed', String(this.visible && this.more.button === anchor));
     this.rail.classList.toggle('editing', this.visible && this.current === MORE);
+  }
+
+  /** L'outil qu'on voit, s'il a une explication. */
+  private get helpKey(): string | null {
+    const page = this.pages.get(this.current), tool = page && this.openTool(page);
+    const key = !page ? null : tool && tool !== page.entry.main ? tool.label : page.entry.id;
+    return key !== null && this.explained.has(key) ? key : null;
   }
 
   private togglePin(): void {

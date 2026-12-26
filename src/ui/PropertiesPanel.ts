@@ -3,8 +3,10 @@ import { combineMeasures, measureElement } from '../engine/dimensions.ts';
 import { formatArea, formatLength, formatVolume } from '../engine/Measure.ts';
 import type { App } from './App.ts';
 import { button, clear, h } from './dom.ts';
-import { icon, iconButton } from './icons.ts';
+import { helpButton, icon, iconButton } from './icons.ts';
+import { explain } from './guide.ts';
 import { emptyState } from './kit.ts';
+import { SHEET_LINES, tipsIn } from './toolTips.ts';
 import { integer } from '../data/text.ts';
 
 const MULTI_LIMIT = 5000;
@@ -58,7 +60,7 @@ export class PropertiesPanel {
       return control;
     }));
     this.el = h('section', { class: 'panel properties-panel' },
-      h('header', { class: 'dock-head' }, this.titleEl, iconButton('close', 'Fermer', () => app.select([], 'panel'), 'Fermer la fiche (Échap)')), this.body, foot);
+      h('header', { class: 'dock-head' }, this.titleEl, helpButton(() => explain(tipsIn(this.el, SHEET_LINES, 'left'))), iconButton('close', 'Fermer', () => app.select([], 'panel'), 'Fermer la fiche (Échap)')), this.body, foot);
     app.on('selection', () => this.render());
     app.on('model', () => this.render());
     // Une modification ne redessine pas la fiche (le champ en cours garderait difficilement le

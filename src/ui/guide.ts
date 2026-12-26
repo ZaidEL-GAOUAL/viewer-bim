@@ -1,20 +1,30 @@
 // La visite guidée d'une page. À la première venue, une petite carte la propose sans rien bloquer ; acceptée, quelques conseils se
 // suivent, chacun contre le vrai bouton. Passée ou finie, elle ne revient pas dans ce navigateur : « Menu » la relance.
 // Un conseil dont le bouton n'est pas là (outil fermé par l'entreprise, retiré de la barre) n'est pas montré.
+// Le « ? » d'un panneau montre de la même façon ce que l'outil a de moins évident (`explain`, toolTips.ts).
+// Pendant un conseil, un voile léger couvre la page, sauf ce dont il parle ; elle répond toujours dessous.
 
-import { button, h, stored } from './dom.ts';
+import { bind, button, h, stored } from './dom.ts';
 
 export type Side = 'right' | 'left' | 'above' | 'below';
 interface Size { width: number; height: number }
 interface Box extends Size { left: number; top: number }
 
+type Targets = Element | null | undefined | readonly (Element | null | undefined)[];
+
 export interface Tip {
   /** Ce que le conseil montre, relu à chaque image : la page peut se redessiner dessous. Rien, ou caché : pas de conseil. */
-  target(): Element | null | undefined | readonly (Element | null | undefined)[];
+  target(): Targets;
+  /** Le reste de ce dont il parle, que le voile laisse clair aussi : le panneau autour, la maquette. */
+  lit?(): Targets;
   title: string;
   text: string;
   /** Le côté préféré ; sans la place, il en prend un autre. */
   side?: Side;
+  /** Met la page dans l'état dont il parle : un panneau à ouvrir, ou à replier. */
+  show?(): void;
+  /** Avec `show` : ce conseil a lieu d'être, même si sa cible n'est pas encore à l'écran. */
+  when?(): boolean;
 }
 export interface GuideOptions {
   /** Le nom sous lequel ce navigateur la retient. */
@@ -61,29 +71,159 @@ export function placeTip(target: Box, card: Size, view: Size & { top?: number },
   return { side, left, top, arrow: beside ? clamp(middle.y - top, CORNER, card.height - CORNER) : clamp(middle.x - left, CORNER, card.width - CORNER) };
 }
 
-const elementsOf = (tip: Tip): Element[] => [tip.target()].flat().filter((item) => item instanceof Element);
+/** Le voile, percé où la page reste claire. Deux zones qui se touchent n'en font qu'une : leur partie commune redeviendrait sombre. */
+export function veilPath({ width, height }: Size, lit: readonly Box[], corner = 10): string {
+  const holes: Box[] = [];
+  for (const box of lit) {
+    let hole = box;
+    for (let at; (at = holes.findIndex((item) => item.left <= hole.left + hole.width && hole.left <= item.left + item.width && item.top <= hole.top + hole.height && hole.top <= item.top + item.height)) >= 0;) {
+      hole = unionOf([hole, ...holes.splice(at, 1)]);
+    }
+    holes.push(hole);
+  }
+  return [`M0 0H${width}V${height}H0Z`, ...holes.map((hole) => {
+    const { left, top, width: w, height: high } = hole, r = Math.min(corner, w / 2, high / 2);
+    return `M${left + r} ${top}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${high - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - high}a${r} ${r} 0 0 1 ${r} ${-r}Z`;
+  })].join('');
+}
+function unionOf(boxes: readonly Box[]): Box {
+  const left = Math.min(...boxes.map((box) => box.left)), top = Math.min(...boxes.map((box) => box.top));
+  return { left, top, width: Math.max(...boxes.map((box) => box.left + box.width)) - left, height: Math.max(...boxes.map((box) => box.top + box.height)) - top };
+}
+
+const listOf = (targets: Targets): Element[] => [targets].flat().filter((item) => item instanceof Element);
 
 /** Dans la page et répondant au clic : ni caché, ni dans un volet fermé, ni sous une fiche ouverte par-dessus. */
 const visible = (item: Element): boolean => (item.checkVisibility?.() ?? item.getClientRects().length > 0) && !item.closest('[inert]');
 
-/** Ce qu'on voit de la cible, dans l'écran ; `null` si elle n'est pas là, ou si la page est inerte sous une autre. */
-function boxOf(tip: Tip): Box | null {
-  const boxes = elementsOf(tip).filter(visible).map((item) => item.getBoundingClientRect()).filter((box) => box.width > 0 && box.height > 0);
-  if (boxes.length === 0) return null;
-  const left = Math.max(0, Math.min(...boxes.map((box) => box.left))), top = Math.max(0, Math.min(...boxes.map((box) => box.top)));
-  const width = Math.min(window.innerWidth, Math.max(...boxes.map((box) => box.right))) - left;
-  const height = Math.min(window.innerHeight, Math.max(...boxes.map((box) => box.bottom))) - top;
-  return width > 0 && height > 0 ? { left, top, width, height } : null;
+/** Ce qu'on voit de ces éléments, dans l'écran : s'ils n'y sont pas, ou si la page est inerte sous une autre, rien. */
+function boxesOf(targets: Targets): Box[] {
+  return listOf(targets).filter(visible).flatMap((item) => {
+    const box = item.getBoundingClientRect();
+    const left = Math.max(0, box.left), top = Math.max(0, box.top), width = Math.min(window.innerWidth, box.right) - left, height = Math.min(window.innerHeight, box.bottom) - top;
+    return width > 0 && height > 0 ? [{ left, top, width, height }] : [];
+  });
 }
-const shown = (tip: Tip): boolean => elementsOf(tip).some(visible);
+const shown = (tip: Tip): boolean => (tip.when ? tip.when() : listOf(tip.target()).some(visible));
 const frame = (): Promise<unknown> => new Promise((resolve) => requestAnimationFrame(resolve));
+
+/** Range les conseils à l'écran : une seule visite à la fois dans la page. */
+let clear: (() => void) | null = null;
+
+/** Les conseils d'un outil, que son « ? » demande : montrés aussitôt, et rien n'est retenu. */
+export function explain(tips: readonly Tip[]): void {
+  const list = tips.filter(shown);
+  if (list.length > 0) showTips(list);
+}
+
+/** Un conseil après l'autre ; `onEnd` : finis ou passés. */
+function showTips(list: readonly Tip[], onEnd: () => void = () => {}): void {
+  clear?.();
+  const before = document.activeElement;
+  const title = h('h2', { attrs: { id: 'guide-title' } }), text = h('p');
+  const rank = h('span', { class: 'guide-place' });
+  const skip = button('Passer', () => end(), { class: 'quiet', title: 'Fermer la visite (Échap)' });
+  const next = button('', () => go(list.findIndex((tip, i) => i > at && shown(tip))), { class: 'primary' });
+  const card = h('div', { class: 'guide-tip', attrs: { role: 'dialog', 'aria-labelledby': 'guide-title', hidden: '' } },
+    h('div', { attrs: { 'aria-live': 'polite' } }, title, text), h('div', { class: 'guide-actions' }, rank, skip, next));
+  const ring = h('div', { class: 'guide-ring', attrs: { hidden: '' } }), veil = h('div', { class: 'guide-veil', attrs: { hidden: '' } });
+  let at = -1, following = 0, drawn = '';
+  /** Ce que l'anneau entoure porte `guided` : un bouton qui n'apparaît qu'au survol se montre alors. */
+  let marked: Element[] = [];
+  const mark = (next: Element[]) => {
+    for (const item of marked) item.classList.remove('guided');
+    for (const item of marked = next) item.classList.add('guided');
+  };
+  /** Depuis quand le conseil attend sa cible (un panneau qui s'ouvre) ; 0 : il est à l'écran. */
+  let waiting = 0;
+
+  /** La carte, l'anneau et le voile suivent la cible : un panneau tiré, une page qui défile ou se redessine. */
+  const follow = () => {
+    following = requestAnimationFrame(follow);
+    const tip = list[at];
+    // Dès que la cible est là, la page ou le panneau défile jusqu'à elle.
+    if (waiting > 0) listOf(tip.target()).find(visible)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    const boxes = boxesOf(tip.target());
+    card.hidden = ring.hidden = boxes.length === 0;
+    veil.hidden = card.hidden && waiting === 0;
+    if (card.hidden) {
+      if (waiting > 0 && performance.now() - waiting > 1000) next.click();
+      return;
+    }
+    const box = unionOf(boxes), lit = boxesOf(tip.lit?.()), { innerWidth: width, innerHeight: height } = window;
+    const place = (around: Box) => placeTip(around, { width: card.offsetWidth, height: card.offsetHeight }, { width, height, top: document.querySelector('.topbar')?.getBoundingClientRect().bottom }, tip.side);
+    // Un réglage dans son panneau : la carte se met à côté du panneau, en face du réglage, pour ne rien couvrir de ce dont elle parle.
+    let to = place(box);
+    if (lit.length > 0 && (tip.side === 'right' || tip.side === 'left')) {
+      const panel = unionOf([box, ...lit]), beside = place({ ...box, left: panel.left, width: panel.width });
+      if (beside.side === tip.side) to = beside;
+    }
+    // Contre un bord de l'écran, l'anneau rentre de son épaisseur : il reste entier.
+    const left = Math.max(RING, box.left), top = Math.max(RING, box.top);
+    const around = { left, top, width: Math.min(width - RING, box.left + box.width) - left, height: Math.min(height - RING, box.top + box.height) - top };
+    const holes = veilPath({ width, height }, [{ left: left - RING, top: top - RING, width: around.width + 2 * RING, height: around.height + 2 * RING }, ...lit]);
+    const now = `${[...Object.values(around), to.left, to.top, to.arrow].map(Math.round).join(' ')} ${holes}`;
+    if (now !== drawn) {
+      drawn = now;
+      card.dataset.side = to.side;
+      Object.assign(card.style, { left: `${to.left}px`, top: `${to.top}px` });
+      card.style.setProperty('--arrow', `${to.arrow}px`);
+      Object.assign(ring.style, Object.fromEntries(Object.entries(around).map(([side, value]) => [side, `${value}px`])));
+      veil.style.clipPath = `path(evenodd, "${holes}")`;
+    }
+    if (waiting === 0) return;
+    waiting = 0;
+    mark(listOf(tip.target()));
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      for (const item of [card, ring]) item.animate([{ opacity: 0, translate: item === card ? '0 6px' : '0' }, { opacity: 1, translate: '0' }], { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+    }
+    next.focus({ preventScroll: true });
+  };
+  const go = (index: number) => {
+    if (index < 0) return end();
+    at = index;
+    waiting = performance.now();
+    const tip = list[at], last = !list.some((item, i) => i > at && shown(item));
+    tip.show?.();
+    title.textContent = bind(tip.title);
+    text.textContent = bind(tip.text);
+    rank.textContent = list.length > 1 ? `${at + 1} sur ${list.length}` : '';
+    next.textContent = list.length === 1 ? 'Compris' : last ? 'Terminer' : 'Suivant';
+    skip.hidden = last;
+    cancelAnimationFrame(following);
+    follow();
+  };
+  const onKey = (event: KeyboardEvent) => {
+    // Un dialogue ou un menu ouvert par-dessus garde sa touche.
+    if (event.key !== 'Escape' || card.hidden || document.querySelector('dialog[open], .menu-list:not([hidden])')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    end();
+  };
+  const end = () => {
+    onEnd();
+    clear?.();
+  };
+  clear = () => {
+    clear = null;
+    cancelAnimationFrame(following);
+    window.removeEventListener('keydown', onKey, true);
+    const held = card.contains(document.activeElement);
+    mark([]);
+    for (const item of [card, ring, veil]) item.remove();
+    if (held && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+  };
+  window.addEventListener('keydown', onKey, true);
+  document.body.append(veil, ring, card);
+  go(0);
+}
 
 export function createGuide({ id, host, tips, offer: sentence, prepare }: GuideOptions): Guide {
   let proposal: HTMLElement | null = null, wanted = false;
   /** Répondu depuis l'ouverture de la page : vaut aussi quand le navigateur ne garde rien. */
   let answered = false;
-  /** Range la visite en cours ; `turn` écarte un départ dépassé par un autre. */
-  let clear: (() => void) | null = null, turn = 0, starting = false;
+  /** `turn` écarte un départ dépassé par un autre. */
+  let turn = 0, starting = false;
 
   const withdraw = () => {
     wanted = false;
@@ -122,79 +262,7 @@ export function createGuide({ id, host, tips, offer: sentence, prepare }: GuideO
     if (mine !== turn) return;
     starting = false;
     const list = all.filter(shown);
-    if (list.length > 0) show(list);
-  };
-
-  const show = (list: readonly Tip[]) => {
-    const before = document.activeElement;
-    const title = h('h2', { attrs: { id: `guide-${id}` } }), text = h('p');
-    const place = h('span', { class: 'guide-place' });
-    const skip = button('Passer', () => end(), { class: 'quiet', title: 'Fermer la visite (Échap)' });
-    const next = button('', () => go(list.findIndex((tip, i) => i > at && shown(tip))), { class: 'primary' });
-    const card = h('div', { class: 'guide-tip', attrs: { role: 'dialog', 'aria-labelledby': `guide-${id}`, hidden: '' } },
-      h('div', { attrs: { 'aria-live': 'polite' } }, title, text), h('div', { class: 'guide-actions' }, place, skip, next));
-    const ring = h('div', { class: 'guide-ring', attrs: { hidden: '' } });
-    let at = -1, following = 0, drawn = '';
-
-    /** La carte et l'anneau suivent la cible : un panneau tiré, une page qui défile ou se redessine. */
-    const follow = () => {
-      following = requestAnimationFrame(follow);
-      const box = boxOf(list[at]);
-      card.hidden = ring.hidden = !box;
-      if (!box) return;
-      const { innerWidth: width, innerHeight: height } = window;
-      const to = placeTip(box, { width: card.offsetWidth, height: card.offsetHeight }, { width, height, top: document.querySelector('.topbar')?.getBoundingClientRect().bottom }, list[at].side);
-      const now = [box.left, box.top, box.width, box.height, to.left, to.top, to.arrow].map(Math.round).join(' ');
-      if (now === drawn) return;
-      drawn = now;
-      card.dataset.side = to.side;
-      Object.assign(card.style, { left: `${to.left}px`, top: `${to.top}px` });
-      card.style.setProperty('--arrow', `${to.arrow}px`);
-      // Contre un bord de l'écran, l'anneau rentre de son épaisseur : il reste entier.
-      const left = Math.max(RING, box.left), top = Math.max(RING, box.top);
-      Object.assign(ring.style, { left: `${left}px`, top: `${top}px`, width: `${Math.min(width - RING, box.left + box.width) - left}px`, height: `${Math.min(height - RING, box.top + box.height) - top}px` });
-    };
-    const go = (index: number) => {
-      if (index < 0) return end();
-      at = index;
-      const last = !list.some((tip, i) => i > at && shown(tip));
-      title.textContent = list[at].title;
-      text.replaceChildren(...h('p', { text: list[at].text }).childNodes);
-      place.textContent = list.length > 1 ? `${at + 1} sur ${list.length}` : '';
-      next.textContent = list.length === 1 ? 'Compris' : last ? 'Terminer' : 'Suivant';
-      skip.hidden = last;
-      const [target] = elementsOf(list[at]);
-      target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      cancelAnimationFrame(following);
-      follow();
-      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        for (const item of [card, ring]) item.animate([{ opacity: 0, translate: item === card ? '0 6px' : '0' }, { opacity: 1, translate: '0' }], { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
-      }
-      next.focus({ preventScroll: true });
-    };
-    const onKey = (event: KeyboardEvent) => {
-      // Un dialogue ou un menu ouvert par-dessus garde sa touche.
-      if (event.key !== 'Escape' || card.hidden || document.querySelector('dialog[open], .menu-list:not([hidden])')) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      end();
-    };
-    const end = () => {
-      answer();
-      clear?.();
-    };
-    clear = () => {
-      clear = null;
-      cancelAnimationFrame(following);
-      window.removeEventListener('keydown', onKey, true);
-      const held = card.contains(document.activeElement);
-      card.remove();
-      ring.remove();
-      if (held && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
-    };
-    window.addEventListener('keydown', onKey, true);
-    document.body.append(ring, card);
-    go(0);
+    if (list.length > 0) showTips(list, answer);
   };
 
   return { offer, start };

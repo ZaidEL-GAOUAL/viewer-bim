@@ -104,7 +104,7 @@ button.dimensions-row:hover:not(:disabled) { background: var(--fill); }
 .row:has(> .eye[data-state='off']) > .row-label { color: var(--muted); }
 .eye[data-state='mixed'] { opacity: 0.55; }
 @media (hover: hover) {
-  .row > .eye[data-state='on']:not(:focus-visible) { opacity: 0; }
+  .row > .eye[data-state='on']:not(:focus-visible, .guided) { opacity: 0; }
   .row:hover > .eye { opacity: 1; }
 }
 

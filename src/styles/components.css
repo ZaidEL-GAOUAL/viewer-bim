@@ -334,7 +334,8 @@ a.avatar:hover { background: color-mix(in srgb, var(--primary) 84%, var(--panel)
 }
 
 /* ------------------------------------------------------- la visite guidée
-   La carte qui la propose, dans un coin libre de la page ; puis un conseil contre son bouton, que l'anneau entoure. */
+   La carte qui la propose, dans un coin libre de la page ; puis un conseil contre son bouton, que l'anneau entoure.
+   Un voile léger assombrit le reste (guide.ts le perce) : moins qu'un dialogue, la page répond toujours. */
 
 .guide-offer, .guide-tip { display: flex; flex-direction: column; gap: var(--space-1); width: 300px; max-width: calc(100vw - 24px); padding: var(--space-4); border-radius: var(--radius-l); background: var(--panel); box-shadow: var(--shadow), 0 0 0 1px var(--border); }
 .guide-offer { position: fixed; z-index: 13; right: 20px; bottom: 20px; }
@@ -350,6 +351,7 @@ a.avatar:hover { background: color-mix(in srgb, var(--primary) 84%, var(--panel)
 .guide-tip[data-side='left']::before { top: calc(var(--arrow) - 6px); right: -6px; box-shadow: 1px -1px 0 var(--border); }
 .guide-tip[data-side='below']::before { top: -6px; left: calc(var(--arrow) - 6px); box-shadow: -1px -1px 0 var(--border); }
 .guide-tip[data-side='above']::before { bottom: -6px; left: calc(var(--arrow) - 6px); box-shadow: 1px 1px 0 var(--border); }
+.guide-veil { position: fixed; z-index: 48; inset: 0; background: var(--veil); pointer-events: none; }
 .guide-place { flex: 1; color: var(--muted); font-size: var(--size-s); font-variant-numeric: tabular-nums; }
 .guide-ring { position: fixed; z-index: 49; border-radius: var(--radius); box-shadow: 0 0 0 3px var(--panel), 0 0 0 6px var(--primary); pointer-events: none; }
 @media (max-width: 720px) {
@@ -371,6 +373,8 @@ a.avatar:hover { background: color-mix(in srgb, var(--primary) 84%, var(--panel)
   @starting-style { .dialog[open], .dialog[open]::backdrop { opacity: 0; } .dialog[open] { translate: 0 12px; } }
   .guide-offer { transition: opacity var(--in), translate var(--in); }
   @starting-style { .guide-offer { opacity: 0; translate: 0 8px; } }
+  .guide-veil { transition: opacity var(--in); }
+  @starting-style { .guide-veil { opacity: 0; } }
 }
 
 /* Un bouton dont l'outil est fermé par l'entreprise, le projet ou le profil (src/ui/modules.ts) : absent. */
