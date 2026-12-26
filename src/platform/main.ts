@@ -5,20 +5,21 @@ import '@fontsource-variable/public-sans/wght.css';
 import '../styles.css';
 import './compte.css';
 import { button, h } from '../ui/dom.ts';
+import { createGuide } from '../ui/guide.ts';
 import { applyTheme, pageHeader } from '../ui/header.ts';
 import { icon, type IconName } from '../ui/icons.ts';
 import { confirm, notice, tabs } from '../ui/kit.ts';
 import { accountScreen } from './account.ts';
 import { PlatformError, api } from './api.ts';
 import { companyScreen } from './company.ts';
-import type { Instance, Me } from './contract.ts';
+import type { CompanyRef, Instance, Me } from './contract.ts';
 import { link, messageOf } from './forms.ts';
 import { accountCase } from './header.ts';
 import { instanceScreen } from './instance.ts';
 import { projectScreen, projectsScreen } from './projects.ts';
 import { confirmAddress, forgot, invitation, register, registered, removed, resetPassword, setup, signIn, type SignedOut } from './register.ts';
 import type { Screen } from './screen.ts';
-import { applyContext, followBar, isOwnPage, loadMe, signOut } from './session.ts';
+import { applyContext, chosenCompany, followBar, isOwnPage, loadMe, signOut } from './session.ts';
 
 applyTheme();
 
@@ -30,7 +31,7 @@ const PARTS: readonly { id: string; label: string; icon: IconName; href: string;
   { id: 'serveur', label: 'Serveur', icon: 'settings', href: '#/serveur', server: true },
 ];
 const places = h('nav', { class: 'page-tabs', attrs: { 'aria-label': 'Projets et entreprise' } });
-const header = pageHeader({ current: 'compte', title: [places] });
+const header = pageHeader({ current: 'compte', title: [places], guide: () => (managed() ? () => void guide.start() : null) });
 const nav = h('div', { class: 'cp-nav' });
 const main = h('main', { class: 'cp-main', attrs: { id: 'contenu' } });
 const toast = h('div', { class: 'cp-toast', attrs: { role: 'status' } });
@@ -77,6 +78,23 @@ async function leave(): Promise<void> {
   unsaved = () => false;
   go('#connexion');
 }
+
+/** L'entreprise que cette personne gère, celle qu'elle a choisie d'abord : la visite montre comment y mettre les gens. */
+function managed(): CompanyRef | null {
+  const mine = (me?.companies ?? []).filter((company) => company.kind === 'company' && company.role !== 'member' && !company.suspended);
+  return mine.find((company) => company.id === (me && chosenCompany(me)?.id)) ?? mine[0] ?? null;
+}
+const people = () => main.querySelector('.cp-people');
+const guide = createGuide({
+  id: 'entreprise', host: document.body, offer: '3 conseils pour donner à chacun ses outils.',
+  prepare: () => { if (!people()) go(`#/entreprise/${managed()!.id}/personnes`); },
+  // Ils sont tous dans « Personnes » : ailleurs, la visite attend qu'on y revienne.
+  tips: () => [
+    { target: () => people() && main.querySelector('.tab[href$="/profils"]'), title: 'Créez un profil', text: 'Un profil réunit les outils d’un métier : dessinateur, conducteur de travaux…' },
+    { target: () => people() && main.querySelector('.cp-head button.primary'), title: 'Invitez vos collègues', text: 'Chacun crée son compte avec un lien. Son profil se choisit dans l’invitation.' },
+    { target: () => people()?.querySelector('select'), title: 'Changez un profil ici', text: 'Choisissez dans la ligne de la personne : c’est enregistré aussitôt.' },
+  ],
+});
 
 const signedOut = (): SignedOut => ({ instance, onSession: open, go });
 const screen = (): Screen => ({
@@ -175,6 +193,8 @@ async function show(moved = true): Promise<void> {
   const chosen = inside && focused instanceof HTMLAnchorElement ? focused.getAttribute('href') : null;
   unsaved = () => false;
   main.replaceChildren(...content);
+  // Sur les listes seulement : ailleurs, la carte se poserait sur ce qu'on est en train de remplir.
+  guide.offer(managed() !== null && (people() !== null || (part === 'projets' && !hash.startsWith('#/projet/'))));
   const title = main.querySelector('h1');
   document.title = `${title?.textContent ?? 'Compte'} · Viewer BIM`;
   // Sur un téléphone, la rangée d'onglets défile : celui où l'on est reste visible.

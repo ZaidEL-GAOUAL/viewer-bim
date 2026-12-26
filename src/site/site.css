@@ -159,6 +159,8 @@ button.site-shape svg { width: 24px; height: 24px; }
 /* Le service de cartes ne répond pas : une carte grise qui dit pourquoi, et ce qu'on peut faire sans elle. */
 .site-map-problem { position: absolute; z-index: 3; top: 50%; left: 50%; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow-y: auto; border-radius: 16px; background: var(--panel); box-shadow: var(--shadow); translate: -50% -50%; }
 .site-map-problem .empty-state { padding: var(--space-6); }
+/* Le haut de la carte est à ses boutons, le bas à ses sources. */
+.site-app .viewport > .guide-offer { top: auto; bottom: 40px; }
 /* Rien à zoomer sur une carte vide. */
 .site-world:has(+ .site-map-problem:not([hidden])) .leaflet-top { display: none; }
 

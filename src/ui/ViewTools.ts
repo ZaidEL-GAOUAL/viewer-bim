@@ -45,9 +45,9 @@ export class ViewTools {
   private readonly app: App;
   private readonly options: ViewToolsOptions;
   private readonly name = h('b', { class: 'view-name-of' });
-  private readonly choose: HTMLButtonElement;
-  private readonly measure: HTMLButtonElement;
-  private readonly cut: HTMLButtonElement;
+  readonly choose: HTMLButtonElement;
+  readonly measure: HTMLButtonElement;
+  readonly cut: HTMLButtonElement;
   private readonly flat: HTMLButtonElement;
   private readonly faces: HTMLElement;
   private readonly hint = h('div', { class: 'view-hint', attrs: { hidden: '' } });

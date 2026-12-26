@@ -14,6 +14,7 @@ import { Sketch } from '../engine/sketch.ts';
 import { runSliced } from '../engine/sliced.ts';
 import { OSM, checkTemplate, customSatellite, customSource, lonLatToTile, photoFor, saveCustomSatellite, tileUrl, type ImagerySource } from '../geo/imageryTiles.ts';
 import { button, download, h } from '../ui/dom.ts';
+import { createGuide, type Guide } from '../ui/guide.ts';
 import { iconButton, labelButton } from '../ui/icons.ts';
 import { checkbox, confirm, dialog, emptyState, field, menu, notice, progress, select, setBusy, tabs, type MenuEntry, type Progress } from '../ui/kit.ts';
 import { panelGrip } from '../ui/panelSize.ts';
@@ -202,6 +203,7 @@ export class SitePage {
   private readonly narrow = window.matchMedia(NARROW_LAYOUT);
   private readonly phone = window.matchMedia(PHONE_LAYOUT);
 
+  private readonly guide: Guide;
   private readonly stepsEl = h('nav', { class: 'site-steps', attrs: { 'aria-label': 'Étapes de l’étude' } });
   private readonly titleEl = h('h2', { class: 'dock-title', attrs: { tabindex: '-1' } });
   private readonly foldButton = iconButton('chevron', 'Réduire le panneau', () => { this.folded = !this.folded; this.layout(); });
@@ -256,7 +258,7 @@ export class SitePage {
     this.searchInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') void this.runSearch();
     });
-    this.header = pageHeader({ current: 'etude', onTheme: () => this.themed() });
+    this.header = pageHeader({ current: 'etude', guide: () => () => void this.guide.start(), onTheme: () => this.themed() });
     this.header.append(this.studyFileInput, this.modelInput);
 
     this.foldButton.classList.add('site-fold');
@@ -278,6 +280,14 @@ export class SitePage {
       h('div', { class: 'view-top' }, this.proposalsEl, this.hintEl, this.toastEl), this.notesEl, this.tools, this.busyEl);
     root.className = 'app shell site-app';
     root.append(this.header, left, this.viewport, right);
+    this.guide = createGuide({
+      id: 'etude', host: this.viewport,
+      prepare: () => { this.folded = false; this.render(); },
+      tips: () => [
+        { target: () => this.stepsEl, side: 'right', title: 'Cinq étapes, dans l’ordre', text: 'Le lieu, le terrain, les voisins, vos volumes, puis le soleil et les ombres. Cliquez une étape pour y revenir.' },
+        { target: () => this.searchInput.closest('.field'), side: 'right', title: 'Commencez par l’adresse', text: 'Cherchez-la ici, ou cliquez votre terrain sur la carte.' },
+      ],
+    });
 
     this.scene = new SiteScene(canvasHost);
     this.scene.controls.addEventListener('change', () => this.flat.setAttribute('aria-pressed', String(this.scene.isTopView)));
@@ -733,6 +743,8 @@ export class SitePage {
     this.renderSheet();
     this.renderView();
     this.layout();
+    // Une étude commencée, ou d'anciennes études : ce n'est plus une première visite.
+    this.guide.offer(this.storeChecked && !this.study && this.recent.length === 0);
   }
 
   private renameStudy(): void {

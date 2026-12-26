@@ -15,6 +15,7 @@ import {
 import { sortedStoreys } from '../data/storeys.ts';
 import { integer, oneDecimal, plural } from '../data/text.ts';
 import { button, download, h } from '../ui/dom.ts';
+import { createGuide, type Guide, type Tip } from '../ui/guide.ts';
 import { reducePhoto } from '../ui/photo.ts';
 import { planImage } from './planImage.ts';
 import { initials, listsOf, ROLE_LABELS, type MembershipRow, type PhotoRow, type PlanRow, type ProjectRow, type Role, type TopicRow } from './rows.ts';
@@ -107,6 +108,9 @@ interface Filters { view: View; status: string; who: string; level: string; trad
 const noFilters = (): Filters => ({ view: 'all', status: '', who: '', level: '', trade: '', phase: '', text: '' });
 
 type Nodes = (Node | null)[];
+/** Le projet d'une adresse de la page, ou vide. */
+const projectOf = (hash: string): string => /^#\/p\/([^/]+)/.exec(hash)?.[1] ?? '';
+
 /** Un écran de la page : son retour, son nom (celui de l'onglet du navigateur) et son contenu. */
 interface Screen { back?: { label: string; href: string }; title: string; nodes: Nodes }
 /** Le contenu de la fiche ; `foot` reste au bas du panneau. */
@@ -156,6 +160,11 @@ export class ChantierPage {
   /** Un doigt ou un bouton est appuyé : remplacer la page maintenant perdrait le geste. */
   private pressed = false;
   private books = new Map<string, Promise<ObservationBook>>();
+  private readonly guide: Guide;
+  /** Le rôle de la personne dans le dernier projet montré. */
+  private role: Role | null = null;
+  /** La visite demandée hors d'un projet : elle continue dans le premier ouvert. */
+  private guideWanted = false;
 
   constructor(root: HTMLElement, store: ChantierStore, options: PageOptions = {}) {
     this.store = store;
@@ -164,6 +173,7 @@ export class ChantierPage {
     const { demo } = options;
     this.header = pageHeader({
       current: 'chantier', home: '#/', account: hasPlatform() ? null : this.account,
+      guide: () => (projectOf(location.hash) && this.role === 'guest' ? null : () => this.startGuide()),
       more: [
         ...(hasPlatform() ? [{ label: 'Données de cet appareil', href: '#/compte' }] : []),
         ...(demo ? [{ label: 'Simuler hors ligne (démonstration)', get checked() { return demo.offline; }, stay: true, run: () => { demo.setOffline(!demo.offline); void store.sync(); } }] : []),
@@ -171,6 +181,13 @@ export class ChantierPage {
     });
     this.body = h('div', { class: 'ch-body' }, h('div', { class: 'ch-page' }, h('div', { class: 'ch-line' }, this.back, this.status), this.alerts, this.main));
     root.append(this.header, this.body, this.scrim, this.sheet, this.toastEl);
+    this.guide = createGuide({
+      id: 'chantier', host: root, tips: () => this.tips(),
+      prepare: () => {
+        const id = projectOf(location.hash), to = id ? `#/p/${id}` : '#/';
+        if ((location.hash || '#/') !== to) this.go(to);
+      },
+    });
 
     window.addEventListener('hashchange', () => {
       const over = !this.opened;
@@ -300,6 +317,25 @@ export class ChantierPage {
     this.account.setAttribute('aria-label', this.account.title);
   }
 
+  // ------------------------------------------------------------------ visite guidée
+
+  private startGuide(): void {
+    this.guideWanted = !projectOf(location.hash);
+    void this.guide.start();
+  }
+
+  /** Dans un projet, ce qu'on y fait ; ailleurs, par où commencer. */
+  private tips(): Tip[] {
+    const id = projectOf(location.hash);
+    const find = (selector: string) => this.main.querySelector(selector);
+    if (!id) return [{ target: () => find('.ch-project, .ch-primary button'), title: 'Commencez par un projet', text: 'Il réunit les observations, les photos et les plans d’un chantier. La visite continue dans le projet.' }];
+    return [
+      { target: () => find(`.ch-primary a[href="#/p/${id}/nouvelle"]`), title: 'Notez ce qui est à reprendre', text: 'Une observation garde sa photo, son responsable, son échéance et son état.' },
+      { target: () => (this.role === 'guest' ? null : find(`.tab[href="#/p/${id}/plans"]`)), title: 'Ajoutez un plan', text: 'Une image ou un PDF, où vous placez ensuite vos observations.' },
+      { target: () => (this.role === 'admin' && this.store.backend ? find(`.tab[href="#/p/${id}/membres"]`) : null), title: 'Invitez votre équipe', text: 'Chacun retrouve le projet en se connectant avec son adresse.' },
+    ];
+  }
+
   // ------------------------------------------------------------------ navigation
 
   private go(hash: string, replace = false): void {
@@ -378,6 +414,9 @@ export class ChantierPage {
     // La fiche fermée, le clavier revient sur la ligne d'où elle s'est ouverte.
     else if (!moved) this.refocus(before && !this.opened ? before : focus);
     void this.renderStatus();
+    const inProject = /^#\/p\/[^/]+$/.test(this.page) && !this.opened && this.role !== null;
+    if (inProject && this.guideWanted) this.startGuide();
+    else this.guide.offer(inProject && this.role !== 'guest');
   }
 
   /** La fiche montrée ou non ; par-dessus la page, le reste ne répond plus. */
@@ -433,6 +472,7 @@ export class ChantierPage {
   private async projectTop(project: ProjectRow, active: 'list' | 'plans' | 'members', primary: HTMLElement | null, report?: () => void): Promise<Nodes> {
     const base = `#/p/${project.id}`;
     const [topics, plans, role] = await Promise.all([this.store.rows<TopicRow>('topics', project.id), this.store.plans(project.id), this.store.role(project.id)]);
+    this.role = role;
     const count = topics.filter((topic) => !topic.deleted_at).length;
     const picker = fileInput('.bcf,.bcfzip,.json', ([file]) => void this.run(async () => {
       const result = await this.store.importFile(project.id, file);

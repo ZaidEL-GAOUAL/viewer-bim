@@ -120,6 +120,9 @@ export class Shell {
 
   get usesSelection(): boolean { return this.visible && this.pages.get(this.current)?.entry.usesSelection === true; }
 
+  /** Le bouton de cet outil, s'il est dans la barre. */
+  button(id: string): HTMLElement | null { return this.bar.find((page) => page.entry.id === id)?.button ?? null; }
+
   /** Amène cette entrée devant, avec sa carte, et affiche le panneau. */
   open(id: string): void {
     const page = this.pages.get(id);

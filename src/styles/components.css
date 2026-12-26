@@ -333,6 +333,30 @@ a.avatar:hover { background: color-mix(in srgb, var(--primary) 84%, var(--panel)
   .header-more .menu-trigger { max-width: 40vw; padding: 0 10px; }
 }
 
+/* ------------------------------------------------------- la visite guidée
+   La carte qui la propose, dans un coin libre de la page ; puis un conseil contre son bouton, que l'anneau entoure. */
+
+.guide-offer, .guide-tip { display: flex; flex-direction: column; gap: var(--space-1); width: 300px; max-width: calc(100vw - 24px); padding: var(--space-4); border-radius: var(--radius-l); background: var(--panel); box-shadow: var(--shadow), 0 0 0 1px var(--border); }
+.guide-offer { position: fixed; z-index: 13; right: 20px; bottom: 20px; }
+/* La page garde sous elle la place de la carte : le dernier bouton se dégage en défilant. */
+:has(> .guide-offer) > main { padding-bottom: 220px; }
+:is(.guide-offer, .guide-tip) p { margin: 0; color: var(--muted); }
+:is(.guide-offer strong, .guide-tip h2) { margin: 0; font-size: var(--size-l); font-weight: 650; }
+.guide-tip p { margin-top: var(--space-1); }
+.guide-actions { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+.guide-tip { position: fixed; z-index: 50; }
+.guide-tip::before { content: ''; position: absolute; width: 12px; height: 12px; border-radius: 2px; background: var(--panel); rotate: 45deg; }
+.guide-tip[data-side='right']::before { top: calc(var(--arrow) - 6px); left: -6px; box-shadow: -1px 1px 0 var(--border); }
+.guide-tip[data-side='left']::before { top: calc(var(--arrow) - 6px); right: -6px; box-shadow: 1px -1px 0 var(--border); }
+.guide-tip[data-side='below']::before { top: -6px; left: calc(var(--arrow) - 6px); box-shadow: -1px -1px 0 var(--border); }
+.guide-tip[data-side='above']::before { bottom: -6px; left: calc(var(--arrow) - 6px); box-shadow: 1px 1px 0 var(--border); }
+.guide-place { flex: 1; color: var(--muted); font-size: var(--size-s); font-variant-numeric: tabular-nums; }
+.guide-ring { position: fixed; z-index: 49; border-radius: var(--radius); box-shadow: 0 0 0 3px var(--panel), 0 0 0 6px var(--primary); pointer-events: none; }
+@media (max-width: 720px) {
+  .guide-offer { right: 12px; bottom: 12px; left: 12px; width: auto; }
+  .guide-tip { width: min(300px, calc(100vw - 110px)); }
+}
+
 /* -------------------------------------------------------------- le mouvement
    Ce qui s'ouvre glisse à sa place, ce qui se ferme s'efface. Tout tient dans `hidden` ou `open` : aucun script ne s'en mêle. */
 
@@ -345,6 +369,8 @@ a.avatar:hover { background: color-mix(in srgb, var(--primary) 84%, var(--panel)
   .dialog { translate: 0 12px; }
   .dialog[open], .dialog[open]::backdrop { opacity: 1; translate: 0; transition-duration: 0.2s; transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
   @starting-style { .dialog[open], .dialog[open]::backdrop { opacity: 0; } .dialog[open] { translate: 0 12px; } }
+  .guide-offer { transition: opacity var(--in), translate var(--in); }
+  @starting-style { .guide-offer { opacity: 0; translate: 0 8px; } }
 }
 
 /* Un bouton dont l'outil est fermé par l'entreprise, le projet ou le profil (src/ui/modules.ts) : absent. */

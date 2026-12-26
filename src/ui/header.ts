@@ -43,6 +43,8 @@ export interface PageHeaderOptions {
   tools?: readonly HTMLElement[];
   /** La case du compte : vide tant que le code des comptes n'y met rien. */
   account?: HTMLElement | null;
+  /** La visite guidée de la page (guide.ts), relancée depuis la liste ; `null` là où elle n'a rien à montrer. */
+  guide?(): (() => void) | null;
   /** Après un changement de thème (la vue 3D relit ses couleurs). */
   onTheme?(): void;
 }
@@ -58,8 +60,10 @@ const PAGES: readonly { id: PageId; label: string; icon: IconName; href: string;
   { id: 'chantier', label: 'Chantier', icon: 'site', href: 'chantier.html', summary: 'Suivi de chantier : observations, photos, rapports', module: 'chantier' },
 ];
 
+const guideEntry = (start: (() => void) | null): MenuEntry[] => (start ? [{ heading: 'Aide' }, { label: 'Visite guidée', summary: 'Les boutons utiles, un par un', run: start }] : []);
+
 /** L'en-tête d'une page, à placer en premier. `setActions` et `setAccount` le changent ensuite. */
-export function pageHeader({ current, home, actions = [], more = [], title = [], tools = [], account = null, onTheme = () => {} }: PageHeaderOptions): PageHeader {
+export function pageHeader({ current, home, actions = [], more = [], title = [], tools = [], account = null, guide = () => null, onTheme = () => {} }: PageHeaderOptions): PageHeader {
   const pages = () => PAGES.filter((page) => page.id === current || !page.module || currentModules().available.has(page.module));
   const tabs = h('nav', { class: 'page-tabs', attrs: { 'aria-label': 'Pages' } });
   const pageSwitch = menu({
@@ -85,6 +89,7 @@ export function pageHeader({ current, home, actions = [], more = [], title = [],
       ...more,
       { heading: 'Affichage' },
       { label: THEME_LABEL[storedTheme()], summary: 'Système, clair ou sombre, à tour de rôle', stay: true, run: () => { nextTheme(); onTheme(); } },
+      ...guideEntry(guide()),
     ],
   });
   moreMenu.classList.add('header-more');

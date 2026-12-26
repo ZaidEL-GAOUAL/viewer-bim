@@ -39,6 +39,14 @@ Des gris neutres, l'encre noire pour agir, et l'orange pour une seule chose : **
 - Ce qui change l'affichage (vue ouverte, éléments masqués, coupe, carte) est écrit sur la maquette, avec de quoi en sortir.
 - Moins de 1080 px : un panneau à la fois. Moins de 720 px : la barre passe en bas et le panneau est une feuille sous la maquette.
 
+## La visite guidée
+
+Une par page (`src/ui/guide.ts`), pour ce qu'on ne devine pas ; un écran qui n'a qu'une chose à faire n'en a pas.
+
+- Proposée, jamais lancée d'office : une petite carte dans un coin libre, qui ne bloque rien. Quatre conseils au plus, deux phrases courtes chacun, contre le vrai bouton.
+- « Passer » et Échap la ferment ; passée ou finie, elle ne revient pas dans ce navigateur. « Menu », « Visite guidée » la relance.
+- La page répond pendant la visite. Un conseil dont le bouton n'est pas là (outil fermé, retiré de la barre, droit manquant) n'est pas montré.
+
 ## Le mouvement
 
 Il montre d'où vient ce qui s'ouvre, rien d'autre : `--in` (0,2 s) à l'arrivée, `--out` (0,15 s) au départ, opacité et petit déplacement, avec `@starting-style` et `transition-behavior: allow-discrete`. Rien quand le système demande moins d'animations.

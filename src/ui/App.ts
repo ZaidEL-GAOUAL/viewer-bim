@@ -20,6 +20,7 @@ import { Sketch } from '../engine/sketch.ts';
 import { toolRow, Shell, type MenuCard, type ShellTool } from './Shell.ts';
 import { panelGrip } from './panelSize.ts';
 import { ViewTools } from './ViewTools.ts';
+import { createGuide } from './guide.ts';
 import { applyTheme, pageHeader, type HeaderAction, type PageHeader } from './header.ts';
 import type { MenuEntry } from './kit.ts';
 import { currentModules, onModulesChange, setInBar } from './modules.ts';
@@ -361,6 +362,7 @@ export class App {
       current: 'maquette',
       actions: this.headerActions,
       more: this.headerMore,
+      guide: () => () => void guide.start(),
       onTheme: () => this.applyTheme(),
     });
     topbar.append(fileInput, folderInput, this.metadataInput);
@@ -510,6 +512,19 @@ export class App {
     this.on('model', () => root.classList.toggle('no-model', this.model === null));
     root.append(topbar, shell.rail, shell.dock, this.viewport, right, this.planning.el);
     settle();
+
+    const guide = createGuide({
+      id: 'maquette', host: this.viewport,
+      // Relancée avant d'avoir ouvert un fichier, la visite se fait sur l'exemple.
+      prepare: async () => { if (!this.model) await this.loadSample('demo'); },
+      tips: () => [
+        { target: () => [...shell.rail.querySelectorAll('.rail-item')], side: 'right', title: 'Vos outils', text: 'Un clic ouvre un outil. Les autres sont dans «\u00a0Plus\u00a0d’outils\u00a0».' },
+        { target: () => viewTools.choose, side: 'above', title: 'Cliquez un élément', text: 'Sa fiche s’ouvre avec ses propriétés : type, niveau, dimensions, matériaux.' },
+        { target: () => [viewTools.measure, viewTools.cut], side: 'above', title: 'Mesurez, coupez', text: 'Une distance, une surface, ou une coupe pour voir l’intérieur.' },
+        { target: () => shell.button('livraison'), side: 'right', title: 'Contrôlez avant d’envoyer', text: 'Comparez le fichier Revit et son export IFC : ce qui manque, et où le corriger.' },
+      ],
+    });
+    this.on('model', () => guide.offer(this.model !== null));
 
     this.bindPointer();
     this.bindKeyboard();
