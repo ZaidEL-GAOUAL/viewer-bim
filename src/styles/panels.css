@@ -392,9 +392,12 @@ button.appearance-rule-name:hover { background: none; color: var(--accent); }
 .assistant-figures { display: grid; grid-template-columns: auto auto; gap: var(--space-1) var(--space-4); margin: var(--space-2) 0 0; }
 .assistant-figures dt { color: var(--muted); }
 .assistant-figures dd { margin: 0; font-variant-numeric: tabular-nums; }
+/* Un tableau prend toute la largeur du fil, et ses mots restent entiers : au pire, il défile. */
+.chat:has(> .assistant-table) { max-width: 100%; }
 .assistant-table { max-height: 260px; margin-top: var(--space-2); overflow: auto; }
 .assistant-table table { border-collapse: collapse; font-size: var(--size-s); }
-.assistant-table :is(th, td) { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.assistant-table :is(th, td) { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--border); overflow-wrap: break-word; text-align: left; vertical-align: top; }
+.assistant-table :is(th, td):last-child { padding-right: 0; }
 .assistant-table th { color: var(--muted); font-weight: 600; }
 .assistant-more { margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--size-s); }
 .assistant-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }

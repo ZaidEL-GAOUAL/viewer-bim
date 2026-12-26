@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compactHistory, serviceLine, trimHistory, type Message } from '../src/assistant/client.ts';
+import { AssistantError, compactHistory, fetchStatus, serviceLine, trimHistory, type Message } from '../src/assistant/client.ts';
 import { compileExpression } from '../src/assistant/expression.ts';
 import { buildSystemPrompt, summarizeProperties } from '../src/assistant/prompt.ts';
 import { TOOL_DEFINITIONS, resolveProperty, runTool, type ToolContext } from '../src/assistant/tools.ts';
@@ -540,7 +540,7 @@ test('plan_dates avec daysPerGroup : une période par étage, à la suite, du ba
   assert.deepEqual([0, 4, 5].map(dates), Array(3).fill(['2027-03-23', '2027-04-12']), 'tout le 1F, et l’élément posé dessus, partagent ses dates');
   assert.deepEqual(dates(3), ['2027-03-02', '2027-03-22']);
   assert.deepEqual(opened, [true], 'le planning est ouvert après une écriture annulable');
-  assert.equal(answerFor('plan_dates', {}, outcome).text, 'Dates de début et de fin écrites sur 6 éléments, du 2027-03-02 au 2027-05-03, 21 jours par valeur de « Niveau ». Planning 4D ouvert (3 tâches).');
+  assert.equal(answerFor('plan_dates', {}, outcome).text, 'Dates de début et de fin écrites sur 6 éléments, du 02/03/2027 au 03/05/2027, 21 jours par valeur de « Niveau ». Planning 4D ouvert (3 tâches).');
 
   // daysPerGroup donne toutes les dates : end, minDays, maxDays et un second orderBy sont ignorés, et le résultat le dit.
   const both = runTool('plan_dates', { filters: [], start: '2027-03-02', end: '2027-03-10', minDays: 2, maxDays: 3, daysPerGroup: 21, orderBy: ['Niveau', 'Nom'] }, context).result as { to: string; ignored: string };
@@ -596,6 +596,14 @@ test('l’API des agents expose les outils du chat, en direct et par WebMCP', as
   assert.equal(JSON.parse(reply.content[0].text).result.count, 6);
   assert.equal(store.propsOf(5)?.Lot, 'A');
   assert.equal(registerWebMcp(api, undefined), 0);
+});
+
+test('un service qui demande un compte n’est pas un service en panne', async (t) => {
+  let status = 401;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ error: 'Connectez-vous pour continuer.' }, { status }));
+  const account = (error: unknown) => error instanceof AssistantError && error.needsAccount;
+  await assert.rejects(fetchStatus('/api/ai'), (error) => account(error));
+  for (status of [403, 503]) await assert.rejects(fetchStatus('/api/ai'), (error) => !account(error));
 });
 
 test('serviceLine dit « injoignable » quand la vérification a échoué, au lieu de rester sur « connexion… »', () => {

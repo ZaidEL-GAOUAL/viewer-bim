@@ -122,6 +122,9 @@ Il est facultatif. Donnez l'adresse d'une API au format OpenAI (`AI_URL`, `AI_KE
 de chaque entreprise doit ensuite l'activer. Avec Ollama sous Linux, lancez-le avec `OLLAMA_HOST=0.0.0.0` : par défaut, il ne
 répond qu'à la machine elle-même, pas à Docker. Les questions posées, et les propriétés qu'elles concernent, partent vers ce service.
 
+Les demandes courantes (masquer, isoler, colorier, compter…) n'appellent aucun service : elles marchent aussi sans compte, et la page
+d'accueil les fait essayer. Les autres demandent d'être connecté.
+
 ## Sauvegarder et restaurer
 
 La sauvegarde contient la base et tous les fichiers. Elle s'écrit dans `sauvegardes/`, à côté de `compose.yaml` :

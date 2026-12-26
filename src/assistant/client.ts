@@ -79,10 +79,13 @@ export class AssistantError extends Error {
   readonly unreportedAttempts: number;
   /** Le relais n'a pas pu être joint (réseau, délai) : le panneau passe en « commandes seulement ». */
   readonly unreachable: boolean;
-  constructor(message: string, unreportedAttempts = 0, unreachable = false) {
+  /** Le service marche, mais pas sans compte (installation avec serveur, personne non connectée). */
+  readonly needsAccount: boolean;
+  constructor(message: string, unreportedAttempts = 0, unreachable = false, needsAccount = false) {
     super(message);
     this.unreportedAttempts = unreportedAttempts;
     this.unreachable = unreachable;
+    this.needsAccount = needsAccount;
   }
 }
 
@@ -90,7 +93,7 @@ async function readError(response: Response): Promise<AssistantError> {
   try {
     const body = (await response.json()) as { error?: string; unreportedAttempts?: number };
     const attempts = typeof body.unreportedAttempts === 'number' && Number.isInteger(body.unreportedAttempts) && body.unreportedAttempts >= 0 ? Math.min(10, body.unreportedAttempts) : response.status >= 500 ? 1 : 0;
-    if (typeof body.error === 'string') return new AssistantError(body.error, attempts);
+    if (typeof body.error === 'string') return new AssistantError(body.error, attempts, false, response.status === 401);
   } catch {
     // pas de JSON : message générique
   }

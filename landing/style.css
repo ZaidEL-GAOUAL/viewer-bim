@@ -63,6 +63,38 @@ h1 { font-size: clamp(34px, 4.4vw, 52px); letter-spacing: -0.025em; line-height:
 .etat.perdu { color: var(--bleu); background: var(--bleu-fond); }
 .etat.manque { color: var(--rouge); background: var(--rouge-fond); }
 
+/* L'assistant : la seule bande sombre de la page, dans les deux thèmes. On choisit une demande (boutons radio), son résultat s'affiche. */
+.assistant {
+  --page: #1b1d1a; --fond: #2a2d28; --trait: #6f746a; --encre: #f2f3ee; --douce: #bcc1b7; --bouton: #30342e; --bouton-fort: #3d423a; --principal: #f2f3ee; --sur-principal: #1b1d1a;
+  max-width: none !important; padding: 72px max(20px, calc((100% - 1120px) / 2)) 80px !important; background: var(--page); color: var(--encre);
+}
+@media (prefers-color-scheme: dark) { .assistant { --page: #262a25; --fond: #333830; --trait: #7a8074; --bouton: #3a3f37; --bouton-fort: #474d43; } }
+.assistant h2 { font-size: clamp(28px, 3.8vw, 42px); }
+.assistant h2 span { display: inline-block; }
+.assistant .intro { font-size: 19px; }
+.assistant + .bloc { padding-top: 72px; }
+.assistant + .bloc::before { display: none; }
+.demandes { position: relative; display: flex; flex-wrap: wrap; gap: 10px; margin-top: 40px; }
+.demandes > h3 { flex: 1 0 100%; margin-bottom: 4px; }
+.demandes input { position: absolute; opacity: 0; pointer-events: none; }
+.demandes label { padding: 10px 16px; border: 1px solid var(--trait); border-radius: 12px; font-size: 16px; font-weight: 500; line-height: 1.4; cursor: pointer; }
+.demandes label:hover { background: var(--bouton); }
+.demandes input:checked + label { border-color: var(--principal); background: var(--principal); color: var(--sur-principal); }
+.demandes input:focus-visible + label { outline: 2px solid var(--encre); outline-offset: 3px; }
+@media (forced-colors: active) { .demandes input:checked + label { outline: 3px solid; } }
+.resultats { flex: 1 0 100%; }
+.resultats .capture { display: none; margin-top: 14px; }
+.resultats .capture figcaption { font-size: 16px; color: var(--encre); }
+#demande-isoler:checked ~ .resultats .vue-isoler, #demande-masquer:checked ~ .resultats .vue-masquer, #demande-colorier:checked ~ .resultats .vue-colorier,
+#demande-reperer:checked ~ .resultats .vue-reperer, #demande-chercher:checked ~ .resultats .vue-chercher, #demande-planifier:checked ~ .resultats .vue-planifier { display: block; animation: paraitre 0.18s ease-out; }
+@keyframes paraitre { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .resultats .capture { animation: none !important; } }
+.garanties { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 40px; margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--trait); }
+.assistant .actions { align-items: center; gap: 12px 18px; }
+.assistant .note { margin: 0; }
+.assistant .fonctions { margin-top: 56px; }
+@media (min-width: 621px) { .assistant .fonctions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; } }
+
 .bloc { padding-bottom: 72px !important; }
 .bloc::before { content: ''; display: block; height: 1px; background: var(--trait); margin-bottom: 64px; }
 .intro { margin-top: 12px; font-size: 18px; color: var(--douce); max-width: 40em; }
@@ -114,9 +146,10 @@ h1 { font-size: clamp(34px, 4.4vw, 52px); letter-spacing: -0.025em; line-height:
 .texte dd { margin: 0; }
 .manque-reglage { background: var(--rouge-fond); color: var(--rouge); padding: 14px 16px; border-radius: 8px; }
 
+@media (max-width: 1060px) { .entete { gap: 20px; } .entete nav { gap: 16px; } }
+@media (max-width: 1000px) { .entete nav { display: none; } }
 @media (max-width: 960px) {
   .ouverture { grid-template-columns: minmax(0, 1fr); gap: 44px; padding-top: 48px !important; padding-bottom: 64px !important; }
-  .entete nav { display: none; }
   .etapes, .fonctions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .deux { grid-template-columns: minmax(0, 1fr); gap: 36px; }
 }
@@ -136,6 +169,19 @@ h1 { font-size: clamp(34px, 4.4vw, 52px); letter-spacing: -0.025em; line-height:
   /* Une fenêtre entière serait illisible à cette taille : on en montre la partie utile. */
   .capture img { aspect-ratio: 5 / 6; object-fit: cover; object-position: left; }
   #fonctions .capture img { aspect-ratio: 1; object-position: 88%; }
+  /* Le résultat au-dessus des demandes : il reste à l'écran quand on en choisit une autre. */
+  .assistant, .assistant + .bloc { padding-top: 48px !important; }
+  .assistant { padding-bottom: 56px !important; }
+  .demandes { gap: 8px; margin-top: 28px; }
+  .demandes label { padding: 9px 13px; font-size: 15px; }
+  .resultats { order: -1; }
+  .resultats .capture { margin-top: 0; }
+  .demandes > h3 { margin-top: 14px; }
+  .resultats .capture img { aspect-ratio: 1; object-position: right; }
+  .resultats .vue-reperer img { object-position: 57%; }
+  .resultats :is(.vue-chercher, .vue-planifier) img { object-position: 17%; }
+  .assistant .fonctions { margin-top: 40px; }
+  .garanties { grid-template-columns: minmax(0, 1fr); margin-top: 28px; }
   /* Le tableau devient une suite de fiches : pas de défilement latéral. */
   .exemple table, .exemple tbody { display: block; }
   .exemple thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
