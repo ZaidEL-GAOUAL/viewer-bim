@@ -46,5 +46,12 @@ test('contrastes : texte 4,5:1, contour des contrôles et marque de focus 3:1, e
     }
     for (const fill of ['accent', 'danger']) check(theme, map, 'accent-text', fill, 4.5);
     check(theme, map, 'primary-text', 'primary', 4.5);
+    for (const ink of ['tip-text', 'tip-muted']) check(theme, map, ink, 'tip', 4.5);
+    check(theme, map, 'tip-text', 'tip-fill', 4.5);
+    check(theme, map, 'tip-accent', 'tip', 3);
   }
+});
+
+test('en sombre, où une ombre ne se voit pas, la carte d’un conseil se détache par sa couleur de tout ce qu’elle peut couvrir', () => {
+  for (const surface of ['bg', 'panel', 'panel-alt', 'viewport', 'fill', 'fill-strong']) check('sombre', forced, 'tip', surface, 3);
 });

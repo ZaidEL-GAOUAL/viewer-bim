@@ -337,6 +337,12 @@ a.avatar:hover { background: color-mix(in srgb, var(--primary) 84%, var(--panel)
    La carte qui la propose, dans un coin libre de la page ; puis un conseil contre son bouton, que l'anneau entoure.
    Un voile léger assombrit le reste (guide.ts le perce) : moins qu'un dialogue, la page répond toujours. */
 
+/* La carte a ses couleurs (`--tip`) : ce qu'elle contient, boutons et marque de focus compris, les prend. */
+.guide-offer, .guide-tip {
+  --panel: var(--tip); --text: var(--tip-text); --muted: var(--tip-muted); --fill: var(--tip-fill); --fill-strong: color-mix(in srgb, var(--tip-fill) 92%, var(--tip-text));
+  --primary: var(--tip-text); --primary-text: var(--tip); --accent: var(--tip-accent);
+  color: var(--text);
+}
 .guide-offer, .guide-tip { display: flex; flex-direction: column; gap: var(--space-1); width: 300px; max-width: calc(100vw - 24px); padding: var(--space-4); border-radius: var(--radius-l); background: var(--panel); box-shadow: var(--shadow), 0 0 0 1px var(--border); }
 .guide-offer { position: fixed; z-index: 13; right: 20px; bottom: 20px; }
 /* La page garde sous elle la place de la carte : le dernier bouton se dégage en défilant. */

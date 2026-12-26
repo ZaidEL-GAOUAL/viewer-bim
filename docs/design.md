@@ -47,6 +47,7 @@ Une par page (`src/ui/guide.ts`), pour ce qu'on ne devine pas ; un écran qui n'
 - « Passer » et Échap la ferment ; passée ou finie, elle ne revient pas dans ce navigateur. « Menu », « Visite guidée » la relance.
 - La page répond pendant la visite. Un conseil dont le bouton n'est pas là (outil fermé, retiré de la barre, droit manquant) n'est pas montré.
 - Pendant un conseil, un voile léger (`--veil`, plus clair que celui d'un dialogue) couvre la page, sauf la carte et ce dont elle parle : le bouton, son panneau, la maquette.
+- La carte a ses propres couleurs (`--tip`). En sombre elle est claire : de la couleur des panneaux, elle s'y perdait (1:1), et une ombre ne se voit pas sur du noir. `tests/tokens.test.ts` demande 3:1 avec tout ce qu'elle peut couvrir.
 
 ## Le « ? » d'un panneau
 
