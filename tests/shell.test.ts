@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MODULE_IDS, resolveModules, STARTER_PROFILES, type ModuleChoice, type ModuleId, type ProfileTools } from '../src/platform/modules.ts';
+import { ESSENTIALS, MODULE_IDS, resolveModules, STARTER_PROFILES, type ModuleChoice, type ModuleId, type ProfileTools } from '../src/platform/modules.ts';
 
 // Un DOM réduit à ce que l'ossature emploie : assez pour lire ce que la barre montre, sans navigateur.
 class FakeElement {
@@ -61,7 +61,8 @@ const build = () => {
     { id: 'exigences', modules: ['exigences'], label: 'Propriétés requises', short: 'Exigences', icon: 'list', summary: '', content: [element()] },
     { id: 'carte', modules: ['carte'], label: 'Carte', short: 'Carte', icon: 'map', summary: '', main: { ...card('Carte', globe), stays: true } },
     { id: 'coupes', modules: ['consulter'], label: 'Coupes', short: 'Coupes', icon: 'cut', summary: '', content: [element()], aside: true },
-  ]);
+    { id: 'assistant', modules: ['assistant'], label: 'Assistant IA', short: 'Assistant IA', icon: 'chat', summary: '', content: [element()] },
+  ], new Set(['explorer', 'conflits', 'Imprimer en PDF']));
 };
 type Built = ReturnType<typeof build>;
 const dom = (el: HTMLElement) => el as unknown as FakeElement;
@@ -74,7 +75,9 @@ const press = (shell: Built, label: string) => dom(shell.rail).querySelectorAll(
 const pressed = (shell: Built) => dom(shell.rail).querySelectorAll('[aria-pressed="true"]').map((item) => item.textContent);
 const lines = (shell: Built) => dom(shell.dock).querySelectorAll('.more-line');
 const nameOf = (line: FakeElement) => line.querySelector('.dock-row-name')!.textContent;
-const more = (shell: Built) => lines(shell).map(nameOf);
+/** Ce que la liste montre sur un écran large, et ce qu'un téléphone y voit en plus. */
+const more = (shell: Built) => lines(shell).filter((item) => !item.classList.contains('far')).map(nameOf);
+const extra = (shell: Built) => lines(shell).filter((item) => item.classList.contains('far')).map(nameOf);
 const line = (shell: Built, label: string) => lines(shell).find((item) => nameOf(item) === label)!;
 const title = (shell: Built) => dom(shell.dock).querySelector('.dock-title')!.textContent;
 const cuts = (shell: Built) => dom(shell.rail).querySelectorAll('.rail-cut').map((item) => item.getAttribute('aria-label'));
@@ -96,7 +99,7 @@ function live(choice: ModuleChoice = {}) {
 
 test('sans profil, la barre commence par l’essentiel et la liste ne montre que le reste', () => {
   const shell = live();
-  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Exporter', MORE]);
+  assert.deepEqual(rail(shell), ['Explorer', 'Assistant IA', 'Couleurs', 'Exporter', MORE]);
   press(shell, MORE);
   assert.deepEqual(more(shell), ['Conflits', 'Propriétés requises', 'Carte'], 'rien de ce qui est déjà dans la barre, ni les coupes, qui ont leur bouton dans la vue');
 });
@@ -111,7 +114,7 @@ test('ajouter un outil le met dans la barre et l’enlève de la liste ; plusieu
   press(shell, MORE);
   line(shell, 'Carte').querySelector('.icon-button')!.click();
   line(shell, 'Conflits').querySelector('.icon-button')!.click();
-  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Exporter', 'Carte', 'Conflits', MORE]);
+  assert.deepEqual(rail(shell), ['Explorer', 'Assistant IA', 'Couleurs', 'Exporter', 'Carte', 'Conflits', MORE]);
   assert.deepEqual(more(shell), ['Propriétés requises']);
   assert.equal(title(shell), MORE, 'la liste reste ouverte');
 });
@@ -120,9 +123,9 @@ test('liste ouverte, chaque outil de la barre a sa croix, sauf l’explorateur',
   const shell = live();
   press(shell, MORE);
   assert.ok(dom(shell.rail).classList.contains('editing'));
-  assert.deepEqual(cuts(shell), ['Retirer « Couleurs et filtres » de la barre', 'Retirer « Exporter » de la barre']);
-  dom(shell.rail).querySelectorAll('.rail-cut')[0].click();
-  assert.deepEqual(rail(shell), ['Explorer', 'Exporter', MORE]);
+  assert.deepEqual(cuts(shell), ['Retirer « Assistant IA » de la barre', 'Retirer « Couleurs et filtres » de la barre', 'Retirer « Exporter » de la barre']);
+  dom(shell.rail).querySelectorAll('.rail-cut')[1].click();
+  assert.deepEqual(rail(shell), ['Explorer', 'Assistant IA', 'Exporter', MORE]);
   assert.deepEqual(more(shell), ['Couleurs et filtres', 'Conflits', 'Propriétés requises', 'Carte']);
   press(shell, 'Explorer');
   assert.equal(dom(shell.rail).classList.contains('editing'), false);
@@ -134,10 +137,10 @@ test('l’épingle du panneau ajoute ou retire l’outil ouvert, sans le fermer'
   const pin = dom(shell.dock).querySelector('.dock-pin')!;
   assert.equal(pin.getAttribute('aria-label'), 'Ajouter à la barre');
   pin.click();
-  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Exporter', 'Conflits', MORE]);
+  assert.deepEqual(rail(shell), ['Explorer', 'Assistant IA', 'Couleurs', 'Exporter', 'Conflits', MORE]);
   assert.deepEqual(pressed(shell), ['Conflits']);
   pin.click();
-  assert.deepEqual(rail(shell), ['Explorer', 'Couleurs', 'Exporter', MORE]);
+  assert.deepEqual(rail(shell), ['Explorer', 'Assistant IA', 'Couleurs', 'Exporter', MORE]);
   assert.equal(title(shell), 'Conflits');
   assert.equal(conflicts.hidden, false);
 });
@@ -183,7 +186,7 @@ test('un module fermé par l’entreprise ou le projet disparaît partout, et so
   shell.setModules(resolveModules({ companyOff: ['conflits'], projectOff: ['couleurs'] }));
   assert.equal(conflicts.hidden, true);
   assert.equal(title(shell), 'Explorer');
-  assert.deepEqual(rail(shell), ['Explorer', 'Exporter', MORE]);
+  assert.deepEqual(rail(shell), ['Explorer', 'Assistant IA', 'Exporter', MORE]);
   press(shell, MORE);
   assert.deepEqual(more(shell), ['Propriétés requises', 'Carte']);
 });
@@ -198,6 +201,14 @@ test('un module que le profil ferme n’existe pas, même ajouté ; l’entrepri
   // « Consulter » reste, même si le profil ne le nomme pas et même retiré.
   const sets = resolveModules({ profile: { shown: [], available: ['carte'] }, added: ['carte', 'conflits', 'consulter'], removed: ['consulter'] });
   assert.deepEqual([[...sets.available], sets.bar], [['consulter', 'vues', 'carte'], ['consulter', 'vues', 'carte']]);
+});
+
+test('l’assistant est dans la barre de départ, pour tout le monde', () => {
+  assert.ok(ESSENTIALS.includes('assistant'));
+  for (const starter of STARTER_PROFILES) assert.ok(starter.shown.includes('assistant'), starter.name);
+  // Un téléphone montre quatre outils : il est dedans.
+  assert.ok(resolveModules({}).bar.indexOf('assistant') < 4);
+  assert.ok(!resolveModules({ companyOff: ['assistant'] }).bar.includes('assistant'), 'l’entreprise peut toujours le fermer');
 });
 
 test('les profils de départ ne ferment rien et restent courts', () => {
@@ -217,10 +228,38 @@ test('sur un téléphone, l’outil ouvert reste visible même s’il est loin d
   assert.deepEqual(far(), ['Exigences', 'Conflits'], 'il prend la dernière place');
 });
 
+test('sur un téléphone, la fin de la barre se retrouve dans « Plus d’outils »', () => {
+  const shell = live({ profile: profile('couleurs', 'export3d', 'conflits', 'exigences', 'carte') });
+  press(shell, MORE);
+  assert.deepEqual([extra(shell), more(shell)], [['Conflits', 'Exporter'], ['Assistant IA']]);
+  const pin = line(shell, 'Exporter').querySelector('.icon-button')!;
+  assert.deepEqual([pin.getAttribute('aria-pressed'), pin.getAttribute('aria-label')], ['true', 'Retirer « Exporter » de la barre']);
+  line(shell, 'Exporter').querySelector('.dock-row')!.click();
+  assert.equal(title(shell), 'Exporter');
+});
+
+test('le « ? » du panneau suit l’outil ouvert, et n’est là que s’il a quelque chose à expliquer', () => {
+  const shell = live(), asked: string[] = [];
+  shell.onHelp = (key) => { asked.push(key); };
+  const help = dom(shell.dock).querySelector('.dock-help')!;
+  assert.equal(help.hidden, false);
+  help.click();
+  shell.open('exporter');
+  assert.equal(help.hidden, true, 'rien à dire de « Exporter »');
+  dom(shell.dock).querySelectorAll('.dock-row').find((item) => item.querySelector('.dock-row-name')!.textContent === 'Imprimer en PDF')!.click();
+  // Dans la page, la carte qui s'ouvre prévient le panneau (MutationObserver) ; ici, on le relit.
+  shell.open('exporter');
+  assert.equal(help.hidden, false, 'la ligne ouverte a son explication');
+  help.click();
+  shell.open('conflits');
+  help.click();
+  assert.deepEqual(asked, ['explorer', 'Imprimer en PDF', 'conflits']);
+});
+
 test('la largeur des panneaux : gardée, bornée, jamais plus de 45 % de la fenêtre', () => {
-  assert.deepEqual(readSizes(null), { left: 352, right: 340 });
+  assert.deepEqual(readSizes(null), { left: 368, right: 340 });
   assert.deepEqual(readSizes('410 300'), { left: 410, right: 300 });
-  assert.deepEqual(readSizes('12 abc'), { left: 352, right: 340 });
+  assert.deepEqual(readSizes('12 abc'), { left: 368, right: 340 });
   assert.equal(clampSize(100, 1440), PANEL_MIN);
   assert.equal(clampSize(900, 1440), 620);
   assert.equal(clampSize(600, 1000), 450);

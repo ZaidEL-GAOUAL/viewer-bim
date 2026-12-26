@@ -58,7 +58,8 @@ export function form({ fields, action, run, secondary = [], saved = false }: For
     if (submit.disabled || submit.getAttribute('aria-busy') === 'true') return;
     problem.replaceChildren();
     setBusy(submit, true);
-    void run()
+    // Un champ refusé peut arrêter `run` avant son premier appel : ce refus passe aussi par ici, sinon le bouton resterait occupé.
+    void Promise.resolve().then(run)
       .catch((error: unknown) => { if (!(error instanceof Refused)) problem.replaceChildren(notice({ tone: 'danger', text: messageOf(error) })); })
       .finally(() => setBusy(submit, false));
   });

@@ -223,7 +223,7 @@ a.ch-item:focus-visible { border-radius: 14px; outline-offset: -3px; }
   .ch-sheet-foot > * { min-height: 52px; }
   .ch-sheet-head { padding-left: var(--space-4); border-bottom: 1px solid var(--border); }
   .ch-sheet-body { padding: var(--space-4) var(--space-4) var(--space-8); }
-  .ch-toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
+  .ch-toast, .ch-app > .guide-offer { bottom: calc(92px + env(safe-area-inset-bottom)); }
   /* Précédente et Suivante côte à côte, sous le pouce ; retirer une photo, à part. */
   .dialog:has(.ch-large) .dialog-foot .danger { flex-basis: 100%; order: 1; }
   .ch-plan { --tall: max(260px, calc(100dvh - 330px)); }

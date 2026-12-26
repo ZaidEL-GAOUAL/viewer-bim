@@ -35,9 +35,27 @@ Des gris neutres, l'encre noire pour agir, et l'orange pour une seule chose : **
 ## La page Maquette
 
 - À gauche la barre d'outils et le panneau de l'outil ouvert ; à droite la fiche, seulement quand un élément est choisi ; en bas de la maquette les gestes de vue. Les deux panneaux se tirent par leur bord (`src/ui/panelSize.ts`).
-- La barre commence par l'essentiel du profil ; chacun ajoute et retire. « Plus d'outils » ne liste que ce qui n'y est pas.
+- La barre commence par l'essentiel du profil, l'assistant IA compris ; chacun ajoute et retire. « Plus d'outils » ne liste que ce qui n'y est pas ; sur un téléphone, qui montre quatre outils, la fin de la barre y vient aussi.
 - Ce qui change l'affichage (vue ouverte, éléments masqués, coupe, carte) est écrit sur la maquette, avec de quoi en sortir.
 - Moins de 1080 px : un panneau à la fois. Moins de 720 px : la barre passe en bas et le panneau est une feuille sous la maquette.
+
+## La visite guidée
+
+Une par page (`src/ui/guide.ts`), pour ce qu'on ne devine pas ; un écran qui n'a qu'une chose à faire n'en a pas.
+
+- Proposée, jamais lancée d'office : une petite carte dans un coin libre, qui ne bloque rien. Sept conseils au plus, deux phrases courtes chacun, contre le vrai bouton.
+- « Passer » et Échap la ferment ; passée ou finie, elle ne revient pas dans ce navigateur. « Menu », « Visite guidée » la relance.
+- La page répond pendant la visite. Un conseil dont le bouton n'est pas là (outil fermé, retiré de la barre, droit manquant) n'est pas montré.
+- Pendant un conseil, un voile léger (`--veil`, plus clair que celui d'un dialogue) couvre la page, sauf la carte et ce dont elle parle : le bouton, son panneau, la maquette.
+- La carte a ses propres couleurs (`--tip`). En sombre elle est claire : de la couleur des panneaux, elle s'y perdait (1:1), et une ombre ne se voit pas sur du noir. `tests/tokens.test.ts` demande 3:1 avec tout ce qu'elle peut couvrir.
+
+## Le « ? » d'un panneau
+
+En haut de chaque outil et de chaque étape de l'étude, « Comment ça marche » montre de la même façon ce que l'outil a de moins évident, deux à quatre conseils, à la demande et autant de fois qu'on veut (`src/ui/toolTips.ts`, `src/site/stepTips.ts`).
+
+- Y dire ce qu'un bouton ne dit pas de lui-même : un geste caché, une condition à remplir avant, ce que devient le résultat. Pas ce que son nom dit déjà.
+- Un conseil se repère au mot qu'on lit à l'écran : renommer un bouton oblige à relire son conseil (`tests/toolTips.test.ts`).
+- Un écran tactile n'a ni survol ni clavier : le conseil a son texte à lui, ou n'est pas montré.
 
 ## Le mouvement
 

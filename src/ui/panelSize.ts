@@ -5,13 +5,13 @@ import { h, stored } from './dom.ts';
 
 export type PanelSide = 'left' | 'right';
 const KEY = 'viewer-bim.panneaux';
-const START: Record<PanelSide, number> = { left: 352, right: 340 };
+const START: Record<PanelSide, number> = { left: 368, right: 340 };
 export const PANEL_MIN = 260;
 const PANEL_MAX = 620;
 /** Un panneau ne prend jamais plus de la moitié de l'écran, ou presque : la maquette reste ce qu'on regarde. */
 const SHARE = 0.45;
 
-/** Les largeurs gardées, « 352 340 » ; illisibles, celles du départ. */
+/** Les largeurs gardées, « 368 340 » ; illisibles, celles du départ. */
 export function readSizes(text: string | null): Record<PanelSide, number> {
   const [left, right] = (text ?? '').split(' ').map(Number);
   const valid = (value: number, side: PanelSide) => (value >= PANEL_MIN && value <= PANEL_MAX ? Math.round(value) : START[side]);

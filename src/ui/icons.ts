@@ -28,6 +28,13 @@ export function iconButton(name: IconName, label: string, onClick: () => void, t
   return element;
 }
 
+/** Le « ? » d'un panneau : ce qu'il a de moins évident, montré sur place (guide.ts). */
+export function helpButton(onClick: () => void): HTMLButtonElement {
+  const element = iconButton('help', 'Comment ça marche', onClick);
+  element.classList.add('dock-help');
+  return element;
+}
+
 /** Une icône et son nom, dans un bouton ordinaire. */
 export function labelButton(name: IconName, label: string, onClick: () => void, options: Parameters<typeof button>[2] = {}): HTMLButtonElement {
   const element = button(label, onClick, options);
