@@ -29,10 +29,11 @@ test('ses liens sont relatifs, et ses fichiers sont publiés avec elle', () => {
 
 test('ce qu’on voit d’abord : une demande, son résultat, et le même titre quand le lien est partagé', () => {
   const opening = /<section class="ouverture">(.*?)<\/section>/s.exec(page)![1]!;
-  const title = /<h1>(.*?)<\/h1>/s.exec(opening)![1]!.replace(/<[^>]+>/g, '').replaceAll('&nbsp;', ' ');
+  const heading = /<h1>(.*?)<\/h1>/s.exec(opening)![1]!;
+  const title = [...heading.matchAll(/<span>([^<]+)<\/span>/g)].map((match) => match[1]!.replaceAll('&nbsp;', ' ')).join(' ');
   assert.ok(page.includes(`<meta property="og:title" content="${title}">`), title);
   const asked = /« (.+) »/.exec(title)![1]!;
-  assert.match(page, new RegExp(`<label for="demande-masquer">${asked}</label>`, 'i'), 'la demande du titre est de celles qu’on peut essayer');
+  assert.ok(page.toLowerCase().includes(`<label for="demande-masquer">${asked}</label>`), 'la demande du titre est de celles qu’on peut essayer');
   assert.match(opening, /images\/ouverture-clair\.webp/);
   assert.match(opening, /href="#controle"/);
   assert.ok(page.indexOf('id="assistant"') < page.indexOf('id="controle"'));
