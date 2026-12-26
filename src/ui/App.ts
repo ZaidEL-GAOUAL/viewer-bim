@@ -21,6 +21,7 @@ import { toolRow, Shell, type MenuCard, type ShellTool } from './Shell.ts';
 import { panelGrip } from './panelSize.ts';
 import { ViewTools } from './ViewTools.ts';
 import { createGuide, explain } from './guide.ts';
+import { maquetteChapters } from './maquetteTour.ts';
 import { TOOL_LINES, tipsIn } from './toolTips.ts';
 import { applyTheme, pageHeader, type HeaderAction, type PageHeader } from './header.ts';
 import type { MenuEntry } from './kit.ts';
@@ -363,7 +364,7 @@ export class App {
       current: 'maquette',
       actions: this.headerActions,
       more: this.headerMore,
-      guide: () => () => void guide.start(),
+      guide: () => () => guide.open(),
       onTheme: () => this.applyTheme(),
     });
     topbar.append(fileInput, folderInput, this.metadataInput);
@@ -519,24 +520,15 @@ export class App {
       id: 'maquette', host: this.viewport,
       // Relancée avant d'avoir ouvert un fichier, la visite se fait sur l'exemple.
       prepare: async () => { if (!this.model) await this.loadSample('demo'); },
-      tips: () => {
-        const touch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-        const open = (id: string) => () => shell.open(id), inBar = (id: string) => () => shell.button(id) !== null;
-        // Sur un téléphone, le panneau couvre la maquette : il se replie pour ce qui se passe dans la vue.
-        const showView = () => { if (phone.matches) shell.setVisible(false); };
-        const dock = () => shell.dock, view = () => this.viewport;
-        return [
-          { target: () => [...shell.rail.querySelectorAll('.rail-item')], side: 'right', show: showView, title: 'Vos outils', text: 'Un clic ouvre un outil. Les autres sont dans « Plus d’outils », et l’épingle les ajoute ici.' },
-          { target: () => [...shell.dock.querySelectorAll('.assistant-input > *')], lit: dock, side: 'right', show: open('assistant'), when: inBar('assistant'), title: 'Demandez-le en français', text: '« Masque les murs », « combien de portes au niveau 1 ? » : l’assistant le fait ou répond. Chaque action peut s’annuler.' },
-          { target: () => shell.dock.querySelector('.tree-by'), lit: dock, side: 'right', show: open('explorer'), when: () => true, title: 'Trouvez un élément', text: 'La liste se range par niveau, par type, ou par toute propriété de la maquette. Un clic choisit, l’œil au bout de la ligne masque.' },
-          { target: () => shell.help, lit: dock, side: 'right', when: () => true, title: 'Un doute sur un outil ?', text: 'Ce bouton montre, sur place, ce que l’outil a de moins évident.' },
-          { target: () => viewTools.choose, lit: view, side: 'above', show: showView, title: touch ? 'Touchez un élément' : 'Cliquez un élément', text: `Sa fiche s’ouvre : type, niveau, dimensions, matériaux. ${touch ? 'Touchez à côté pour la fermer.' : 'Avec Ctrl, vous en choisissez plusieurs ; un double-clic le cadre.'}` },
-          { target: () => [viewTools.measure, viewTools.cut], lit: view, side: 'above', show: showView, title: 'Mesurez, coupez', text: 'Une distance ou une surface ; ou une coupe, que vous déplacez en tirant sa flèche bleue.' },
-          { target: () => shell.button('livraison'), side: 'right', title: 'Contrôlez avant d’envoyer', text: 'Comparez le fichier Revit et son export IFC : ce qui manque, et où le corriger.' },
-        ];
-      },
+      // Une maquette ouverte ne survit pas au changement de page ; l'exemple se rouvre d'un clic.
+      keeps: () => this.sourceFiles.size > 0,
+      chapters: () => maquetteChapters({
+        app: this, shell, viewTools, walk: walkPanel.button, viewport: this.viewport, sheet: properties.el, header: topbar, phone: () => phone.matches,
+        showSheet: () => { if (narrow.matches) { details = true; shell.setVisible(false); } },
+      }),
     });
     this.on('model', () => guide.offer(this.model !== null));
+    guide.resume();
 
     this.bindPointer();
     this.bindKeyboard();
@@ -561,6 +553,18 @@ export class App {
 
   elementLabel(index: number): string {
     return this.store.labelOf(index) || this.model?.names[index] || '';
+  }
+
+  /** Un élément à montrer en exemple : celui qu'on voit au milieu de la vue, ou juste à côté ; sinon le premier affiché. */
+  exampleElement(): number | null {
+    const { left, top, width, height } = this.viewport.getBoundingClientRect(), state = this.model?.state;
+    if (!state) return null;
+    for (const [x, y] of [[0.5, 0.5], [0.45, 0.5], [0.55, 0.5], [0.5, 0.4], [0.5, 0.6], [0.4, 0.55], [0.6, 0.55]]) {
+      const hit = this.viewer.pick(left + width * x, top + height * y);
+      if (hit) return hit.element;
+    }
+    const index = Array.from({ length: this.model!.count }, (_, i) => i).find((i) => state.isVisible(i));
+    return index ?? null;
   }
 
   /** Remplace la sélection, ou la complète si `additive` (un élément déjà sélectionné est alors retiré). */

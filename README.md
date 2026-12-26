@@ -283,9 +283,10 @@ liens symboliques. Les scripts appellent donc les outils par leur chemin dans `n
   en tirant leur bord ; la largeur est retenue. Sur un téléphone, le panneau monte du bas de l'écran.
 - **Barre d'outils** : elle ne montre que l'essentiel. « Plus d’outils » liste les autres : on les ouvre de là, ou on les
   ajoute à sa barre avec l'épingle. La croix sur un bouton le retire. L'assistant IA y est dès le départ.
-- **Visite guidée** : à la première venue, chaque page propose quelques conseils posés contre ses vrais boutons. On peut
-  refuser ou passer ; « Menu », « Visite guidée » la relance. Le « ? » en haut d'un outil, ou d'une étape de l'étude de site,
-  montre ce qu'il a de moins évident.
+- **Visite guidée** : à la première venue, chaque page propose de montrer ce qu'on peut y faire, par courts chapitres, contre
+  ses vrais boutons et avec un exemple s'il n'y a rien d'ouvert ; à la fin, elle continue sur l'écran suivant. Chacun ne voit
+  que les outils et les écrans qu'il a. On peut refuser ou passer ; « Menu », « Visite guidée » rouvre le sommaire. Le « ? »
+  en haut d'un outil, ou d'une étape de l'étude de site, montre ce qu'il a de moins évident.
 - **Profils** : sur une installation avec serveur, l'entreprise donne à chacun un profil, qui dit quels outils
   sont dans la barre, lesquels restent dans « Plus d’outils » et lesquels sont fermés. La personne ne le choisit pas. Sans compte ou sans
   profil, aucun outil n'est fermé.

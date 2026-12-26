@@ -12,6 +12,10 @@ export const isDemo = (): boolean => import.meta.env.DEV && new URLSearchParams(
 /** Le nom de la base de l'appareil (la démonstration a la sienne). */
 export const localDatabase = (): string => (isDemo() ? 'suivi-de-chantier-demo' : 'suivi-de-chantier');
 
+const address = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim(), publicKey = (import.meta.env.VITE_SUPABASE_KEY as string | undefined)?.trim();
+/** Les projets de ce site sont reliés à un serveur, sans s'y connecter. */
+export const hasServer = (): boolean => isDemo() || hasPlatform() || Boolean(address && publicKey);
+
 export async function connectBackend(): Promise<BackendPort | null> {
   // `import.meta.env.DEV` écrit ici : le serveur de démonstration n'entre pas dans le build de production.
   if (import.meta.env.DEV && isDemo()) {
@@ -22,9 +26,7 @@ export async function connectBackend(): Promise<BackendPort | null> {
   }
   // Une installation avec serveur : le compte de l'application, pas celui du site public.
   if (hasPlatform()) return (await import('./platform.ts')).platformBackend();
-  const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
-  const key = (import.meta.env.VITE_SUPABASE_KEY as string | undefined)?.trim();
-  if (!url || !key) return null;
+  if (!address || !publicKey) return null;
   const { supabaseBackend } = await import('./supabase.ts');
-  return supabaseBackend(url, key);
+  return supabaseBackend(address, publicKey);
 }

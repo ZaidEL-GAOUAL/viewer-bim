@@ -54,13 +54,14 @@ export type PageHeader = HTMLElement & {
   setDocument(document: HeaderDocument | null): void;
 };
 
-const PAGES: readonly { id: PageId; label: string; icon: IconName; href: string; summary: string; module?: ModuleId }[] = [
+export interface Page { id: PageId; label: string; icon: IconName; href: string; summary: string; module?: ModuleId }
+export const PAGES: readonly Page[] = [
   { id: 'maquette', label: 'Maquette', icon: 'model', href: 'index.html', summary: 'Ouvrir et exploiter une maquette' },
   { id: 'etude', label: 'Étude de site', icon: 'sun', href: 'site.html', summary: 'Avant le projet : lieu, terrain, voisins, volumes, soleil', module: 'etude' },
   { id: 'chantier', label: 'Chantier', icon: 'site', href: 'chantier.html', summary: 'Suivi de chantier : observations, photos, rapports', module: 'chantier' },
 ];
 
-const guideEntry = (start: (() => void) | null): MenuEntry[] => (start ? [{ heading: 'Aide' }, { label: 'Visite guidée', summary: 'Les boutons utiles, un par un', run: start }] : []);
+const guideEntry = (start: (() => void) | null): MenuEntry[] => (start ? [{ heading: 'Aide' }, { label: 'Visite guidée', summary: 'Vos outils et vos écrans, par chapitres', run: start }] : []);
 
 /** L'en-tête d'une page, à placer en premier. `setActions` et `setAccount` le changent ensuite. */
 export function pageHeader({ current, home, actions = [], more = [], title = [], tools = [], account = null, guide = () => null, onTheme = () => {} }: PageHeaderOptions): PageHeader {

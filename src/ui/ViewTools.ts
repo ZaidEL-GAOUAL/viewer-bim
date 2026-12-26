@@ -48,7 +48,8 @@ export class ViewTools {
   readonly choose: HTMLButtonElement;
   readonly measure: HTMLButtonElement;
   readonly cut: HTMLButtonElement;
-  private readonly flat: HTMLButtonElement;
+  readonly flat: HTMLButtonElement;
+  readonly frame: HTMLButtonElement;
   private readonly faces: HTMLElement;
   private readonly hint = h('div', { class: 'view-hint', attrs: { hidden: '' } });
   private readonly isolate = labelButton('isolate', 'Isoler', () => this.app.toggleIsolate());
@@ -65,9 +66,9 @@ export class ViewTools {
     this.cut = viewTool(button('', () => options.toggleSections(), { title: 'Couper la maquette par un plan ou une boîte' }), 'cut', 'Couper');
     this.flat = viewTool(button('', () => app.setTwoD(!app.twoD), { title: 'Vue 2D : de face, de côté ou de dessus, sans perspective' }), 'plan', 'Vue 2D');
     viewTool(options.walk, 'walk', 'Visite');
+    this.frame = viewTool(button('', () => app.fitSelection(), { title: 'Cadrer la sélection, ou ce qui est affiché (F)' }), 'frame', 'Recentrer');
     this.bar = h('div', { class: 'view-tools', attrs: { role: 'toolbar', 'aria-label': 'Outils de vue' } },
-      this.choose, measures, this.cut, this.flat, options.walk,
-      viewTool(button('', () => app.fitSelection(), { title: 'Cadrer la sélection, ou ce qui est affiché (F)' }), 'frame', 'Recentrer'));
+      this.choose, measures, this.cut, this.flat, options.walk, this.frame);
     this.faces = h('div', { class: 'segmented view-faces', attrs: { hidden: '', role: 'group', 'aria-label': 'Côté regardé' } },
       ...VIEW_ORDER.map((id) => button(STANDARD_VIEWS[id].label, () => app.viewer.viewFrom(id), { title: STANDARD_VIEWS[id].title })));
     this.top.append(this.faces, this.hint);

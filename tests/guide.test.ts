@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { guideSeen, placeTip, rememberGuide, veilPath } from '../src/ui/guide.ts';
+import { guideSeen, nextScreen, placeTip, readVisit, rememberGuide, veilPath } from '../src/ui/guide.ts';
+import { PAGES } from '../src/ui/header.ts';
 
 const view = { width: 1440, height: 900 }, phone = { width: 390, height: 844 }, card = { width: 300, height: 160 };
 const inside = (at: { left: number; top: number }, screen: typeof view, size = card) =>
@@ -54,6 +55,24 @@ test('le voile couvre la page et laisse claires les zones dont le conseil parle'
   assert.deepEqual(veilPath(view, [field, panel]), veilPath(view, [panel]));
   // Une troisième zone relie les deux premières.
   assert.equal(holes(veilPath(view, [button, panel, { left: 60, top: 110, width: 40, height: 20 }])).length, 1);
+});
+
+test('la visite passe d’un écran au suivant, sans en montrer un deux fois', () => {
+  const next = (current: Parameters<typeof nextScreen>[1], done: string[], pages = PAGES) => nextScreen(pages, current, done)?.id ?? null;
+  assert.equal(next('maquette', []), 'etude');
+  assert.equal(next('etude', ['maquette']), 'chantier');
+  assert.equal(next('chantier', ['maquette', 'etude']), null, 'tout a été vu');
+  // Commencée au milieu, elle fait le tour.
+  assert.equal(next('chantier', ['etude']), 'maquette');
+  // Un écran que le profil n'a pas n'est pas proposé.
+  assert.equal(next('maquette', [], PAGES.filter((page) => page.id !== 'etude')), 'chantier');
+});
+
+test('l’adresse dit ce que la visite a déjà montré', () => {
+  assert.equal(readVisit(''), null);
+  assert.equal(readVisit('?exemple=admin'), null);
+  assert.deepEqual(readVisit('?visite='), { done: [], chapter: undefined });
+  assert.deepEqual(readVisit('?exemple=guest&visite=maquette-etude&chapitre=plans'), { done: ['maquette', 'etude'], chapter: 'plans' });
 });
 
 test('chaque page retient sa visite à part, et une seule fois', () => {

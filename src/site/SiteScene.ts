@@ -263,7 +263,9 @@ export class SiteScene {
       geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
       geometry.setIndex(index);
     } else {
-      const r = Math.max(300, study.context.radius);
+      // Un dixième de plus que le contexte : au cadrage d'ouverture (`frame`, 0,8 fois le rayon), un coin posé juste au
+      // rayon tombe exactement dans le plan de la caméra, et certains pilotes dessinent alors le sol par-dessus tout.
+      const r = 1.1 * Math.max(300, study.context.radius);
       geometry.setAttribute('position', new BufferAttribute(new Float32Array([...toScene(-r, -r, 0), ...toScene(r, -r, 0), ...toScene(r, r, 0), ...toScene(-r, r, 0)]), 3));
       geometry.setIndex([0, 1, 2, 0, 2, 3]);
     }

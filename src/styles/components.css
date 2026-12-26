@@ -350,7 +350,25 @@ a.avatar:hover { background: color-mix(in srgb, var(--primary) 84%, var(--panel)
 :is(.guide-offer, .guide-tip) p { margin: 0; color: var(--muted); }
 :is(.guide-offer strong, .guide-tip h2) { margin: 0; font-size: var(--size-l); font-weight: 650; }
 .guide-tip p { margin-top: var(--space-1); }
+/* Un trait par chapitre : ceux qui sont passés, celui où l'on est, ceux qui viennent. */
+.guide-progress { display: flex; gap: 3px; margin-bottom: var(--space-1); }
+.guide-progress i { flex: 1; height: 3px; border-radius: 2px; background: var(--fill-strong); }
+.guide-progress .done { background: var(--muted); }
+.guide-progress .now { background: var(--accent); }
+.guide-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0 0 2px -8px; }
+.guide-head .guide-chapter { flex: 0 1 auto; min-width: 0; min-height: 32px; padding: 0 8px; gap: 6px; color: var(--muted); font-size: var(--size-s); font-weight: 550; }
+.guide-chapter > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guide-chapter > svg { flex: none; width: 18px; height: 18px; }
+.guide-head .guide-place { flex: none; }
 .guide-actions { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+/* « Passer », sans fond : son texte s'aligne sur celui du conseil. */
+.guide-tip .guide-actions > .quiet:first-child { margin-left: calc(-1 * var(--space-4)); }
+/* Le sommaire : une ligne par chapitre, puis les autres écrans. */
+.guide-list { display: grid; }
+.guide-list h3 { margin: var(--space-2) 0 var(--space-1); color: var(--muted); font-size: var(--size-s); font-weight: 600; }
+.guide-list .dock-row { min-height: 52px; color: var(--text); text-align: left; text-decoration: none; }
+.guide-list .seen > svg { color: var(--success); }
+.guide-list [aria-current] { background: var(--accent-soft); }
 .guide-tip { position: fixed; z-index: 50; }
 .guide-tip::before { content: ''; position: absolute; width: 12px; height: 12px; border-radius: 2px; background: var(--panel); rotate: 45deg; }
 .guide-tip[data-side='right']::before { top: calc(var(--arrow) - 6px); left: -6px; box-shadow: -1px 1px 0 var(--border); }

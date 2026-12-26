@@ -1,10 +1,17 @@
-// La visite guidée d'une page. À la première venue, une petite carte la propose sans rien bloquer ; acceptée, quelques conseils se
-// suivent, chacun contre le vrai bouton. Passée ou finie, elle ne revient pas dans ce navigateur : « Menu » la relance.
-// Un conseil dont le bouton n'est pas là (outil fermé par l'entreprise, retiré de la barre) n'est pas montré.
+// La visite guidée. À la première venue, une petite carte la propose sans rien bloquer ; acceptée, des conseils se suivent par
+// chapitres, chacun contre le vrai bouton. Le haut de la carte ouvre le sommaire, d'où l'on va à un autre chapitre ou à un autre écran ;
+// au dernier conseil d'une page, la visite propose de continuer sur l'écran suivant, parmi ceux que cette personne a (`?visite=` dans
+// l'adresse). Passée ou finie, elle ne revient pas dans ce navigateur : « Menu » la relance, par le sommaire.
+// Un conseil dont le bouton n'est pas là (outil fermé par l'entreprise, droit manquant) n'est pas montré, un chapitre vide non plus.
 // Le « ? » d'un panneau montre de la même façon ce que l'outil a de moins évident (`explain`, toolTips.ts).
 // Pendant un conseil, un voile léger couvre la page, sauf ce dont il parle ; elle répond toujours dessous.
 
+import { hasPlatform } from '../platform/api.ts';
 import { bind, button, h, stored } from './dom.ts';
+import { PAGES, type Page, type PageId } from './header.ts';
+import { icon, iconButton } from './icons.ts';
+import { dialog } from './kit.ts';
+import { currentModules } from './modules.ts';
 
 export type Side = 'right' | 'left' | 'above' | 'below';
 interface Size { width: number; height: number }
@@ -15,40 +22,87 @@ type Targets = Element | null | undefined | readonly (Element | null | undefined
 export interface Tip {
   /** Ce que le conseil montre, relu à chaque image : la page peut se redessiner dessous. Rien, ou caché : pas de conseil. */
   target(): Targets;
-  /** Le reste de ce dont il parle, que le voile laisse clair aussi : le panneau autour, la maquette. */
+  /** Le reste de ce dont il parle, que le voile laisse clair aussi : d'abord le panneau autour, puis la maquette. */
   lit?(): Targets;
   title: string;
   text: string;
   /** Le côté préféré ; sans la place, il en prend un autre. */
   side?: Side;
-  /** Met la page dans l'état dont il parle : un panneau à ouvrir, ou à replier. */
-  show?(): void;
+  /** Met la page dans l'état dont il parle : un panneau, un écran à ouvrir. On y arrive aussi du conseil suivant, par « Précédent ». */
+  show?(): void | Promise<void>;
   /** Avec `show` : ce conseil a lieu d'être, même si sa cible n'est pas encore à l'écran. */
   when?(): boolean;
 }
-export interface GuideOptions {
-  /** Le nom sous lequel ce navigateur la retient. */
+export interface Chapter {
   id: string;
+  title: string;
+  /** Ce qu'on y voit, en quelques mots : la ligne du sommaire. */
+  summary: string;
+  /** Il existe pour cette personne (ses outils, son rôle) ; ce que la page montre en ce moment n'y change rien. */
+  when?(): boolean;
+  /** Amène la page là où sont ses conseils : un écran, une étape. */
+  open?(): void | Promise<void>;
+  tips(): readonly Tip[];
+}
+export interface GuideOptions {
+  /** La page, et le nom sous lequel ce navigateur retient sa visite. */
+  id: PageId;
   /** Où se pose la carte qui la propose. */
   host: HTMLElement;
-  tips(): readonly Tip[];
-  /** La phrase de la carte ; sinon, le nombre de conseils. */
-  offer?: string;
-  /** Amène la page là où sont les conseils. */
-  prepare?(): void | Promise<void>;
+  chapters(): readonly Chapter[];
+  /**
+   * Avant le premier chapitre : la page a de quoi être montrée (un exemple, sans rien d'ouvert). `false` : la visite continue sur une
+   * autre page, dont l'adresse a reçu `again`.
+   */
+  prepare?(again: string): void | boolean | Promise<void | boolean>;
+  /** Quitter la page perdrait ce qui y est ouvert : l'écran suivant s'ouvre dans un autre onglet. */
+  keeps?(): boolean;
 }
 export interface Guide {
   /** La proposer, si elle n'a jamais été vue ; `false` : ce n'est plus le moment, la carte se retire sans être oubliée. */
   offer(now?: boolean): void;
-  start(): Promise<void>;
+  /** La page est prête : la visite commencée sur un autre écran continue ici. */
+  resume(): void;
+  /** Le sommaire : toute la visite, ou un chapitre. */
+  open(): void;
 }
 
 const KEY = 'viewer-bim.guide';
 const seen = (): string[] => (stored.get(KEY) ?? '').split(' ').filter(Boolean);
+/** Une page (`maquette`), ou un chapitre vu jusqu'au bout (`maquette.vue`). */
 export const guideSeen = (id: string): boolean => seen().includes(id);
 export function rememberGuide(id: string): void {
   if (!guideSeen(id)) stored.set(KEY, [...seen(), id].join(' '));
 }
+
+// ------------------------------------------------------------------ d'un écran à l'autre
+
+const ACCOUNT: Page = { id: 'compte', label: 'Projets et compte', icon: 'user', href: 'compte.html', summary: 'Fichiers, collègues, réglages' };
+let signedIn = false, known = () => {};
+/** Sur une installation, le compte dit quels écrans existent : on l'attend avant de continuer une visite. */
+const account = hasPlatform() ? new Promise<void>((resolve) => { known = resolve; }) : Promise.resolve();
+export function setGuideAccount(connected: boolean): void {
+  signedIn = connected;
+  known();
+}
+
+/** Les écrans qu'a cette personne, dans l'ordre de l'en-tête. */
+const screens = (): Page[] => [...PAGES, ...(signedIn ? [ACCOUNT] : [])].filter((page) => !page.module || currentModules().available.has(page.module));
+
+/** L'écran qui suit `current`, en tournant, parmi ceux que cette visite n'a pas encore montrés ; `null` : ils ont tous été vus. */
+export function nextScreen(pages: readonly Page[], current: PageId, done: readonly string[]): Page | null {
+  const at = pages.findIndex((page) => page.id === current);
+  return [...pages.slice(at + 1), ...pages.slice(0, at + 1)].find((page) => page.id !== current && !done.includes(page.id)) ?? null;
+}
+
+/** Ce que l'adresse demande : continuer une visite (`visite` : les écrans déjà vus), à un chapitre au besoin. */
+export function readVisit(search: string): { done: string[]; chapter?: string } | null {
+  const query = new URLSearchParams(search), done = query.get('visite');
+  return done === null ? null : { done: done.split('-').filter(Boolean), chapter: query.get('chapitre') ?? undefined };
+}
+const visit = (done: readonly string[], chapter?: string): string => `visite=${done.join('-')}${chapter ? `&chapitre=${chapter}` : ''}`;
+
+// ------------------------------------------------------------------ la place de la carte
 
 /** Entre le bouton et la carte ; autour, jusqu'au bord de l'écran ; de la flèche au coin de la carte ; l'épaisseur de l'anneau. */
 const GAP = 14, EDGE = 12, CORNER = 18, RING = 6;
@@ -96,12 +150,20 @@ const listOf = (targets: Targets): Element[] => [targets].flat().filter((item) =
 /** Dans la page et répondant au clic : ni caché, ni dans un volet fermé, ni sous une fiche ouverte par-dessus. */
 const visible = (item: Element): boolean => (item.checkVisibility?.() ?? item.getClientRects().length > 0) && !item.closest('[inert]');
 
-/** Ce qu'on voit de ces éléments, dans l'écran : s'ils n'y sont pas, ou si la page est inerte sous une autre, rien. */
+/** Ce qu'on voit de ces éléments, dans l'écran et dans le panneau où ils défilent : s'ils n'y sont pas, rien. */
 function boxesOf(targets: Targets): Box[] {
   return listOf(targets).filter(visible).flatMap((item) => {
     const box = item.getBoundingClientRect();
-    const left = Math.max(0, box.left), top = Math.max(0, box.top), width = Math.min(window.innerWidth, box.right) - left, height = Math.min(window.innerHeight, box.bottom) - top;
-    return width > 0 && height > 0 ? [{ left, top, width, height }] : [];
+    let left = Math.max(0, box.left), top = Math.max(0, box.top), right = Math.min(window.innerWidth, box.right), bottom = Math.min(window.innerHeight, box.bottom);
+    for (let around = item.parentElement; around && around !== document.body; around = around.parentElement) {
+      if (getComputedStyle(around).overflowY === 'visible') continue;
+      const edge = around.getBoundingClientRect();
+      left = Math.max(left, edge.left);
+      top = Math.max(top, edge.top);
+      right = Math.min(right, edge.right);
+      bottom = Math.min(bottom, edge.bottom);
+    }
+    return right > left && bottom > top ? [{ left, top, width: right - left, height: bottom - top }] : [];
   });
 }
 const shown = (tip: Tip): boolean => (tip.when ? tip.when() : listOf(tip.target()).some(visible));
@@ -113,49 +175,82 @@ let clear: (() => void) | null = null;
 /** Les conseils d'un outil, que son « ? » demande : montrés aussitôt, et rien n'est retenu. */
 export function explain(tips: readonly Tip[]): void {
   const list = tips.filter(shown);
-  if (list.length > 0) showTips(list);
+  if (list.length > 0) play({ chapters: [{ id: '', title: '', summary: '', tips: () => list }] });
 }
 
-/** Un conseil après l'autre ; `onEnd` : finis ou passés. */
-function showTips(list: readonly Tip[], onEnd: () => void = () => {}): void {
+/** La dernière carte d'une page : vers l'écran suivant (`href`), ou la fin. */
+interface Closing extends Tip { href?: string; blank?: boolean }
+interface Play {
+  chapters: readonly Chapter[];
+  /** Le chapitre par où commencer. */
+  first?: number;
+  /** Ouvre le sommaire, du haut de la carte ; `back` : il s'est refermé sans choix. Absent : les conseils d'un « ? », sans chapitre. */
+  summary?(chapter: string, back: () => void): void;
+  closing?(): Closing;
+  /** Un chapitre vu jusqu'au bout. */
+  onChapter?(id: string): void;
+  /** Finie, passée, ou partie sur un autre écran. */
+  onEnd?(): void;
+}
+
+/** Un conseil après l'autre, un chapitre après l'autre. */
+function play({ chapters, first = 0, summary, closing, onChapter = () => {}, onEnd = () => {} }: Play): void {
   clear?.();
   const before = document.activeElement;
+  const chapterName = h('span'), rank = h('span', { class: 'guide-place' }), chapterSaid = h('span', { class: 'visually-hidden' });
+  const contents = button('', () => {
+    paused = true;
+    summary?.(chapters[Math.min(chapter, chapters.length - 1)].id, () => { paused = false; waiting = performance.now(); });
+  }, { class: 'guide-chapter quiet', title: 'Voir tous les chapitres' });
+  contents.append(icon('list'), chapterName);
+  const progress = h('div', { class: 'guide-progress', attrs: { 'aria-hidden': 'true' } }, ...chapters.map(() => h('i')));
   const title = h('h2', { attrs: { id: 'guide-title' } }), text = h('p');
-  const rank = h('span', { class: 'guide-place' });
   const skip = button('Passer', () => end(), { class: 'quiet', title: 'Fermer la visite (Échap)' });
-  const next = button('', () => go(list.findIndex((tip, i) => i > at && shown(tip))), { class: 'primary' });
+  const back = iconButton('back', 'Conseil précédent', () => move(-1));
+  const next = button('', () => move(1), { class: 'primary' }), leave = h('a', { class: 'button-link primary', text: 'Y\u00a0aller' });
+  leave.addEventListener('click', () => end());
   const card = h('div', { class: 'guide-tip', attrs: { role: 'dialog', 'aria-labelledby': 'guide-title', hidden: '' } },
-    h('div', { attrs: { 'aria-live': 'polite' } }, title, text), h('div', { class: 'guide-actions' }, rank, skip, next));
+    ...(summary ? [progress, h('div', { class: 'guide-head' }, contents, rank)] : []),
+    h('div', { attrs: { 'aria-live': 'polite' } }, chapterSaid, title, text), h('div', { class: 'guide-actions' }, summary ? skip : rank, summary ? h('div', { class: 'spacer' }) : skip, back, next, leave));
   const ring = h('div', { class: 'guide-ring', attrs: { hidden: '' } }), veil = h('div', { class: 'guide-veil', attrs: { hidden: '' } });
-  let at = -1, following = 0, drawn = '';
+  let chapter = first, list: readonly Closing[] = [], at = -1, step: 1 | -1 = 1, turn = 0, following = 0, drawn = '';
+  /** Le sommaire est ouvert par-dessus. */
+  let paused = false;
   /** Ce que l'anneau entoure porte `guided` : un bouton qui n'apparaît qu'au survol se montre alors. */
   let marked: Element[] = [];
-  const mark = (next: Element[]) => {
+  const mark = (now: Element[]) => {
     for (const item of marked) item.classList.remove('guided');
-    for (const item of marked = next) item.classList.add('guided');
+    for (const item of marked = now) item.classList.add('guided');
   };
-  /** Depuis quand le conseil attend sa cible (un panneau qui s'ouvre) ; 0 : il est à l'écran. */
+  /** Depuis quand le conseil attend sa cible (un panneau qui s'ouvre) ; 0 : il est à l'écran ; infini : son écran se charge encore. */
   let waiting = 0;
 
   /** La carte, l'anneau et le voile suivent la cible : un panneau tiré, une page qui défile ou se redessine. */
   const follow = () => {
     following = requestAnimationFrame(follow);
     const tip = list[at];
+    // Entre deux chapitres, la page change sous le voile.
+    if (!tip || paused) {
+      card.hidden = ring.hidden = true;
+      veil.hidden = paused;
+      return;
+    }
     // Dès que la cible est là, la page ou le panneau défile jusqu'à elle.
-    if (waiting > 0) listOf(tip.target()).find(visible)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-    const boxes = boxesOf(tip.target());
+    if (waiting > 0 && waiting < Infinity) listOf(tip.target()).find(visible)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    const boxes = waiting === Infinity ? [] : boxesOf(tip.target());
     card.hidden = ring.hidden = boxes.length === 0;
     veil.hidden = card.hidden && waiting === 0;
     if (card.hidden) {
-      if (waiting > 0 && performance.now() - waiting > 1000) next.click();
+      if (waiting > 0 && performance.now() - waiting > 1000) move(step);
       return;
     }
     const box = unionOf(boxes), lit = boxesOf(tip.lit?.()), { innerWidth: width, innerHeight: height } = window;
     const place = (around: Box) => placeTip(around, { width: card.offsetWidth, height: card.offsetHeight }, { width, height, top: document.querySelector('.topbar')?.getBoundingClientRect().bottom }, tip.side);
-    // Un réglage dans son panneau : la carte se met à côté du panneau, en face du réglage, pour ne rien couvrir de ce dont elle parle.
+    // Un réglage dans son panneau : la carte se met à côté du panneau, en face du réglage, pour ne rien en couvrir. Le reste de ce qui est
+    // clair ne la pousse pas : à l'autre bout de la maquette, elle serait loin de ce dont elle parle.
     let to = place(box);
     if (lit.length > 0 && (tip.side === 'right' || tip.side === 'left')) {
-      const panel = unionOf([box, ...lit]), beside = place({ ...box, left: panel.left, width: panel.width });
+      const panel = unionOf([box, lit[0]]), beside = place({ ...box, left: panel.left, width: panel.width });
       if (beside.side === tip.side) to = beside;
     }
     // Contre un bord de l'écran, l'anneau rentre de son épaisseur : il reste entier.
@@ -177,21 +272,68 @@ function showTips(list: readonly Tip[], onEnd: () => void = () => {}): void {
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       for (const item of [card, ring]) item.animate([{ opacity: 0, translate: item === card ? '0 6px' : '0' }, { opacity: 1, translate: '0' }], { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
     }
-    next.focus({ preventScroll: true });
+    (next.hidden ? leave : next).focus({ preventScroll: true });
   };
-  const go = (index: number) => {
-    if (index < 0) return end();
+
+  const say = (index: number) => {
     at = index;
-    waiting = performance.now();
-    const tip = list[at], last = !list.some((item, i) => i > at && shown(item));
-    tip.show?.();
+    waiting = Infinity;
+    const tip = list[at], over = chapter >= chapters.length;
+    const ready = () => { if (list[at] === tip) waiting = performance.now(); }, opening = tip.show?.();
+    if (opening) opening.then(ready, ready);
+    else ready();
     title.textContent = bind(tip.title);
     text.textContent = bind(tip.text);
+    const name = over ? 'Fin de la visite' : chapters[chapter].title;
+    if (chapterName.textContent !== name) chapterSaid.textContent = (chapterName.textContent = name) && `${name}. `;
+    [...progress.children].forEach((item, i) => { item.className = i < chapter ? 'done' : i === chapter ? 'now' : ''; });
     rank.textContent = list.length > 1 ? `${at + 1} sur ${list.length}` : '';
-    next.textContent = list.length === 1 ? 'Compris' : last ? 'Terminer' : 'Suivant';
-    skip.hidden = last;
-    cancelAnimationFrame(following);
-    follow();
+    const last = over || (!closing && chapter === chapters.length - 1 && !list.some((item, i) => i > at && shown(item)));
+    next.textContent = !last ? 'Suivant' : summary || list.length > 1 ? 'Terminer' : 'Compris';
+    next.hidden = tip.href !== undefined;
+    leave.hidden = !next.hidden;
+    if (tip.href !== undefined) {
+      leave.href = tip.href;
+      leave.target = tip.blank ? '_blank' : '';
+    }
+    skip.hidden = last && !tip.href;
+    skip.textContent = tip.href ? 'Terminer' : 'Passer';
+    back.hidden = at === 0 && chapter === 0;
+  };
+
+  /** Ouvre ce chapitre, ou le suivant dans le même sens s'il n'a rien à montrer ici. */
+  const enter = async (index: number) => {
+    const mine = ++turn;
+    list = [];
+    for (; index >= 0 && index < chapters.length; index += step) {
+      await chapters[index].open?.();
+      const limit = performance.now() + 2500;
+      let found: Tip[] = [];
+      while (mine === turn && (found = chapters[index].tips().filter(shown)).length === 0 && performance.now() < limit) await frame();
+      if (mine !== turn) return;
+      if (found.length === 0) continue;
+      chapter = index;
+      list = found;
+      return say(step > 0 ? 0 : found.length - 1);
+    }
+    // Rien avant : on revient au début. Rien après : la fin.
+    if (index < 0) {
+      step = 1;
+      return enter(0);
+    }
+    if (!closing) return end();
+    chapter = chapters.length;
+    list = [closing()];
+    say(0);
+  };
+  const move = (by: 1 | -1) => {
+    step = by;
+    let index = at + by;
+    while (list[index] && !shown(list[index])) index += by;
+    if (list[index]) return say(index);
+    if (chapter >= chapters.length && by > 0) return end();
+    if (by > 0) onChapter(chapters[chapter].id);
+    void enter(chapter + by);
   };
   const onKey = (event: KeyboardEvent) => {
     // Un dialogue ou un menu ouvert par-dessus garde sa touche.
@@ -206,6 +348,7 @@ function showTips(list: readonly Tip[], onEnd: () => void = () => {}): void {
   };
   clear = () => {
     clear = null;
+    turn++;
     cancelAnimationFrame(following);
     window.removeEventListener('keydown', onKey, true);
     const held = card.contains(document.activeElement);
@@ -215,15 +358,19 @@ function showTips(list: readonly Tip[], onEnd: () => void = () => {}): void {
   };
   window.addEventListener('keydown', onKey, true);
   document.body.append(veil, ring, card);
-  go(0);
+  follow();
+  void enter(first);
 }
 
-export function createGuide({ id, host, tips, offer: sentence, prepare }: GuideOptions): Guide {
+export function createGuide({ id, host, chapters, prepare, keeps = () => false }: GuideOptions): Guide {
   let proposal: HTMLElement | null = null, wanted = false;
   /** Répondu depuis l'ouverture de la page : vaut aussi quand le navigateur ne garde rien. */
   let answered = false;
+  /** La visite commencée ailleurs ; lue tout de suite, avant que la page ne change son adresse. */
+  let asked = readVisit(location.search);
   /** `turn` écarte un départ dépassé par un autre. */
-  let turn = 0, starting = false;
+  let turn = 0, starting = asked !== null;
+  const mine = () => chapters().filter((chapter) => chapter.when?.() ?? true);
 
   const withdraw = () => {
     wanted = false;
@@ -239,31 +386,79 @@ export function createGuide({ id, host, tips, offer: sentence, prepare }: GuideO
     if (!now) return withdraw();
     if (wanted || starting || clear || answered || guideSeen(id)) return;
     wanted = true;
-    // La page finit de se dessiner : les conseils se comptent sur ce qu'on y voit.
+    // La page finit de se dessiner : son compte et ses outils sont connus.
     void frame().then(() => {
       if (!wanted || proposal) return;
-      const count = tips().filter(shown).length;
-      if (!sentence && count < 2) return void (wanted = false);
+      const count = mine().length;
       proposal = h('section', { class: 'guide-offer', attrs: { 'aria-label': 'Visite guidée' } },
-        h('strong', { text: 'Première visite ?' }), h('p', { text: sentence ?? `${count} conseils, moins d’une minute.` }),
+        h('strong', { text: 'Première visite ?' }), h('p', { text: `Ce que vous pouvez faire ici, en ${count} courts chapitres. Vous arrêtez quand vous voulez.` }),
         h('div', { class: 'guide-actions' }, button('Me montrer', () => void start()), button('Non merci', () => { answer(); withdraw(); }, { class: 'quiet' })));
       host.append(proposal);
     });
   };
 
-  const start = async () => {
-    const mine = ++turn;
+  /** `done` : les écrans déjà vus dans cette visite. */
+  const start = async (from?: string, done: readonly string[] = []) => {
+    const ticket = ++turn;
     withdraw();
     clear?.();
     starting = true;
-    await prepare?.();
-    const all = tips(), limit = performance.now() + 5000;
-    while (mine === turn && all.length > 0 && !shown(all[0]) && performance.now() < limit) await frame();
-    if (mine !== turn) return;
+    const ready = await prepare?.(visit(done, from));
+    if (ticket !== turn) return;
     starting = false;
-    const list = all.filter(shown);
-    if (list.length > 0) showTips(list, answer);
+    if (ready === false) return void (answered = true);
+    const list = mine();
+    play({
+      chapters: list, first: Math.max(0, list.findIndex((chapter) => chapter.id === from)),
+      summary: (now, back) => open(done, now, back), closing: () => closing(done),
+      onChapter: (chapter) => rememberGuide(`${id}.${chapter}`), onEnd: answer,
+    });
   };
 
-  return { offer, start };
+  /** Où mène la fin de cette page : l'écran suivant, montré à sa place dans l'en-tête, ou le menu d'où l'on relance la visite. */
+  const closing = (done: readonly string[]): Closing => {
+    const page = nextScreen(screens(), id, done);
+    const find = (...at: string[]) => () => at.map((item) => document.querySelector(item)).find((item) => item !== null && visible(item));
+    if (!page) return { target: find('.header-more .menu-trigger'), title: 'C’est tout', text: 'Ce menu contient « Visite guidée » : vous y choisissez un chapitre quand vous voulez.' };
+    return {
+      target: page.id === 'compte' ? find('.header-account .menu-trigger') : find(`a.page-tab[href="${page.href}"]`, '.page-switch .menu-trigger'),
+      title: `La suite : ${page.label}`, text: `${page.summary}.${keeps() ? ' L’écran s’ouvre dans un autre onglet : votre maquette reste ouverte ici.' : ''}`,
+      href: `${page.href}?${visit([...done, id])}`, blank: keeps(),
+    };
+  };
+
+  /** Le sommaire : les chapitres de cette page, puis les autres écrans. */
+  const open = (done: readonly string[] = [], now?: string, back?: () => void) => {
+    let gone = false;
+    const go = (chapter?: string) => {
+      gone = true;
+      box.close();
+      void start(chapter, done);
+    };
+    const line = (name: Parameters<typeof icon>[0], label: string, what: string, said = '') => [icon(name), h('span', { class: 'dock-row-name', text: label }, said ? h('span', { class: 'visually-hidden', text: said }) : null), h('span', { class: 'dock-row-summary', text: what })];
+    const here = mine().map((chapter) => {
+      const over = guideSeen(`${id}.${chapter.id}`), row = button('', () => go(chapter.id), { class: `dock-row${over ? ' seen' : ''}`, attrs: chapter.id === now ? { 'aria-current': 'step' } : {} });
+      row.append(...line(over ? 'check' : 'next', chapter.title, chapter.summary, over ? ', déjà vu' : ''));
+      return row;
+    });
+    const elsewhere = screens().filter((page) => page.id !== id).map((page) => h('a', { class: 'dock-row', attrs: { href: `${page.href}?${visit([...done, id])}`, ...(keeps() ? { target: '_blank' } : {}) } }, ...line(page.icon, page.label, page.summary)));
+    const box = dialog({
+      title: 'Visite guidée', text: 'Suivez-la en entier, ou commencez par un chapitre.', size: 's',
+      body: [h('div', { class: 'guide-list' }, ...here), ...(elsewhere.length > 0 ? [h('div', { class: 'guide-list' }, h('h3', { text: 'Les autres écrans' }), ...elsewhere)] : [])],
+      actions: now === undefined ? [{ label: 'Tout voir', primary: true, run: () => go() }] : [], onClose: () => { if (!gone) back?.(); },
+    });
+  };
+
+  const resume = () => {
+    const visited = asked;
+    asked = null;
+    if (!visited) return;
+    const query = new URLSearchParams(location.search);
+    query.delete('visite');
+    query.delete('chapitre');
+    history.replaceState(history.state, '', `${location.pathname}${query.size > 0 ? `?${query}` : ''}${location.hash}`);
+    void Promise.race([account, new Promise((resolve) => setTimeout(resolve, 4000))]).then(() => start(visited.chapter, visited.done));
+  };
+
+  return { offer, resume, open: () => open() };
 }
