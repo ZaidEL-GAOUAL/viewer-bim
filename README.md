@@ -18,7 +18,7 @@ service Autodesk et sans IFC ni GLB intermédiaire. Détails dans
 Le viewer est générique : il ne connaît aucun standard BIM et découvre les propriétés dans le
 JSON. Le format attendu est décrit dans [docs/contrat-metadonnees.md](docs/contrat-metadonnees.md).
 
-**En ligne : https://zaidel-gaoual.github.io/viewer-bim/**
+**En ligne : https://zaidel-gaoual.github.io/viewer-bim/** (page de présentation : https://zaidel-gaoual.github.io/viewer-bim/accueil/)
 
 Tout se passe dans le navigateur : les fichiers ouverts ne sont envoyés à aucun serveur.
 
@@ -397,10 +397,11 @@ revit/       lecteur de fichiers Revit (Rust, rvt-rs) compilé en WebAssembly, s
 worker/      service de l'assistant (Cloudflare Workers) : relais vers le modèle de langage
 server/      API (Node, Hono, PostgreSQL) : comptes, droits, projets, fichiers, consommation ; ses migrations et ses tests
 deploy/      Caddy et préparation du premier démarrage, pour `compose.yaml`
-landing/     page d'accueil d'une installation (HTML et CSS, sans JavaScript)
+landing/     page d'accueil d'une installation (HTML et CSS, sans JavaScript) ; `npm run build` en fait aussi celle de la démonstration,
+             dans `accueil/` (`scripts/landing-demo.mjs`)
 tests/       tests des modules de données et du moteur
 composants.html  tous les composants et leurs états, en développement seulement (jamais publiée)
-scripts/     outils du dépôt (sept fichiers) : génération du modèle et du planning de démonstration
+scripts/     outils du dépôt : génération du modèle et du planning de démonstration
              (`make-sample.mjs`, `make-demo-planning.mjs`), compilation du lecteur Revit
              (`build-revit.mjs`), ses échantillons et son catalogue (`fetch-revit-samples.mjs`,
              `gen-revit-catalog.mjs`), fichiers de licence publiés avec le site (`licence-files.mjs`

@@ -2,7 +2,8 @@ import { cpSync, existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
-import { LICENCE_FILES } from './scripts/licence-files.mjs';
+import { demoFiles } from './scripts/landing-demo.mjs';
+import { isCredited, LIBRARIES_FILE, librariesText, LICENCE_FILES, packageOf } from './scripts/licence-files.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 // Fichiers que CesiumJS charge à l'exécution (workers, données, feuilles de style) : servis
@@ -42,6 +43,10 @@ function licenceFiles(): Plugin {
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
         const path = decodeURIComponent((request.url ?? '/').split('?')[0]).replace(/^\/+/, '');
+        if (path === LIBRARIES_FILE) {
+          response.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          return void response.end(librariesText(root));
+        }
         if (!Object.hasOwn(LICENCE_FILES, path) || !existsSync(resolve(root, LICENCE_FILES[path]))) return next();
         response.setHeader('Content-Type', 'text/plain; charset=utf-8');
         response.end(readFileSync(resolve(root, LICENCE_FILES[path])));
@@ -53,6 +58,29 @@ function licenceFiles(): Plugin {
         if (!existsSync(file)) this.error(`Fichier de licence introuvable : ${source} (publié sous ${fileName}).`);
         this.emitFile({ type: 'asset', fileName, source: readFileSync(file) });
       }
+      this.emitFile({ type: 'asset', fileName: LIBRARIES_FILE, source: librariesText(root) });
+    },
+  };
+}
+
+// Une bibliothèque publiée avec le site sans que sa licence le soit arrête la construction.
+function creditedOnly(): Plugin {
+  return {
+    name: 'credited-only',
+    generateBundle(_options, bundle) {
+      const names = new Set(Object.values(bundle).flatMap((chunk) => (chunk.type === 'chunk' ? Object.keys(chunk.modules) : [])).map(packageOf));
+      const missing = [...names].filter((name) => name !== null && !isCredited(name));
+      if (missing.length) this.error(`Licence non publiée : ${missing.join(', ')}. À ajouter à scripts/licence-files.mjs et à public/licences/index.html.`);
+    },
+  };
+}
+
+// La page d'accueil, sur le site de démonstration seulement : une installation a la sienne, servie par Caddy.
+function landingDemo(): Plugin {
+  return {
+    name: 'landing-demo',
+    generateBundle() {
+      for (const [fileName, source] of Object.entries(demoFiles(root))) this.emitFile({ type: 'asset', fileName, source });
     },
   };
 }
@@ -77,16 +105,17 @@ const satelliteEnv = () => {
   return Object.fromEntries(['VITE_SATELLITE_TILES', 'VITE_SATELLITE_CREDIT'].map((key) => [`import.meta.env.${key}`, JSON.stringify(env[key] ?? '')]));
 };
 export default defineConfig(({ mode }) => (mode === 'site'
-  ? { base: './', publicDir: false, define: satelliteEnv(), build: { emptyOutDir: false, chunkSizeWarningLimit: 6000, rolldownOptions: { input: resolve(root, 'site.html') } } }
+  ? { base: './', publicDir: false, plugins: [creditedOnly()], define: satelliteEnv(), build: { emptyOutDir: false, chunkSizeWarningLimit: 6000, rolldownOptions: { input: resolve(root, 'site.html') } } }
   : mode === 'chantier'
-  ? { base: './', publicDir: false, define: supabaseEnv(), build: { emptyOutDir: false, rolldownOptions: { input: resolve(root, 'chantier.html') } } }
+  ? { base: './', publicDir: false, plugins: [creditedOnly()], define: supabaseEnv(), build: { emptyOutDir: false, rolldownOptions: { input: resolve(root, 'chantier.html') } } }
   : mode === 'compte'
-  ? { base: './', publicDir: false, build: { emptyOutDir: false, rolldownOptions: { input: resolve(root, 'compte.html') } } }
+  ? { base: './', publicDir: false, plugins: [creditedOnly()], build: { emptyOutDir: false, rolldownOptions: { input: resolve(root, 'compte.html') } } }
   : {
     base: './',
     // En développement avec un serveur lancé à côté : VITE_PLATFORM=1 npm run dev, et /api part vers lui.
     server: process.env.VITE_PLATFORM === '1' ? { proxy: { '/api': { target: process.env.VIEWER_API ?? 'http://localhost:3000', changeOrigin: false } } } : undefined,
-    plugins: [cesiumAssets(), licenceFiles()],
+    plugins: [cesiumAssets(), licenceFiles(), creditedOnly(), ...(process.env.VITE_PLATFORM === '1' ? [] : [landingDemo()])],
+    worker: { plugins: () => [creditedOnly()] },
     optimizeDeps: { include: ['cesium'] },
     // Cesium est chargé à la demande, dans son propre morceau de plusieurs mégaoctets.
     build: { chunkSizeWarningLimit: 6000 },
