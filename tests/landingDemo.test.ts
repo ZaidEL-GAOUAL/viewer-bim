@@ -27,6 +27,17 @@ test('ses liens sont relatifs, et ses fichiers sont publiés avec elle', () => {
   assert.ok(page.includes(`<link rel="canonical" href="${DEMO_ADDRESS}/">`));
 });
 
+test('ce qu’on voit d’abord : une demande, son résultat, et le même titre quand le lien est partagé', () => {
+  const opening = /<section class="ouverture">(.*?)<\/section>/s.exec(page)![1]!;
+  const title = /<h1>(.*?)<\/h1>/s.exec(opening)![1]!.replace(/<[^>]+>/g, '').replaceAll('&nbsp;', ' ');
+  assert.ok(page.includes(`<meta property="og:title" content="${title}">`), title);
+  const asked = /« (.+) »/.exec(title)![1]!;
+  assert.match(page, new RegExp(`<label for="demande-masquer">${asked}</label>`, 'i'), 'la demande du titre est de celles qu’on peut essayer');
+  assert.match(opening, /images\/ouverture-clair\.webp/);
+  assert.match(opening, /href="#controle"/);
+  assert.ok(page.indexOf('id="assistant"') < page.indexOf('id="controle"'));
+});
+
 test('l’assistant : chaque demande a sa réponse, dans les deux thèmes, et le bouton ouvre son chapitre de la visite', () => {
   const style = files['accueil/style.css'] as string;
   const requests = [...page.matchAll(/<input type="radio" name="demande" id="demande-(\w+)"( checked)?><label for="demande-(\w+)">/g)];

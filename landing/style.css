@@ -50,7 +50,7 @@ h1 { font-size: clamp(34px, 4.4vw, 52px); letter-spacing: -0.025em; line-height:
 .note { margin-top: 20px; font-size: 15px; color: var(--douce); max-width: 36em; }
 
 /* Un résultat de contrôle, comme l'application le montre : mêmes mots, mêmes couleurs. */
-.exemple { margin: 0; overflow: hidden; border: 1px solid var(--trait); border-radius: 12px; background: var(--page); }
+.exemple { margin: 36px 0 0; overflow: hidden; border: 1px solid var(--trait); border-radius: 12px; background: var(--page); }
 .exemple-table { overflow-x: auto; }
 .exemple table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .exemple th, .exemple td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--trait); vertical-align: middle; }
@@ -70,7 +70,7 @@ h1 { font-size: clamp(34px, 4.4vw, 52px); letter-spacing: -0.025em; line-height:
 }
 @media (prefers-color-scheme: dark) { .assistant { --page: #262a25; --fond: #333830; --trait: #7a8074; --bouton: #3a3f37; --bouton-fort: #474d43; } }
 .assistant h2 { font-size: clamp(28px, 3.8vw, 42px); }
-.assistant h2 span { display: inline-block; }
+h1 span, .assistant h2 span { display: inline-block; }
 .assistant .intro { font-size: 19px; }
 .assistant + .bloc { padding-top: 72px; }
 .assistant + .bloc::before { display: none; }
@@ -107,6 +107,7 @@ h1 { font-size: clamp(34px, 4.4vw, 52px); letter-spacing: -0.025em; line-height:
 .etapes strong, .fonctions strong { color: var(--encre); }
 
 .capture { margin: 48px 0 0; }
+.ouverture .capture { margin: 0; }
 .capture img { display: block; width: 100%; height: auto; border: 1px solid var(--trait); border-radius: 12px; background: var(--fond); }
 .capture figcaption { margin-top: 10px; font-size: 15px; color: var(--douce); }
 
@@ -168,6 +169,7 @@ h1 { font-size: clamp(34px, 4.4vw, 52px); letter-spacing: -0.025em; line-height:
   .entete-actions > a:not(.bouton) + .bouton { display: none; }
   /* Une fenêtre entière serait illisible à cette taille : on en montre la partie utile. */
   .capture img { aspect-ratio: 5 / 6; object-fit: cover; object-position: left; }
+  .ouverture .capture img { aspect-ratio: auto; }
   #fonctions .capture img { aspect-ratio: 1; object-position: 88%; }
   /* Le résultat au-dessus des demandes : il reste à l'écran quand on en choisit une autre. */
   .assistant, .assistant + .bloc { padding-top: 48px !important; }
