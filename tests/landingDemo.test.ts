@@ -6,10 +6,12 @@ import { DEMO_ADDRESS, demoFiles, demoPage } from '../scripts/landing-demo.mjs';
 const files = demoFiles(fileURLToPath(new URL('..', import.meta.url)));
 const page = files['accueil/index.html'] as string;
 
-test('la page d’accueil de la démonstration ne propose pas les comptes, qui n’y existent pas', () => {
-  assert.doesNotMatch(page, /compte\.html|Se connecter|Créer un compte/);
+test('les boutons de compte mènent au compte du suivi de chantier, le seul de la démonstration', () => {
+  assert.match(page, /<a href="\.\.\/chantier\.html#\/compte">Se connecter<\/a>/);
+  assert.equal(page.match(/href="\.\.\/chantier\.html#\/compte\/inscription">Créer un compte<\/a>/g)?.length, 3);
+  assert.doesNotMatch(page, /compte\.html/);
   assert.match(page, /Ce site est une démonstration/);
-  assert.match(page, /<a class="bouton" href="\.\.\/">Ouvrir une maquette<\/a>/);
+  assert.match(page, /<a class="bouton grand" href="\.\.\/">Ouvrir une maquette<\/a>/);
 });
 
 test('ses liens sont relatifs, et ses fichiers sont publiés avec elle', () => {
